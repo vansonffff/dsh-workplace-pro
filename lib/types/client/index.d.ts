@@ -1,29 +1,27 @@
 /**
- * dsh-workplace-pro client half: injects the 管理工作区 entry into the native
- * workspace 「…」 menu (DOM-level, self-healing), mounts the manage dialog it
- * opens, and contributes the 项目文件夹 file tree to the product's own right
- * sidebar.
+ * dsh-workplace-pro client half (merged 2026-10).
+ *
+ * Always-on:
+ * - the profile client runtime (the `workspaceProfile` Remote namespace +
+ *   locale dictionaries) — the manage dialog reads feature flags and stored
+ *   configuration through it even with a feature off;
+ * - the 管理工作区 / 打开本地目录 entries in the native workspace 「…」 menu
+ *   (DOM-level injection, self-healing) — the ONE configuration entry point;
+ * - the manage dialog itself: four tabs (目录 | 配置 | 技能 | 子智能体) plus
+ *   the two module switches in its header `⋯` menu.
+ *
+ * Gated by the volatile `features` row config (read once at boot through
+ * `features()`; live flips take a page reload to reach these static surfaces,
+ * while the dialog itself and every host seam apply immediately):
+ * - **profile on**: the `@子代理` mention source;
+ * - **multiProject on**: the 项目文件夹 right-sidebar tab type + guide capsule,
+ *   the Files header `⋯` entry, and the `@` project file source.
  *
  * The right sidebar is the product's: this plugin registers ONE **tab type**
  * (`ctx.sidebarRightTabs`) plus the body that type dispatches to (a keyed
  * `sidebar.right.pane.tab` slot), and navigates through the controller
- * (`ctx.sidebarRight`). Nothing about the column — its chips, panes, docking,
- * persistence or lifetime — belongs to this plugin, which is exactly what the
- * earlier better-sidebar integration had to fake.
- *
- * **Files are not previewed here.** A row opens the file at the product's own
- * `dsh-resource://file/session/<sessionId>/<path>` address, so the product's
- * preview tab owns the reading and dispatches to whichever renderer registered
- * for the extension (dsh-office-preview for .docx, dsh-markdown-editor for .md,
- * the shipped image/PDF/HTML/code viewers for the rest). This plugin's only
- * stake in a file is where it lives and whether it may be written.
- *
- * The type contributes ONE guide capsule, so 项目文件夹 is reachable directly from
- * the column's start page instead of only from inside the native Files tab. This
- * does not move the landing page: the product opens a sole guide entry directly
- * and falls back to the guide chooser for zero or several, and this machine's
- * composition already carries five entries from other plugins. The `⋯` control
- * injected into the Files header stays as the in-context entry point.
+ * (`ctx.sidebarRight`). Files are not previewed here — a row opens the file at
+ * the product's own address and the product's preview tab owns the reading.
  *
  * Failure policy: mounting problems are logged, never thrown — an external
  * plugin must not take the GUI down. Slot bodies are wrapped in an error
@@ -33,14 +31,12 @@
 import type { Context } from './context.ts';
 /**
  * Services required before mounting. `slots` / `sidebarRightTabs` /
- * `sidebarRight` are the product's composition and right-sidebar services: the
- * project tree is delivered through them, so a composition without them has
- * nowhere to put the tree. Each mount is individually guarded anyway — the
- * plugin degrades (and logs) rather than taking the client down.
+ * `sidebarRight` are the product's composition and right-sidebar services;
+ * `remote` / `locale` are what the profile half's runtime and panels read.
  */
 export declare const inject: string[];
 /**
  * Client plugin body.
- * @param ctx - the client cordis context (workspaces, slots, right sidebar).
+ * @param ctx - the client cordis context (workspaces, slots, right sidebar, remote, locale).
  */
 export declare function apply(ctx: Context): void;

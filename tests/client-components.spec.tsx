@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { PickLevel, PickRoot, SpacesApi } from '../src/client/api.ts'
 import type { ClientWorkspacesService, ClientWorkspaceView } from '../src/client/context.ts'
-import { WorkspaceDialog } from '../src/client/workspace-dialog.tsx'
+import { WorkspaceDialog, type ProfileBridge } from '../src/client/workspace-dialog.tsx'
 import { mountWorkspaceMenuManageEntry, MENU_MANAGE_SELECTOR, MENU_OPEN_DIRECTORY_SELECTOR, DIALOG_SELECTOR } from '../src/client/workspace-menu.ts'
 
 const ROOT_A = 'E:\\proj-a'
@@ -119,6 +119,16 @@ function clickButton(container: HTMLElement, text: string): void {
   button!.click()
 }
 
+
+/** The profile bridge the dialog needs; a working fake remote with both modules on. */
+const fakeProfile = (): ProfileBridge => ({
+  getRemote: () => ({
+    features: async () => ({ profile: true, multiProject: true, revision: 0, available: true }),
+    validateRoute: async () => ({ ok: true }),
+  }),
+  locale: { bind: () => (key: string) => key, subscribe: () => () => {} },
+})
+
 describe('workspace … menu injection', () => {
   afterEach(() => {
     document.body.innerHTML = ''
@@ -152,7 +162,7 @@ describe('workspace … menu injection', () => {
 
   it('injects 打开本地目录 and 管理工作区 into the open workspace menu', async () => {
     const { menu } = fakeOpenMenu()
-    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api })
+    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
     await new Promise(resolve => setTimeout(resolve, 0))
     const openRow = menu.querySelector<HTMLElement>(MENU_OPEN_DIRECTORY_SELECTOR)
     const manageRow = menu.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)
@@ -171,7 +181,7 @@ describe('workspace … menu injection', () => {
     const escapeEvents: string[] = []
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape') escapeEvents.push('escape') })
     const fake = fakeApi()
-    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fake.api })
+    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fake.api, profile: fakeProfile() })
     await new Promise(resolve => setTimeout(resolve, 0))
     const row = document.querySelector<HTMLElement>(MENU_OPEN_DIRECTORY_SELECTOR)!
     await act(async () => {
@@ -188,7 +198,7 @@ describe('workspace … menu injection', () => {
     fakeOpenMenu()
     const escapeEvents: string[] = []
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape') escapeEvents.push('escape') })
-    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api })
+    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
     await new Promise(resolve => setTimeout(resolve, 0))
     const item = document.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)!
     await act(async () => {
@@ -198,7 +208,12 @@ describe('workspace … menu injection', () => {
     expect(escapeEvents).toEqual(['escape'])
     const dialog = document.querySelector<HTMLElement>(DIALOG_SELECTOR)
     expect(dialog).not.toBeNull()
-    expect(dialog!.textContent).toContain('管理工作区「proj-a」')
+    // The unified chrome: page title 管理工作区, the workspace as context, and
+    // the four horizontal tabs (目录 = multi half, the rest = profile half).
+    expect(dialog!.textContent).toContain('管理工作区')
+    expect(dialog!.textContent).toContain('proj-a')
+    const tabLabels = [...dialog!.querySelectorAll('[role="tab"]')].map(el => el.textContent)
+    expect(tabLabels).toEqual(['目录', '配置', '技能', '子智能体'])
     dispose()
   })
 
@@ -206,7 +221,7 @@ describe('workspace … menu injection', () => {
     const menu = document.createElement('div')
     menu.setAttribute('role', 'menu')
     document.body.appendChild(menu)
-    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api })
+    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(menu.querySelector(MENU_MANAGE_SELECTOR)).toBeNull()
     dispose()
@@ -218,7 +233,7 @@ describe('workspace … menu injection', () => {
     // in a separate React root the native region cannot see). A document
     // bubble listener must therefore never observe that pointerout.
     const { row } = fakeOpenMenu()
-    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api })
+    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
     await new Promise(resolve => setTimeout(resolve, 0))
     const host = document.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)!.parentElement!
     let reachedDocument = false
@@ -234,7 +249,7 @@ describe('workspace … menu injection', () => {
       fakeOpenMenu()
       const escapeEvents: string[] = []
       document.addEventListener('keydown', (event) => { if (event.key === 'Escape') escapeEvents.push('escape') })
-      const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api })
+      const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
       await vi.advanceTimersByTimeAsync(0)
       const host = document.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)!.parentElement!
       // Leaving the menu region (relatedTarget = the page, not the popup or trigger).
@@ -253,7 +268,7 @@ describe('workspace … menu injection', () => {
       const { trigger } = fakeOpenMenu()
       const escapeEvents: string[] = []
       document.addEventListener('keydown', (event) => { if (event.key === 'Escape') escapeEvents.push('escape') })
-      const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api })
+      const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
       await vi.advanceTimersByTimeAsync(0)
       const host = document.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)!.parentElement!
       host.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: trigger }))
@@ -279,6 +294,7 @@ describe('WorkspaceDialog', () => {
       workspace: workspace(),
       api: fake.api,
       workspaces: fakeWorkspaces().service,
+      profile: fakeProfile(),
       onClose: () => {},
     }))
     expect(html).toContain('管理工作区')
@@ -297,6 +313,7 @@ describe('WorkspaceDialog', () => {
         workspace: workspace(),
         api: fake.api,
         workspaces: fakeWorkspaces().service,
+        profile: fakeProfile(),
         onClose: () => {},
       }))
     })
@@ -323,6 +340,7 @@ describe('WorkspaceDialog', () => {
         workspace: workspace(),
         api: fake.api,
         workspaces: fakeWorkspaces().service,
+        profile: fakeProfile(),
         onClose: () => {},
       }))
     })
@@ -352,6 +370,7 @@ describe('WorkspaceDialog', () => {
         workspace: workspace(),
         api: fake.api,
         workspaces: fakeWorkspaces().service,
+        profile: fakeProfile(),
         onClose: () => {},
       }))
     })
@@ -380,6 +399,7 @@ describe('WorkspaceDialog', () => {
         workspace: workspace(),
         api: fake.api,
         workspaces: fakeWorkspaces().service,
+        profile: fakeProfile(),
         onClose: () => {},
       }))
     })
@@ -421,6 +441,7 @@ describe('WorkspaceDialog', () => {
         workspace: workspace(),
         api: fake.api,
         workspaces: fakeWorkspaces().service,
+        profile: fakeProfile(),
         onClose: () => {},
       }))
     })
@@ -445,6 +466,7 @@ describe('WorkspaceDialog', () => {
         workspace: workspace(),
         api: fake.api,
         workspaces: fakeWorkspaces().service,
+        profile: fakeProfile(),
         onClose: () => {},
       }))
     })
@@ -469,6 +491,7 @@ describe('WorkspaceDialog', () => {
         workspace: workspace(),
         api: fakeApi({}).api,
         workspaces: fakeWorkspaces().service,
+        profile: fakeProfile(),
         onClose: () => { closed.push('closed') },
       }))
     })

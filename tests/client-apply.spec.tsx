@@ -33,6 +33,9 @@ interface BodyRegistration {
 interface FakeContext extends Context {
   disposers: Array<() => void | (() => void)>
   reflect: { get(name: string): unknown }
+  remote: { $mount(...args: any[]): Promise<() => void>; $on(...args: any[]): () => void }
+  locale: { register(...args: any[]): () => void; bind(...args: any[]): (key: string) => string; subscribe(...args: any[]): () => void }
+  inject(deps: string[], callback: (scoped: unknown) => void): { dispose(): void }
   types: ClientSidebarTabDefinition[]
   typeDisposals: number
   bodies: BodyRegistration[]
@@ -91,6 +94,32 @@ function fakeContext(): FakeContext {
       state.disposers.push(callback)
     },
     get: (name: string) => undefined,
+    // The always-on profile runtime reads these two; the Remote namespace is
+    // what the feature flags and the manage dialog talk through.
+    remote: {
+      $mount: async () => () => {},
+      $on: () => () => {},
+    },
+    locale: {
+      register: () => () => {},
+      bind: () => (key: string) => key,
+      subscribe: () => () => {},
+    },
+    // Cordis `ctx.inject`: fires the callback once the required services
+    // exist. This fake mounts only `remote.workspaceProfile` (both features
+    // on), so the gated mounts run and everything else stays "absent".
+    inject: (deps: string[], callback: (scoped: unknown) => void) => {
+      if (Array.isArray(deps) && deps.includes('remote.workspaceProfile')) {
+        callback({
+          remote: {
+            workspaceProfile: {
+              features: async () => ({ profile: true, multiProject: true, revision: 0, available: true }),
+            },
+          },
+        })
+      }
+      return { dispose: () => {} }
+    },
   }
   // Mirror the cordis proxy: any property access outside the declared
   // inject list and the built-in faces returns undefined for undeclared services.
@@ -119,7 +148,7 @@ describe('apply', () => {
   })
 
   it('declares every service the mounts read', () => {
-    expect(inject).toEqual(['workspaces', 'inputTriggers', 'slots', 'sidebarRightTabs', 'sidebarRight'])
+    expect(inject).toEqual(['workspaces', 'inputTriggers', 'slots', 'sidebarRightTabs', 'sidebarRight', 'remote', 'locale'])
   })
 
   it('mounts the menu injection and tears it down', () => {
@@ -130,9 +159,11 @@ describe('apply', () => {
     teardown(ctx)
   })
 
-  it('registers a project page type and its body under the type id', () => {
+  it('registers a project page type and its body under the type id', async () => {
     const ctx = fakeContext()
     apply(ctx)
+    // The gated mounts follow the async `features()` read; flush it first.
+    await new Promise(resolve => setTimeout(resolve, 0))
     const project = ctx.types.find(definition => definition.kind === 'codex-project:project')
     expect(project).toBeDefined()
     expect(project?.id).toBe('dsh-workplace-pro/project')
@@ -162,7 +193,7 @@ describe('apply', () => {
     teardown(ctx)
   })
 
-  it('hands the tree a runtime context that can reach the composer', () => {
+  it('hands the tree a runtime context that can reach the composer', async () => {
     // The regression this pins: the tree's 引用到对话 needs `sessions` and
     // `get('conversation')` from the CLIENT RUNTIME. When the tab moved from
     // better-sidebar (which handed its tab the runtime context) to the product's
@@ -171,6 +202,7 @@ describe('apply', () => {
     // step with `?.` and returns silently, so the feature did nothing at all.
     const ctx = fakeContext()
     apply(ctx)
+    await new Promise(resolve => setTimeout(resolve, 0))
     const body = ctx.bodies.find(entry => entry.key === 'dsh-workplace-pro/project')
     expect(body, 'the project body is registered').toBeDefined()
     // Calling the body factory builds the element without rendering it, so the
@@ -186,9 +218,10 @@ describe('apply', () => {
     teardown(ctx)
   })
 
-  it('contributes exactly one type and one body, and disposes both', () => {
+  it('contributes exactly one type and one body, and disposes both', async () => {
     const ctx = fakeContext()
     apply(ctx)
+    await new Promise(resolve => setTimeout(resolve, 0))
     // One page type, one body. A file is NOT a tab type of this plugin's: a row
     // opens the product's own file address, so the product's preview tab owns
     // the reading and the renderer choice.
@@ -200,7 +233,7 @@ describe('apply', () => {
     expect(ctx.bodyDisposals).toBe(1)
   })
 
-  it('degrades instead of throwing when the sidebar services are absent', () => {
+  it('degrades instead of throwing when the sidebar services are absent', async () => {
     const ctx = fakeContext()
     // A composition without the right sidebar: the proxy answers `undefined`.
     const stripped = new Proxy(ctx, {
@@ -210,6 +243,7 @@ describe('apply', () => {
       },
     }) as FakeContext
     expect(() => { apply(stripped) }).not.toThrow()
+    await new Promise(resolve => setTimeout(resolve, 0))
     expect(stripped.types).toHaveLength(0)
     teardown(stripped)
   })

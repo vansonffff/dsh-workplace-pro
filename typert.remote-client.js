@@ -26,6 +26,8 @@ export function buildClientDescriptors(schema) {
   /** Mirrors `REMOTE_INVOCATIONS` exactly. */
   const invocations = [
     { method: 'snapshot', implementation: 'remoteSnapshot', parameters: [], cancellable: true },
+    { method: 'features', implementation: 'remoteFeatures', parameters: [], cancellable: true },
+    { method: 'setFeature', implementation: 'remoteSetFeature', parameters: [{ name: 'args' }] },
     { method: 'skills', implementation: 'remoteSkills', parameters: [{ name: 'args' }], cancellable: true },
     { method: 'previewInjection', implementation: 'remotePreviewInjection', parameters: [{ name: 'args' }], cancellable: true },
     { method: 'matter', implementation: 'remoteMatter', parameters: [{ name: 'args' }], cancellable: true },

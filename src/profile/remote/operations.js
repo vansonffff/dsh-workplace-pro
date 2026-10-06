@@ -297,6 +297,77 @@ export function createOperations({
     },
 
     /**
+     * The plugin's two feature switches, for the manage dialog's module menu.
+     *
+     * Always available — including while a feature is off: this read is how the
+     * dialog knows which tabs to show as disabled, and the remote service is
+     * always-on for exactly this reason. Missing means on.
+     *
+     * @returns {Promise<any>} `{ profile, multiProject, revision, available }`.
+     */
+    async features() {
+      const store = getStore();
+      const stored = store?.features() ?? {};
+      return {
+        profile: stored.profile !== false,
+        multiProject: stored.multiProject !== false,
+        revision: store?.revision() ?? null,
+        available: store !== undefined,
+      };
+    },
+
+    /**
+     * Flip one feature switch (`profile` | `multiProject`).
+     *
+     * The write goes through the Settings mutate face on a volatile path, so
+     * the commit lands in the running fiber and `loader/volatile-update`
+     * applies it — no remount, no restart. The stored configuration of a
+     * disabled half is untouched: off withdraws registrations, never data.
+     *
+     * @param {{ feature?: unknown, enabled?: unknown, expectedRevision?: unknown }} args - the switch.
+     * @returns {Promise<any>} `{ saved: true, revision, features }` or a refusal.
+     */
+    async setFeature(args) {
+      const { feature, enabled, expectedRevision } = args ?? {};
+      if (feature !== 'profile' && feature !== 'multiProject') {
+        return {
+          saved: false,
+          code: 'unknown-feature',
+          message: `unknown feature "${String(feature)}" — expected "profile" or "multiProject"`,
+        };
+      }
+      const store = getStore();
+      if (store === undefined) {
+        return {
+          saved: false,
+          code: 'settings-unavailable',
+          message: 'the Settings service is not mounted in this composition, so feature switches cannot be persisted',
+        };
+      }
+      if (typeof expectedRevision !== 'number') {
+        return {
+          saved: false,
+          code: 'missing-revision',
+          message:
+            'this save did not carry the revision it was based on, so it was refused rather than risk overwriting a concurrent change. Reload the dialog and try again.',
+          revision: store.revision() ?? null,
+        };
+      }
+      try {
+        const revision = await store.writeFeatures(
+          [{ op: 'set', path: ['features', feature], value: Boolean(enabled) }],
+          expectedRevision,
+        );
+        return { saved: true, revision, features: await operations.features() };
+      } catch (error) {
+        if (error instanceof WorkspaceProfileError) {
+          return { saved: false, code: error.code, message: error.message, revision: store.revision() ?? null };
+        }
+        throw error;
+      }
+    },
+
+    /**
      * Skill catalog rows for one Workspace.
      *
      * @param {{ workspaceId?: unknown }} args - the Workspace to inspect.

@@ -55,6 +55,22 @@ export class WorkspaceProfileService extends TypertRemoteService {
   }
 
   /**
+   * @param {AbortSignal} signal - caller cancellation.
+   * @returns {Promise<any>} the two feature switches.
+   */
+  remoteFeatures(signal) {
+    return this.features(signal);
+  }
+
+  /**
+   * @param {any} args - `{ feature, enabled, expectedRevision }`.
+   * @returns {Promise<any>} the write outcome.
+   */
+  remoteSetFeature(args) {
+    return this.setFeature(args);
+  }
+
+  /**
    * @param {any} args - `{ workspaceId }`.
    * @param {AbortSignal} signal - caller cancellation.
    * @returns {Promise<any>} the Skill catalog.

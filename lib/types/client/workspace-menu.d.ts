@@ -32,6 +32,7 @@
  */
 import type { SpacesApi } from './api.ts';
 import type { ClientWorkspacesService } from './context.ts';
+import { type ProfileBridge } from './workspace-dialog.tsx';
 /** The injected block's identity (idempotent per-popup injection). */
 export declare const MENU_ACTIONS_SELECTOR = "[data-dsh-codex-project-menu-actions]";
 /** The 管理工作区 row (kept for tests and direct queries). */
@@ -43,10 +44,12 @@ export declare const DIALOG_SELECTOR = "[data-dsh-codex-project-dialog]";
 /**
  * Mount the 「…」 menu injection (打开本地目录 + 管理工作区) and its manage
  * dialog.
- * @param deps - the workspaces service (identity) and the spaces API.
+ * @param deps - the workspaces service (identity), the spaces API, and the
+ *   profile bridge the dialog needs for the 配置/技能/子智能体 tabs.
  * @returns the disposer.
  */
 export declare function mountWorkspaceMenuManageEntry(deps: {
     workspaces: ClientWorkspacesService;
     api: SpacesApi;
+    profile: ProfileBridge;
 }): () => void;

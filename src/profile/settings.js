@@ -197,6 +197,49 @@ export class CompositionStore {
       return false;
     }
   }
+
+  /**
+   * The volatile `features` switches of the row config, as the Settings form
+   * projects them (plain values, not refs). Missing means "on" — the same
+   * semantics the merged entry's `featuresOfConfig` applies, so the dialog and
+   * the host never disagree about what an empty store says.
+   *
+   * @returns {{ profile?: boolean, multiProject?: boolean }} the stored switches.
+   */
+  features() {
+    try {
+      const descriptor = this.provider.describe().find((entry) => entry.ns === SETTINGS_NS);
+      return descriptor?.value?.features ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * Write one `features` switch, fenced by the revision the caller read.
+   *
+   * Unlike {@link write} the path is NOT prefixed with `document`: the feature
+   * switches are siblings of the document in the row config. Only volatile
+   * paths are accepted by the Settings write face — which is exactly why the
+   * switches are declared volatile in the merged Config.
+   *
+   * @param {ReadonlyArray<{op: 'set', path: readonly string[], value: unknown}>} ops - the edits.
+   * @param {number} expectedRevision - the revision the caller read.
+   * @returns {Promise<number>} the revision after the write.
+   */
+  async writeFeatures(ops, expectedRevision) {
+    if (this.registrationError !== undefined) {
+      throw this.registrationError;
+    }
+    if (typeof expectedRevision !== 'number') {
+      throw new TypeError(
+        'feature writes must carry the expectedRevision they read; an unconditional write would silently overwrite a concurrent edit',
+      );
+    }
+    await this.provider.mutate(SETTINGS_NS, ops, expectedRevision);
+    const next = this.revision();
+    return next ?? expectedRevision + 1;
+  }
 }
 
 /**

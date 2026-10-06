@@ -39,6 +39,16 @@ export const WORKSPACE_PROFILE_NAMESPACE = 'workspaceProfile';
 export const REMOTE_INVOCATIONS = Object.freeze([
   /** Everything the Settings page needs in one round trip. */
   { method: 'snapshot', implementation: 'remoteSnapshot', parameters: [], cancellable: true },
+  /**
+   * The plugin's two feature switches (`profile` / `multiProject`).
+   *
+   * Always-on by design: the manage dialog reads this even while a feature is
+   * off — it is how the dialog knows which tabs to show as disabled, and how
+   * the module menu fences its write by revision.
+   */
+  { method: 'features', implementation: 'remoteFeatures', parameters: [], cancellable: true },
+  /** Flip one feature switch (volatile write: applied live, no remount). */
+  { method: 'setFeature', implementation: 'remoteSetFeature', parameters: [{ name: 'args' }] },
   /** Skill catalog rows for one Workspace (lazy: only the selected one). */
   { method: 'skills', implementation: 'remoteSkills', parameters: [{ name: 'args' }], cancellable: true },
   /**

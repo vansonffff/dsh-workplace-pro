@@ -38,7 +38,7 @@ import { IconFolderOpenOutlineRegular, IconSettingsOutlineRegular } from '@deeps
 
 import type { SpacesApi } from './api.ts'
 import type { ClientWorkspaceView, ClientWorkspacesService } from './context.ts'
-import { WorkspaceDialog } from './workspace-dialog.tsx'
+import { WorkspaceDialog, type ProfileBridge } from './workspace-dialog.tsx'
 
 /** The injected block's identity (idempotent per-popup injection). */
 export const MENU_ACTIONS_SELECTOR = '[data-dsh-codex-project-menu-actions]'
@@ -96,14 +96,16 @@ function closeNativeMenu(): void {
 /**
  * Mount the 「…」 menu injection (打开本地目录 + 管理工作区) and its manage
  * dialog.
- * @param deps - the workspaces service (identity) and the spaces API.
+ * @param deps - the workspaces service (identity), the spaces API, and the
+ *   profile bridge the dialog needs for the 配置/技能/子智能体 tabs.
  * @returns the disposer.
  */
 export function mountWorkspaceMenuManageEntry(deps: {
   workspaces: ClientWorkspacesService
   api: SpacesApi
+  profile: ProfileBridge
 }): () => void {
-  const { workspaces, api } = deps
+  const { workspaces, api, profile } = deps
   let dialogRoot: Root | undefined
   let dialogHost: HTMLDivElement | undefined
   // Injected menu-item roots: unmounted on dispose so a popup still open at
@@ -150,6 +152,7 @@ export function mountWorkspaceMenuManageEntry(deps: {
       workspace,
       api,
       workspaces,
+      profile,
       onClose: closeDialog,
     }))
   }

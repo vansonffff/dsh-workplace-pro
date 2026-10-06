@@ -137,7 +137,10 @@ const CSS = `
   backdrop-filter: var(--dsw-mask-blur, none);
 }
 [data-dsh-codex-project-dialog] .dsh-cxp-dialog {
-  width: min(100%, 600px);
+  /* 720px: the unified dialog hosts the profile panels — at 688px content
+     width the Skills grid gets its two columns (needs ~652px, measured in
+     logs/dsh-workspace-profile.md). */
+  width: min(100%, 720px);
   max-height: calc(100dvh - 48px);
   display: flex;
   flex-direction: column;
@@ -150,15 +153,40 @@ const CSS = `
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-4) var(--page-gutter) var(--space-3);
+  padding: var(--space-4) var(--page-gutter) 0;
   flex: none;
 }
+:where([data-dsh-codex-project-tab], [data-dsh-codex-project-dialog], [data-dsh-codex-project-menu-actions]) .dsh-cxp-dialog-headtext {
+  display: flex;
+  flex-direction: column;
+  gap: 4px; /* Title → Context: 4px (Design System §0.3) */
+  min-width: 0;
+}
 :where([data-dsh-codex-project-tab], [data-dsh-codex-project-dialog], [data-dsh-codex-project-menu-actions]) .dsh-cxp-dialog-title {
-  font-size: 16px;
-  line-height: 24px;
+  /* Page Title (Design System §0.2): the dialog is the page. */
+  font-size: 20px;
+  line-height: 28px;
   font-weight: 500;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+:where([data-dsh-codex-project-tab], [data-dsh-codex-project-dialog], [data-dsh-codex-project-menu-actions]) .dsh-cxp-dialog-context {
+  /* Header Context (§0.2): 13/18 Secondary, one line. */
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary, #61666b);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The tab strip's container: Context/Title → Tabs 8px (§0.2); the strip's own
+   bottom rule (from the profile stylesheet) is the header/content divider, so
+   this box adds none of its own. */
+[data-dsh-codex-project-dialog] .dsh-cxp-dialog-tabs {
+  flex: none;
+  margin-top: 8px;
+  padding: 0 var(--page-gutter);
 }
 :where([data-dsh-codex-project-tab], [data-dsh-codex-project-dialog], [data-dsh-codex-project-menu-actions]) .dsh-cxp-dialog-body {
   flex: 1;

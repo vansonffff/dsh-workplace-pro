@@ -1,29 +1,27 @@
 /**
- * dsh-workplace-pro client half: injects the 管理工作区 entry into the native
- * workspace 「…」 menu (DOM-level, self-healing), mounts the manage dialog it
- * opens, and contributes the 项目文件夹 file tree to the product's own right
- * sidebar.
+ * dsh-workplace-pro client half (merged 2026-10).
+ *
+ * Always-on:
+ * - the profile client runtime (the `workspaceProfile` Remote namespace +
+ *   locale dictionaries) — the manage dialog reads feature flags and stored
+ *   configuration through it even with a feature off;
+ * - the 管理工作区 / 打开本地目录 entries in the native workspace 「…」 menu
+ *   (DOM-level injection, self-healing) — the ONE configuration entry point;
+ * - the manage dialog itself: four tabs (目录 | 配置 | 技能 | 子智能体) plus
+ *   the two module switches in its header `⋯` menu.
+ *
+ * Gated by the volatile `features` row config (read once at boot through
+ * `features()`; live flips take a page reload to reach these static surfaces,
+ * while the dialog itself and every host seam apply immediately):
+ * - **profile on**: the `@子代理` mention source;
+ * - **multiProject on**: the 项目文件夹 right-sidebar tab type + guide capsule,
+ *   the Files header `⋯` entry, and the `@` project file source.
  *
  * The right sidebar is the product's: this plugin registers ONE **tab type**
  * (`ctx.sidebarRightTabs`) plus the body that type dispatches to (a keyed
  * `sidebar.right.pane.tab` slot), and navigates through the controller
- * (`ctx.sidebarRight`). Nothing about the column — its chips, panes, docking,
- * persistence or lifetime — belongs to this plugin, which is exactly what the
- * earlier better-sidebar integration had to fake.
- *
- * **Files are not previewed here.** A row opens the file at the product's own
- * `dsh-resource://file/session/<sessionId>/<path>` address, so the product's
- * preview tab owns the reading and dispatches to whichever renderer registered
- * for the extension (dsh-office-preview for .docx, dsh-markdown-editor for .md,
- * the shipped image/PDF/HTML/code viewers for the rest). This plugin's only
- * stake in a file is where it lives and whether it may be written.
- *
- * The type contributes ONE guide capsule, so 项目文件夹 is reachable directly from
- * the column's start page instead of only from inside the native Files tab. This
- * does not move the landing page: the product opens a sole guide entry directly
- * and falls back to the guide chooser for zero or several, and this machine's
- * composition already carries five entries from other plugins. The `⋯` control
- * injected into the Files header stays as the in-context entry point.
+ * (`ctx.sidebarRight`). Files are not previewed here — a row opens the file at
+ * the product's own address and the product's preview tab owns the reading.
  *
  * Failure policy: mounting problems are logged, never thrown — an external
  * plugin must not take the GUI down. Slot bodies are wrapped in an error
@@ -54,6 +52,7 @@ import { PROJECT_KIND_PROJECT, productFileAddress } from './resource-address.ts'
 import { samePath } from './paths.ts'
 import { ProjectTab } from './project-tab.tsx'
 import { injectStyles } from './styles.ts'
+import { mountProfileMentions, mountProfileRuntime, unwrap } from './profile/index.js'
 
 /** Probe for an optional cordis service without going through the proxy. */
 function probeService(ctx: Context, name: string): unknown {
@@ -62,12 +61,10 @@ function probeService(ctx: Context, name: string): unknown {
 
 /**
  * Services required before mounting. `slots` / `sidebarRightTabs` /
- * `sidebarRight` are the product's composition and right-sidebar services: the
- * project tree is delivered through them, so a composition without them has
- * nowhere to put the tree. Each mount is individually guarded anyway — the
- * plugin degrades (and logs) rather than taking the client down.
+ * `sidebarRight` are the product's composition and right-sidebar services;
+ * `remote` / `locale` are what the profile half's runtime and panels read.
  */
-export const inject = ['workspaces', 'inputTriggers', 'slots', 'sidebarRightTabs', 'sidebarRight']
+export const inject = ['workspaces', 'inputTriggers', 'slots', 'sidebarRightTabs', 'sidebarRight', 'remote', 'locale']
 
 /** Apply claim: a duplicated client injection must not mount a second entry. */
 let claimed = false
@@ -78,7 +75,7 @@ const PROJECT_TYPE_ID = 'dsh-workplace-pro/project'
 
 /**
  * Client plugin body.
- * @param ctx - the client cordis context (workspaces, slots, right sidebar).
+ * @param ctx - the client cordis context (workspaces, slots, right sidebar, remote, locale).
  */
 export function apply(ctx: Context): void {
   if (claimed) return
@@ -96,84 +93,132 @@ export function apply(ctx: Context): void {
     }
   }
   mount('styles', () => injectStyles())
-  if (ctx.inputTriggers !== undefined) {
-    // The project `@` source: the session projection supplies the cwd that
-    // anchors the project, so shared dirs outside it are reachable here (core
-    // discovery is rooted at the cwd alone).
-    const cwdFor = (sessionId: string): string | undefined => {
-      try {
-        const sessions = probeService(ctx, 'sessions') as {
-          list?: { getSnapshot(): { byId: Record<string, { cwd?: string } | undefined> } }
-        } | undefined
-        return sessions?.list?.getSnapshot().byId[sessionId]?.cwd
-      } catch {
-        return undefined
-      }
-    }
-    mount('file-reference source', () => ctx.inputTriggers!.registerSource(
-      createFileReferenceSource(api, { cwdFor }),
-    ))
-  }
+  // The always-on profile runtime: the Remote namespace contribution and the
+  // locale dictionaries. Everything below talks to the host through this.
+  mount('profile runtime', () => { mountProfileRuntime(ctx as any) })
+
+  // The Remote namespace, once mounted. Held through a holder because the
+  // dialog opens on user click — long after the inject below has fired — and
+  // a composition without a Gateway must degrade to a dialog notice, not a
+  // poisoned context.
+  let profileRemote: any
+  ;(ctx as any).inject(['remote.workspaceProfile'], (scoped: any) => {
+    profileRemote = scoped.remote.workspaceProfile
+  })
+
+  // The unified configuration entry: 打开本地目录 + 管理工作区 in the native
+  // workspace 「…」 menu, and the four-tab manage dialog. Always mounted —
+  // with both modules off this is still where they are switched back on.
   mount('workspace … menu entry', () => mountWorkspaceMenuManageEntry({
     workspaces: ctx.workspaces,
     api,
-  }))
-
-  const tabs = ctx.sidebarRightTabs
-  const sidebar = ctx.sidebarRight
-  const slots: ClientSlotsService | undefined = ctx.slots
-  if (tabs === undefined || sidebar === undefined || slots === undefined) {
-    console.warn('[dsh-workplace-pro] right sidebar services unavailable; 项目文件夹 tab not registered')
-    return
-  }
-
-  // --- the project tree page -------------------------------------------------
-  // A page type: no `patterns`, so it is opened by kind alone.
-  mount('项目文件夹 tab type', () => tabs.register({
-    id: PROJECT_TYPE_ID,
-    kind: PROJECT_KIND_PROJECT,
-    title: () => '项目文件夹',
-    // One capsule on the column's start page, right after the product's own
-    // 工作区文件 (order 10) and ahead of the other plugins' entries.
-    guide: [{
-      order: 20,
-      title: () => '项目文件夹',
-      description: () => '主工作区与共享目录的文件树',
-      icon: ProjectFolderGlyph,
-    }],
-  }))
-  mount('项目文件夹 tab body', () => slots.register(
-    { name: 'sidebar.right.pane.tab', key: PROJECT_TYPE_ID },
-    (props: SidebarTabStandardProps) => {
-      const { useSessions, sessionId } = props
-      const cwd = useSessions(sessions => sessions.byId[sessionId]?.cwd)
-      return guarded('项目文件夹', createElement(ProjectTab, {
-        // The tree's 引用到对话 inserts into the composer, so it needs the
-        // RUNTIME context — not this plugin's service context. See
-        // runtime-context.ts for why passing `ctx` here silently broke it.
-        ctx: runtimeContextFor(ctx),
-        api,
-        sessionId,
-        cwd,
-        // The first-time 添加目录 has no record to read an id from, so the id
-        // comes from the client workspace registry by path — the same
-        // resolution the host does for `/adddir`.
-        resolveWorkspaceId: (at: string) =>
-          ctx.workspaces.list.getSnapshot().items
-            .find(item => samePath(item.path, at))?.workspaceId,
-        // Rows open files by ADDRESS, which is what gives one file one tab —
-        // and the address is the product's own file scheme, so the product's
-        // preview tab owns the loading and dispatches to whichever renderer
-        // registered for the extension (dsh-office-preview for .docx,
-        // dsh-markdown-editor for .md, the shipped viewers for the rest).
-        openPreview: (path: string) => { sidebar.openResource(productFileAddress(sessionId, path)) },
-      }))
+    profile: {
+      getRemote: () => profileRemote,
+      locale: (ctx as any).locale,
     },
-  ))
-
-  mount('Files header entry', () => mountFilesHeaderEntry({
-    openProjectTab: () => { sidebar.openTab(PROJECT_KIND_PROJECT) },
   }))
+
+  // ── feature-gated surfaces ────────────────────────────────────────────────
+  //
+  // Read once at boot: these registrations are static (a tab type cannot be
+  // unregistered and re-registered cleanly), while the dialog and every host
+  // seam apply a flip immediately. A flip therefore reaches these surfaces on
+  // the next page load. A failed flags read defaults to mounting everything,
+  // which is exactly the pre-gate behavior.
+  ;(ctx as any).inject(['remote.workspaceProfile'], (scoped: any) => {
+    void (async () => {
+      let flags: any = null
+      try {
+        flags = unwrap(await scoped.remote.workspaceProfile.features())
+      } catch (error) {
+        console.error('[dsh-workplace-pro] feature flags read failed; gated surfaces mount as before:', error)
+      }
+      const profileOn = flags?.profile !== false
+      const multiOn = flags?.multiProject !== false
+
+      if (profileOn) {
+        mount('profile mentions', () => { mountProfileMentions(ctx as any) })
+      }
+
+      if (!multiOn) return
+
+      if (ctx.inputTriggers !== undefined) {
+        // The project `@` source: the session projection supplies the cwd that
+        // anchors the project, so shared dirs outside it are reachable here (core
+        // discovery is rooted at the cwd alone).
+        const cwdFor = (sessionId: string): string | undefined => {
+          try {
+            const sessions = probeService(ctx, 'sessions') as {
+              list?: { getSnapshot(): { byId: Record<string, { cwd?: string } | undefined> } }
+            } | undefined
+            return sessions?.list?.getSnapshot().byId[sessionId]?.cwd
+          } catch {
+            return undefined
+          }
+        }
+        mount('file-reference source', () => ctx.inputTriggers!.registerSource(
+          createFileReferenceSource(api, { cwdFor }),
+        ))
+      }
+
+      const tabs = ctx.sidebarRightTabs
+      const sidebar = ctx.sidebarRight
+      const slots: ClientSlotsService | undefined = ctx.slots
+      if (tabs === undefined || sidebar === undefined || slots === undefined) {
+        console.warn('[dsh-workplace-pro] right sidebar services unavailable; 项目文件夹 tab not registered')
+        return
+      }
+
+      // --- the project tree page -------------------------------------------
+      // A page type: no `patterns`, so it is opened by kind alone.
+      mount('项目文件夹 tab type', () => tabs.register({
+        id: PROJECT_TYPE_ID,
+        kind: PROJECT_KIND_PROJECT,
+        title: () => '项目文件夹',
+        // One capsule on the column's start page, right after the product's own
+        // 工作区文件 (order 10) and ahead of the other plugins' entries.
+        guide: [{
+          order: 20,
+          title: () => '项目文件夹',
+          description: () => '主工作区与共享目录的文件树',
+          icon: ProjectFolderGlyph,
+        }],
+      }))
+      mount('项目文件夹 tab body', () => slots.register(
+        { name: 'sidebar.right.pane.tab', key: PROJECT_TYPE_ID },
+        (props: SidebarTabStandardProps) => {
+          const { useSessions, sessionId } = props
+          const cwd = useSessions(sessions => sessions.byId[sessionId]?.cwd)
+          return guarded('项目文件夹', createElement(ProjectTab, {
+            // The tree's 引用到对话 inserts into the composer, so it needs the
+            // RUNTIME context — not this plugin's service context. See
+            // runtime-context.ts for why passing `ctx` here silently broke it.
+            ctx: runtimeContextFor(ctx),
+            api,
+            sessionId,
+            cwd,
+            // The first-time 添加目录 has no record to read an id from, so the id
+            // comes from the client workspace registry by path — the same
+            // resolution the host does for `/adddir`.
+            resolveWorkspaceId: (at: string) =>
+              ctx.workspaces.list.getSnapshot().items
+                .find(item => samePath(item.path, at))?.workspaceId,
+            // Rows open files by ADDRESS, which is what gives one file one tab —
+            // and the address is the product's own file scheme, so the product's
+            // preview tab owns the loading and dispatches to whichever renderer
+            // registered for the extension.
+            openPreview: (path: string) => { sidebar.openResource(productFileAddress(sessionId, path)) },
+          }))
+        },
+      ))
+
+      mount('Files header entry', () => mountFilesHeaderEntry({
+        openProjectTab: () => { sidebar.openTab(PROJECT_KIND_PROJECT) },
+      }))
+    })().catch((error: unknown) => {
+      console.error('[dsh-workplace-pro] feature-gated mounts failed:', error)
+    })
+  })
 
   ctx.effect(() => () => {
     for (const dispose of disposers.splice(0)) dispose()
