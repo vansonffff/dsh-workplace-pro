@@ -242,7 +242,7 @@ test('the inlined descriptor table has not drifted from the host manifest', () =
   assert.deepEqual(
     JSON.parse(JSON.stringify(client.map(shape))),
     JSON.parse(JSON.stringify(REMOTE_INVOCATIONS.map((invocation) => shape({
-      id: `dsh-workspace-profile#workspaceProfile/${invocation.method}`,
+      id: `dsh-workplace-pro#workspaceProfile/${invocation.method}`,
       service: 'workspaceProfile',
       namespace: 'workspaceProfile',
       method: invocation.method,
@@ -257,7 +257,7 @@ test('the inlined descriptor table has not drifted from the host manifest', () =
       cancellation: invocation.cancellable === true ? { parameter: 'signal' } : undefined,
     })))),
   );
-  assert.equal(entry.exports.TYPERT_REMOTE.package, 'dsh-workspace-profile');
+  assert.equal(entry.exports.TYPERT_REMOTE.package, 'dsh-workplace-pro');
 });
 
 test('every descriptor carries a strict codec, which the Gateway requires', () => {
@@ -287,7 +287,7 @@ test('the runtime mounts the Remote contribution, and no settings.section is eve
   entry.exports.mountProfileMentions(ctx);
 
   assert.equal(mounted.length, 1, 'the runtime must mount exactly one Remote contribution');
-  assert.equal(mounted[0].package, 'dsh-workspace-profile');
+  assert.equal(mounted[0].package, 'dsh-workplace-pro');
   assert.deepEqual(
     [...mounted[0].descriptors.map((descriptor) => descriptor.method)],
     REMOTE_INVOCATIONS.map((invocation) => invocation.method),

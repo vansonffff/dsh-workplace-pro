@@ -23,6 +23,18 @@ import { WorkspaceProfileService } from '../src/profile/service.js';
 
 const passthrough = () => ({ mode: 'strict', parse: (value) => value });
 
+test('Remote 清单与浏览器内联描述符均归属于当前包', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const host = await import('../typert.host.js');
+  const client = await import('../typert.remote-client.js');
+  assert.equal(host.TYPERT.package, manifest.name);
+  assert.equal(client.TYPERT_REMOTE.package, manifest.name);
+  const source = await readFile(new URL('../src/client/profile/index.js', import.meta.url), 'utf8');
+  const inlinePackage = /const PACKAGE = '([^']+)'/.exec(source);
+  assert.equal(inlinePackage?.[1], manifest.name);
+  assert.equal(WORKSPACE_PROFILE_NAMESPACE, 'workspaceProfile');
+});
+
 test('the host and client descriptor tables are deeply equal', () => {
   const shape = (descriptors) =>
     descriptors.map((descriptor) => ({

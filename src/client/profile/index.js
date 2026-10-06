@@ -1120,7 +1120,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
     // is the only reason the duplication is acceptable.
 
     /** The package name the Gateway keys descriptors by. */
-    const PACKAGE = 'dsh-workspace-profile';
+    const PACKAGE = 'dsh-workplace-pro';
     /** The namespace, and therefore what the browser reads as `ctx.remote.workspaceProfile`. */
     const NAMESPACE = 'workspaceProfile';
 

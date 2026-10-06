@@ -11,7 +11,7 @@
  */
 
 /** The package name the Gateway keys descriptors by. Mirrors `WORKSPACE_PROFILE_PACKAGE`. */
-export const WORKSPACE_PROFILE_PACKAGE = 'dsh-workspace-profile';
+export const WORKSPACE_PROFILE_PACKAGE = 'dsh-workplace-pro';
 
 /** The Remote namespace. Mirrors `WORKSPACE_PROFILE_NAMESPACE`. */
 export const WORKSPACE_PROFILE_NAMESPACE = 'workspaceProfile';

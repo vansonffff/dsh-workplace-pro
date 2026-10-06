@@ -22,7 +22,7 @@
  */
 
 /** The package name the Gateway keys descriptors by. */
-export const WORKSPACE_PROFILE_PACKAGE = 'dsh-workspace-profile';
+export const WORKSPACE_PROFILE_PACKAGE = 'dsh-workplace-pro';
 
 /** The Remote namespace, and therefore what the browser reads as `ctx.remote.workspaceProfile`. */
 export const WORKSPACE_PROFILE_NAMESPACE = 'workspaceProfile';
