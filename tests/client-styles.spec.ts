@@ -1,0 +1,121 @@
+/** 设计 Token、窄栏与样式所有权回归检查。 */
+// @vitest-environment jsdom
+
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { injectStyles } from '../src/client/styles.ts'
+
+const disposers: Array<() => void> = []
+
+/** The injected stylesheet's text, injected once per test. */
+function css(): string {
+  disposers.push(injectStyles())
+  const tag = document.querySelector('style[data-plugin-css="dsh-workplace-pro"]')
+  expect(tag, 'the plugin injects exactly one style tag').not.toBeNull()
+  // The tag must name its owner. The 0.2.0-rc.1 client module kernel claims
+  // every UNTAGGED `<style>` at materialization and deletes
+  // `style[data-plugin=<id>]` when that module is replaced/invalidated/pruned,
+  // so a tag carrying only `data-plugin-css` (a label, not an owner) gets
+  // adopted by an unrelated module and removed with it — the pane then renders
+  // with raw UA controls (measured 2026-09-29).
+  expect(
+    tag?.getAttribute('data-plugin'),
+    'data-plugin must carry this plugin id, not be claimable by another module',
+  ).toBe('dsh-workplace-pro')
+  return tag?.textContent ?? ''
+}
+
+afterEach(() => {
+  for (const dispose of disposers.splice(0)) dispose()
+})
+
+describe('项目面板设计体系', () => {
+  it('保留样式归属并使用宿主文字与独立交互语义', () => {
+    const text = css()
+    expect(text).toContain('--plugin-surface-subtle: light-dark(#f7f7f7, #252525)')
+    expect(text).toContain('--plugin-interactive-selected: var(--dsw-alias-interactive-bg-active')
+    expect(text).toContain('var(--dsw-alias-state-error-primary)')
+    expect(text).not.toContain('#e06c6c')
+    expect(text).not.toContain('#58bbe8')
+  })
+
+  it('为窄栏、滚动与键盘提供布局约束', () => {
+    const text = css()
+    // 搜索与四个 QuietAction **永远同行**：flex-basis 0 防止输入框内在宽度吃掉整行，
+    // min-width 0 防止换行算法在窄栏把四个键推到第二行（291px 侧栏实测过一次）。
+    // 已做负向对照：min-width 改回 140px 时本行立刻红。
+    expect(text).toContain('.dsh-cxp-files-search {\n  flex: 1 1 0;\n  min-width: 0;')
+    expect(text).not.toContain('min-width: 140px')
+    expect(text).toContain('@container (max-width: 300px)')
+    expect(text).toContain('flex-wrap: wrap')
+    expect(text).toContain('overflow-x: hidden')
+    expect(text).toContain('max-width: 600px')
+    expect(text).toContain('outline-offset: 3px')
+    expect(text).toContain('prefers-reduced-motion: reduce')
+  })
+
+  /** 设计体系 2.0 的 Native Metrics：字号、控件高度、行高与 Rail。 */
+  it('采用 2.0 的字号层级与控制尺寸', () => {
+    const text = css()
+    // Typography（2.0 §3.1 / §5.1）：14/22 正文，13/20 次级，12/18 元数据。
+    expect(text).toContain('font-size: var(--dsh-content-font-size, 14px)')
+    expect(text).toContain('line-height: 22px')
+    expect(text).toContain('font-size: 13px')
+    expect(text).toContain('font-size: 12px')
+    // 普通对象标题降到 14/20/500，Section Title 14/22/500。
+    expect(text).toContain('font-size: 14px;\n  line-height: 20px;\n  font-weight: 500;')
+    expect(text).toContain('font-size: 14px;\n  line-height: 22px;\n  font-weight: 500;')
+    // 不再出现 15/16px 的普通对象标题与 600 字重。
+    expect(text).not.toContain('font-size: 15px')
+    expect(text).not.toContain('font-weight: 600')
+    // Standard Control 36px / Nav Row 30px（贴齐宿主 Files 面板）/ ObjectRow 48px。
+    expect(text).toContain('--control-height: 36px')
+    expect(text).toContain('--nav-row: 30px')
+    expect(text).toContain('--object-row: 48px')
+    expect(text).toContain('height: var(--control-height)')
+    expect(text).toContain('min-height: var(--nav-row)')
+  })
+
+  /** 2.0 §4.4 / §4.6：Surface 只外扩 8px，文字落 Content Rail。 */
+  it('Surface Bleed 只扩背景不动正文，并保留 Leading Rail', () => {
+    const text = css()
+    expect(text).toContain('--bleed: 8px')
+    expect(text).toContain('--leading-size: 20px')
+    expect(text).toContain('--leading-gap: 12px')
+    expect(text).toContain('margin-inline: calc(-1 * var(--bleed))')
+    // Nav Row（30px）的上下内边距 4px；两行内容的 ObjectRow 用 6px 落到 54px。
+    expect(text).toContain('padding: var(--space-1) var(--bleed)')
+    expect(text).toContain('padding: 6px var(--bleed)')
+    // 树行与搜索结果行共用同一条 20px 前导列。
+    expect(text).toContain(':is(.dsh-cxp-tree-icon, .dsh-cxp-leading)')
+    // 限宽只收右边，左基线始终落在 Page Rail（2.0 §18）。
+    expect(text).toContain('margin-left: 0')
+    expect(text).toContain('margin-right: auto')
+    expect(text).not.toContain('margin-inline: auto')
+  })
+
+  /** 2.0 §26.2：Selected 只能用背景/字重/下划线表达，不得改 Padding 或坐标。 */
+  it('Selected 只改状态视觉，不改布局', () => {
+    const text = css()
+    expect(text).toContain(
+      '[aria-pressed="true"] {\n  background: var(--plugin-interactive-selected);\n  font-weight: 500;\n}',
+    )
+    // 选中态一旦出现 padding / margin / font-size 就是布局位移。
+    const selected = text.slice(text.indexOf('[aria-pressed="true"]'))
+    const block = selected.slice(0, selected.indexOf('}'))
+    expect(block).not.toContain('padding')
+    expect(block).not.toContain('margin')
+    expect(block).not.toContain('font-size')
+  })
+
+  /** 2.0 §3.3 / §29：普通控件不得一律 44–60px。 */
+  it('不再把 44px 当作通用控件高度', () => {
+    const text = css()
+    expect(text).not.toContain('min-height: 44px')
+    // 注入宿主菜单的行必须与宿主 Menu.item 同高（34px / 6px 8px / 13px 20px）。
+    expect(text).toContain('min-height: 34px')
+    expect(text).toContain('padding: 6px 8px')
+    // 仅 Primary Action 允许 40–44px。
+    expect(text).toContain('min-height: 40px')
+  })
+})

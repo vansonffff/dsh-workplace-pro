@@ -1,0 +1,216 @@
+/**
+ * Apply-level regression test: `apply` mounts the styles, the workspace 「…」
+ * menu injection, and the two right-sidebar tab types through the REAL cordis
+ * context proxy semantics — the proxy refuses undeclared service access, so this
+ * test pins the `inject` declaration (a missing `workspaces` entry would break
+ * the menu injection in the live GUI: "cannot get property workspaces without
+ * inject"; a missing `sidebarRightTabs` entry would silently lose the project
+ * tree).
+ *
+ * It also pins the registration CONTRACT the product's tab registry imposes:
+ * the type is contributed with an id that the body registers under, the file
+ * type claims only this package's addresses, the project type contributes no
+ * guide entry (the sole guide entry owns the column's default page), and the
+ * teardown disposes every registration.
+ */
+
+// @vitest-environment jsdom
+
+import { FileTypeIcon } from '@deepseek-ai/dsh-client-ui-primitives'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { apply, inject } from '../src/client/index.tsx'
+import type { ClientSidebarTabDefinition, Context } from '../src/client/context.ts'
+
+/** One recorded body registration. */
+interface BodyRegistration {
+  name: string
+  key: string | undefined
+  component: unknown
+}
+
+/** A recording fake of the cordis ctx + the product's slots / right sidebar. */
+interface FakeContext extends Context {
+  disposers: Array<() => void | (() => void)>
+  reflect: { get(name: string): unknown }
+  types: ClientSidebarTabDefinition[]
+  typeDisposals: number
+  bodies: BodyRegistration[]
+  bodyDisposals: number
+  opened: string[]
+}
+
+/** The cordis context proxy semantics the plugin must satisfy. */
+function fakeContext(): FakeContext {
+  const state = { disposers: [] as Array<() => void | (() => void)> }
+  const types: ClientSidebarTabDefinition[] = []
+  const bodies: BodyRegistration[] = []
+  const opened: string[] = []
+  const counters = { typeDisposals: 0, bodyDisposals: 0 }
+  /** The client runtime's session service: the reference insert's first requirement. */
+  const sessionsService = {
+    scope: (sessionId: string) => ({ sessionId }),
+    list: { getSnapshot: () => ({ byId: {} }) },
+  }
+  const target: FakeContext = {
+    disposers: state.disposers,
+    // `reflect.get` is how the plugin reaches a service it does not inject.
+    reflect: { get: (name: string) => (name === 'sessions' ? sessionsService : undefined) },
+    types,
+    bodies,
+    opened,
+    get typeDisposals() { return counters.typeDisposals },
+    get bodyDisposals() { return counters.bodyDisposals },
+    workspaces: {
+      list: {
+        // Cached snapshot object: useSyncExternalStore compares references.
+        getSnapshot: () => ({ items: [] }),
+        subscribe: () => () => {},
+      },
+      create: async () => ({ workspaceId: 'w1' }),
+    },
+    slots: {
+      register: (options, component) => {
+        bodies.push({ name: options.name, key: options.key, component })
+        return () => { counters.bodyDisposals += 1 }
+      },
+      inject: () => () => {},
+    },
+    sidebarRightTabs: {
+      register: (definition) => {
+        types.push(definition)
+        return () => { counters.typeDisposals += 1 }
+      },
+    },
+    sidebarRight: {
+      openResource: (address) => { opened.push(address) },
+      openTab: (kind) => { opened.push(kind) },
+      isExpanded: () => false,
+    },
+    effect: (callback) => {
+      state.disposers.push(callback)
+    },
+    get: (name: string) => undefined,
+  }
+  // Mirror the cordis proxy: any property access outside the declared
+  // inject list and the built-in faces returns undefined for undeclared services.
+  const allowed = new Set([...inject, 'effect'])
+  return new Proxy(target, {
+    get(inner, prop) {
+      if (typeof prop === 'string' && !allowed.has(prop) && !(prop in inner)) {
+        return undefined
+      }
+      return Reflect.get(inner, prop)
+    },
+  }) as FakeContext
+}
+
+/** Run every registered teardown (the plugin's own `ctx.effect` bodies). */
+function teardown(ctx: FakeContext): void {
+  for (const dispose of ctx.disposers.splice(0)) {
+    const result = dispose()
+    if (typeof result === 'function') result()
+  }
+}
+
+describe('apply', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('declares every service the mounts read', () => {
+    expect(inject).toEqual(['workspaces', 'inputTriggers', 'slots', 'sidebarRightTabs', 'sidebarRight'])
+  })
+
+  it('mounts the menu injection and tears it down', () => {
+    const ctx = fakeContext()
+    apply(ctx)
+    // The observer is live (the injection only materializes while a workspace
+    // menu is open — the apply itself must not throw or double-mount).
+    teardown(ctx)
+  })
+
+  it('registers a project page type and its body under the type id', () => {
+    const ctx = fakeContext()
+    apply(ctx)
+    const project = ctx.types.find(definition => definition.kind === 'codex-project:project')
+    expect(project).toBeDefined()
+    expect(project?.id).toBe('dsh-workplace-pro/project')
+    // A page type: opened by kind, so it claims no address.
+    expect(project?.patterns).toBeUndefined()
+    // Exactly ONE guide capsule: enough to be reachable from the column's start
+    // page, and never the sole entry (the product would then make it the landing
+    // page — the composition already carries five entries from other plugins).
+    expect(project?.guide).toHaveLength(1)
+    expect(project?.guide?.[0]?.order).toBe(20)
+    expect(project?.guide?.[0]?.title()).toBe('项目文件夹')
+    expect(project?.title('sidebar://codex-project:project')).toBe('项目文件夹')
+    // The capsule's glyph must be the NATIVE folder sheet, recoloured. A 16px
+    // outline icon here is what the live column showed as the registry's
+    // default cube: the guide renders `entry.icon ?? CubeGlyph`, so a glyph the
+    // runtime cannot match degrades silently instead of failing.
+    const glyph = project?.guide?.[0]?.icon as (props: { size?: number; className?: string }) => {
+      type: unknown
+      props: { kind?: string; className?: string }
+    }
+    const rendered = glyph({ size: 26, className: 'entryIcon' })
+    expect(rendered.type).toBe(FileTypeIcon)
+    expect(rendered.props.kind).toBe('folder')
+    // 保留宿主图标类与原色，不再添加插件装饰色。
+    expect(rendered.props.className).toBe('entryIcon')
+    expect(ctx.bodies.map(body => body.key)).toContain('dsh-workplace-pro/project')
+    teardown(ctx)
+  })
+
+  it('hands the tree a runtime context that can reach the composer', () => {
+    // The regression this pins: the tree's 引用到对话 needs `sessions` and
+    // `get('conversation')` from the CLIENT RUNTIME. When the tab moved from
+    // better-sidebar (which handed its tab the runtime context) to the product's
+    // sidebar, the body was given this plugin's own service context instead —
+    // `sessions` is not injected there, and `insertFileReference` guards every
+    // step with `?.` and returns silently, so the feature did nothing at all.
+    const ctx = fakeContext()
+    apply(ctx)
+    const body = ctx.bodies.find(entry => entry.key === 'dsh-workplace-pro/project')
+    expect(body, 'the project body is registered').toBeDefined()
+    // Calling the body factory builds the element without rendering it, so the
+    // props the tree will receive can be inspected directly.
+    const element = (body!.component as (props: unknown) => any)({
+      sessionId: 's1',
+      useSessions: () => undefined,
+    })
+    const treeProps = element.props.children.props
+    expect(treeProps.ctx.sessions).toBeDefined()
+    expect(treeProps.ctx.sessions.scope('s1')).toEqual({ sessionId: 's1' })
+    expect(typeof treeProps.ctx.get).toBe('function')
+    teardown(ctx)
+  })
+
+  it('contributes exactly one type and one body, and disposes both', () => {
+    const ctx = fakeContext()
+    apply(ctx)
+    // One page type, one body. A file is NOT a tab type of this plugin's: a row
+    // opens the product's own file address, so the product's preview tab owns
+    // the reading and the renderer choice.
+    expect(ctx.types).toHaveLength(1)
+    expect(ctx.bodies).toHaveLength(1)
+    expect(ctx.types[0]?.patterns).toBeUndefined()
+    teardown(ctx)
+    expect(ctx.typeDisposals).toBe(1)
+    expect(ctx.bodyDisposals).toBe(1)
+  })
+
+  it('degrades instead of throwing when the sidebar services are absent', () => {
+    const ctx = fakeContext()
+    // A composition without the right sidebar: the proxy answers `undefined`.
+    const stripped = new Proxy(ctx, {
+      get(inner, prop) {
+        if (prop === 'sidebarRightTabs' || prop === 'sidebarRight') return undefined
+        return Reflect.get(inner, prop)
+      },
+    }) as FakeContext
+    expect(() => { apply(stripped) }).not.toThrow()
+    expect(stripped.types).toHaveLength(0)
+    teardown(stripped)
+  })
+})

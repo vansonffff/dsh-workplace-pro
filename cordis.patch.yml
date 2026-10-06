@@ -1,0 +1,57 @@
+# dsh-workplace-pro bundle patch — one loader row.
+#
+# This file is the `dsh.bundle.patch` layer: when the plugin is installed
+# through the official CLI —
+#
+#   dsh plugin --profile <name> add dsh-workplace-pro
+#
+# — the command reconciles `dsh.profile.bundles` against installed packages
+# and, seeing this declaration, appends `dsh-workplace-pro` to the bundle
+# stack. The profile boot then merges THIS patch (a single `insert` of the
+# plugin row) exactly like a manual cordis.patch.yml mount line.
+#
+# ## Why exactly one row
+#
+# `@deepseek-ai/dsh-client-modules` discovers a package's browser bundle by
+# walking the Loader's *active* entries and keying each source by
+# `baseUrl + loaderName`. A package reached by more than one active entry is
+# rejected — "resolves from multiple active Loader sources" — and the package
+# simply gets no browser bundle. One package = one bundle = one row.
+#
+# The row `name` MUST equal the client bundle's
+# `window.__ModuleLoader__.load({ id })`, which is the package name. A mismatch
+# fails as `bundle <url> loaded without registering "<id>"`.
+#
+# Later layers address this row by `id`:
+#
+#   - id: workplace-pro
+#     config:
+#       enabled: false
+#
+# ---------------------------------------------------------------------------
+# No fs-provider swap (inherited from dsh-multi-project, 2026-09-14).
+#
+# The multi-root WRITE grant lives in the plugin's own body
+# (`src/fs-patch.ts`): it wraps the mounted `ctx.fs` INSTANCE and only chooses
+# the policy the core fence sees. The core keeps its provider, its atomic write
+# and its errors. Nothing to swap, so nothing to insert here but the plugin row.
+# ---------------------------------------------------------------------------
+- insert:
+    - id: workplace-pro
+      name: 'dsh-workplace-pro'
+      config:
+        # Whether the plugin activates at all. Off withdraws both halves while
+        # keeping the stored configuration intact.
+        enabled: true
+        # Sub-feature switches (volatile: changing them does not remount the
+        # plugin fiber — the running plugin applies the diff on
+        # `loader/volatile-update`, so toggles take effect without a restart).
+        features:
+          # The Workspace Composition half: Profile/Perspective prompt sections,
+          # skill policy, workspace_subagent tool, /agent /perspective commands,
+          # and the 配置/技能/子智能体 tabs of the manage dialog.
+          profile: true
+          # The multi-root half: /codex-project/api routes, add_dir tool,
+          # /adddir command, sandbox seam, fs write grant, context reminder,
+          # and the 目录 tab of the manage dialog.
+          multiProject: true

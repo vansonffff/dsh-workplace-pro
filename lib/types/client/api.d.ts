@@ -1,0 +1,116 @@
+/**
+ * Client-side spaces API: the fetch face over the host's
+ * `/codex-project/api` routes (same-origin GUI, loopback-fenced host side).
+ * Every call throws {@link SpacesApiError} with the server's error message
+ * on a non-2xx response.
+ * @module dsh-workplace-pro/client/api
+ */
+/** A failed dirs call: HTTP status plus the host's error message. */
+export declare class SpacesApiError extends Error {
+    readonly status: number;
+    constructor(status: number, message: string);
+}
+/** The project a session sees (mirror of the host's ProjectView). */
+export interface ProjectView {
+    workspaceId: string;
+    /** Canonical main workspace root (== the session cwd). */
+    path: string;
+    /** Surviving additional writable dirs. */
+    dirs: string[];
+    /** Configured dirs that no longer exist (stale roots). */
+    missingDirs: string[];
+}
+/** One project-tree row (mirror of the host's ProjectEntry). */
+export interface ProjectEntry {
+    name: string;
+    path: string;
+    isDir: boolean;
+    hidden: boolean;
+    isSymlink: boolean;
+    broken: boolean;
+}
+/** One listed directory level (mirror of the host's ProjectListing). */
+export interface ProjectListing {
+    path: string;
+    entries: ProjectEntry[];
+    truncated: boolean;
+}
+/** One in-page picker root or subdirectory (folder-picker navigation). */
+export interface PickRoot {
+    name: string;
+    path: string;
+}
+/** One in-page picker directory level. */
+export interface PickLevel {
+    path: string;
+    /** The absolute parent, or null at a top level. */
+    parent: string | null;
+    /** Direct subdirectories (dirs-first order). */
+    dirs: PickRoot[];
+    /** The OS home (jump-to anchor). */
+    home: string;
+}
+/** One recursive project file-name search hit. */
+export interface ProjectSearchResult {
+    path: string;
+    name: string;
+}
+/** One uploaded file: a relative path under the target dir + base64 content. */
+export interface UploadFile {
+    /** Relative path under `dir` (posix separators; subdirs allowed). */
+    path: string;
+    /** Base64-encoded file bytes. */
+    contentBase64: string;
+}
+/** The dirs API surface. */
+export interface SpacesApi {
+    /** One workspace's additional dirs. */
+    getDirs(workspaceId: string): Promise<string[]>;
+    /** Replace one workspace's additional dirs. */
+    setDirs(workspaceId: string, dirs: string[]): Promise<string[]>;
+    /**
+     * Hand one local path to the OS (plugin-owned route — bypasses any openPath
+     * interception by other plugins): a directory opens in the file manager, a
+     * file opens in its default application.
+     */
+    openPath(path: string): Promise<void>;
+    /**
+     * The in-page folder-picker's navigable roots (drive letters / home).
+     */
+    /**
+     * List one arbitrary absolute directory level for the in-page picker
+     * (subdirectories + parent). UNFENCED: lets the user grant any local folder,
+     * like the native picker — listings only, never file contents.
+     */
+    pickList(path: string): Promise<PickLevel>;
+    /**
+     * The project anchored at a session cwd (main root + shared dirs), or null
+     * when no record anchors that cwd (the 项目文件夹 tab's empty state).
+     */
+    project(cwd: string): Promise<ProjectView | null>;
+    /**
+     * List one directory level of a project root (fenced to the project's roots
+     * on the host). `cwd` resolves the project; `path` is the absolute dir.
+     */
+    listDir(cwd: string, path: string): Promise<ProjectListing>;
+    /**
+     * Recursively search the project roots for entries whose name contains
+     * `query` (case-insensitive), fenced on the host.
+     */
+    searchProject(cwd: string, query: string): Promise<ProjectSearchResult[]>;
+    /**
+     * Upload files into `dir` (a project root) — each file's `path` is relative
+     * to `dir` and its bytes are base64. Fenced to the project roots on the host.
+     * Resolves with the number of files written.
+     */
+    upload(cwd: string, dir: string, files: UploadFile[]): Promise<number>;
+    /**
+     * Read a text file (fenced to the project roots). `cwd` resolves the
+     * project; `path` is the absolute file. Long files are capped on the host
+     * and flagged via `truncated`.
+     */
+    /** Raw media URL that forces a download disposition. */
+    downloadUrl(cwd: string, path: string): string;
+}
+/** Create the dirs API client against one base path. */
+export declare function createSpacesApi(base?: string): SpacesApi;
