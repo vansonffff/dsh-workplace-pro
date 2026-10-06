@@ -151,27 +151,37 @@ describe('the plugin row publishes the face', () => {
    */
   function applyCtx(): { ctx: never; provided: Map<string, unknown> } {
     const provided = new Map<string, unknown>()
-    return {
-      ctx: {
-        logger: { warn: () => {}, info: () => {}, error: () => {} },
-        workspaceRegistry: { list: () => [] },
-        effect: (callback: () => unknown) => {
-          const disposer = callback()
-          return () => {
-            if (typeof disposer === 'function') (disposer as () => void)()
-          }
-        },
-        provide: (name: string, value: unknown) => {
-          provided.set(name, value)
-          return () => provided.delete(name)
-        },
-        get: () => undefined,
-        on: () => {},
-        inject: () => {},
-        webServer: { register: () => () => {} },
-      } as never,
-      provided,
+    // The fake must honor the two registration shapes the plugin uses: direct
+    // `ctx.effect`/`ctx.on`, and `ctx.inject(deps, cb)` sub-fibers (the
+    // workspaceDirs service is provided inside one so the feature switch can
+    // unpublish it). An inject that never runs its callback hides the whole
+    // sub-fiber from the test — exactly the drift this spec guards against.
+    const ctx: any = {
+      logger: { warn: () => {}, info: () => {}, error: () => {} },
+      workspaceRegistry: { list: () => [] },
+      effect: (callback: () => unknown) => {
+        const disposer = callback()
+        return () => {
+          if (typeof disposer === 'function') (disposer as () => void)()
+        }
+      },
+      provide: (name: string, value: unknown) => {
+        provided.set(name, value)
+        return () => provided.delete(name)
+      },
+      get: () => undefined,
+      on: () => {},
+      inject: (deps: unknown, callback: (scoped: unknown) => void) => {
+        // Cordis only fires the callback once the required services exist.
+        // This fake mounts none of them, so only the empty-deps inject (the
+        // workspaceDirs provider sub-fiber) runs — anything else firing would
+        // fake a service the composition does not have.
+        if (Array.isArray(deps) && deps.length === 0) callback(ctx)
+        return () => {}
+      },
+      webServer: { register: () => () => {} },
     }
+    return { ctx: ctx as never, provided }
   }
 
   it('provides workspaceDirs from apply, so deleting the call fails here', async () => {

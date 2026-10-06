@@ -38,7 +38,7 @@
 # ---------------------------------------------------------------------------
 - insert:
     - id: workplace-pro
-      name: 'dsh-workplace-pro'
+      name: dsh-workplace-pro
       config:
         # Whether the plugin activates at all. Off withdraws both halves while
         # keeping the stored configuration intact.
