@@ -1,6 +1,11 @@
-# dsh-multi-project — 领域词汇表
+# dsh-workplace-pro — 领域词汇表（multiProject 半边）
 
 本文件只记录领域术语（纯词汇，无实现细节）。实现决策见代码注释与 README。
+
+> **2026-10 合并说明**：本词汇表随 `dsh-multi-project` 并入 `dsh-workplace-pro`，只覆盖
+> **multiProject 半边**（共享子目录、fence、SID 那一套）。profile 半边（Profile / Perspective /
+> Skill 策略 / 子代理）的词见 `src/profile/` 的模块注释与 README。同名概念（"工作区"）
+> 在两边的含义以 README 的架构一节为准。
 
 > 命名溯源：插件源自 **Codex 的项目处理思想**——一个项目由主代码库 + 若干关联目录组成；本插件把这一模型搬进 dsh：工作区 + 共享子目录（可跨盘符），会话在不升级权限（始终 workspace-write）的前提下读写整个共享集合。
 
