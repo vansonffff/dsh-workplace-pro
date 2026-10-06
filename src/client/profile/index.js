@@ -1129,6 +1129,8 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
 
     const INVOCATIONS = [
       { method: 'snapshot', implementation: 'remoteSnapshot', parameters: [], cancellable: true },
+      { method: 'features', implementation: 'remoteFeatures', parameters: [], cancellable: true },
+      { method: 'setFeature', implementation: 'remoteSetFeature', parameters: ARGS },
       { method: 'skills', implementation: 'remoteSkills', parameters: ARGS, cancellable: true },
       { method: 'previewInjection', implementation: 'remotePreviewInjection', parameters: ARGS, cancellable: true },
       { method: 'matter', implementation: 'remoteMatter', parameters: ARGS, cancellable: true },

@@ -66,7 +66,7 @@ const PROPER_NOUNS = new Set([]);
  * @returns {{ zh: Record<string, string>, en: Record<string, string> }} both bundles.
  */
 function dictionaries() {
-  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/client/profile/index.js', import.meta.url), 'utf8');
   const dicts = source.indexOf('const DICTS = {');
   assert.ok(dicts > 0, 'the DICTS bundles moved; fix this test rather than deleting it');
 

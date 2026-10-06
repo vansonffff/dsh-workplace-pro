@@ -504,3 +504,90 @@ describe('WorkspaceDialog', () => {
     container.remove()
   })
 })
+
+describe('WorkspaceDialog module switches', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  const workspace = (): ClientWorkspaceView => WORKSPACES[0]!
+
+  /** A profile bridge whose feature flags live in a mutable box the test drives. */
+  function fakeSwitchableProfile(initial: { profile: boolean; multiProject: boolean }, outcome?: { saved: false; message: string }) {
+    const state = { ...initial, revision: 0 }
+    const writes: Array<{ feature: string; enabled: boolean; expectedRevision: number }> = []
+    const bridge: ProfileBridge = {
+      getRemote: () => ({
+        features: async () => ({ profile: state.profile, multiProject: state.multiProject, revision: state.revision, available: true }),
+        setFeature: async (args: { feature: 'profile' | 'multiProject'; enabled: boolean; expectedRevision: number }) => {
+          writes.push(args)
+          if (outcome !== undefined) return outcome
+          state[args.feature] = args.enabled
+          state.revision += 1
+          return { saved: true, revision: state.revision, features: { profile: state.profile, multiProject: state.multiProject, revision: state.revision } }
+        },
+        validateRoute: async () => ({ ok: true }),
+      }),
+      locale: { bind: () => (key: string) => key, subscribe: () => () => {} },
+    }
+    return { bridge, writes, state }
+  }
+
+  async function renderDialog(bridge: ProfileBridge) {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(createElement(WorkspaceDialog, {
+        workspace: workspace(),
+        api: fakeApi({}).api,
+        workspaces: fakeWorkspaces().service,
+        profile: bridge,
+        onClose: () => {},
+      }))
+    })
+    await act(async () => {})
+    return { container, root }
+  }
+
+  it('the ⋯ menu lists both modules with their state, and a toggle writes through setFeature with the revision fence', async () => {
+    const { bridge, writes } = fakeSwitchableProfile({ profile: true, multiProject: true })
+    const { container, root } = await renderDialog(bridge)
+    const menuButton = container.querySelector<HTMLButtonElement>('[data-dsh-codex-project-module-menu]')!
+    expect(menuButton.disabled).toBe(false)
+    await act(async () => { menuButton.click() })
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(el => el.textContent ?? '')
+    expect(items.some(text => text.includes('多目录') && text.includes('已启用'))).toBe(true)
+    expect(items.some(text => text.includes('工作区配置') && text.includes('已启用'))).toBe(true)
+
+    // Flip 多目录 off.
+    const offItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('多目录'))!
+    await act(async () => { offItem.click() })
+    await act(async () => {})
+    expect(writes).toEqual([{ feature: 'multiProject', enabled: false, expectedRevision: 0 }])
+    // The 目录 tab now shows the disabled notice instead of the dirs manager.
+    expect(container.querySelector('[data-dsh-codex-project-feature-off="multiProject"]')).not.toBeNull()
+    expect(container.textContent).toContain('模块已停用')
+    root.unmount()
+    container.remove()
+  })
+
+  it('a refused switch write is surfaced, not swallowed', async () => {
+    const { bridge, writes } = fakeSwitchableProfile(
+      { profile: true, multiProject: true },
+      { saved: false, message: 'revision conflict' },
+    )
+    const { container, root } = await renderDialog(bridge)
+    const menuButton = container.querySelector<HTMLButtonElement>('[data-dsh-codex-project-module-menu]')!
+    await act(async () => { menuButton.click() })
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('工作区配置'))!
+    await act(async () => { item.click() })
+    await act(async () => {})
+    expect(writes).toHaveLength(1)
+    expect(container.textContent).toContain('revision conflict')
+    // And the panel stays enabled — the notice must not appear.
+    expect(container.querySelector('[data-dsh-codex-project-feature-off]')).toBeNull()
+    root.unmount()
+    container.remove()
+  })
+})

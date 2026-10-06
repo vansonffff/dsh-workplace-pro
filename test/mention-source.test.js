@@ -28,7 +28,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
-const SOURCE = await readFile(new URL('../client.js', import.meta.url), 'utf8');
+const SOURCE = await readFile(new URL('../src/client/profile/index.js', import.meta.url), 'utf8');
 
 /**
  * Load the bundle and return its exports.
@@ -40,7 +40,6 @@ const SOURCE = await readFile(new URL('../client.js', import.meta.url), 'utf8');
  * @returns {any} the bundle's exports.
  */
 function loadBundle() {
-  const registrations = [];
   const react = {
     useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
     useEffect: () => {},
@@ -49,35 +48,35 @@ function loadBundle() {
     useRef: (value) => ({ current: value }),
     Component: class {},
   };
-  const jsxRuntime = {
-    jsx: (type, props) => ({ type, props }),
-    jsxs: (type, props) => ({ type, props }),
-    Fragment: Symbol('Fragment'),
-  };
   const context = {
-    window: {
-      __ModuleLoader__: {
-        load: (entry) => {
-          registrations.push(entry);
-          entry.exports = entry.factory((name) => {
-            if (name === 'react') return react;
-            if (name === 'react/jsx-runtime') return jsxRuntime;
-            throw new Error(`unexpected require(${name})`);
-          });
-        },
-      },
-    },
     console,
     setTimeout,
     clearTimeout,
     navigator: {},
     document: undefined,
+    __react: react,
+    __jsxRuntime: {
+      jsx: (type, props) => ({ type, props }),
+      jsxs: (type, props) => ({ type, props }),
+      Fragment: Symbol('Fragment'),
+    },
   };
   context.globalThis = context;
   vm.createContext(context);
-  new vm.Script(SOURCE, { filename: 'client.js' }).runInContext(context);
-  assert.equal(registrations.length, 1, 'the bundle must call __ModuleLoader__.load exactly once');
-  return registrations[0].exports;
+  // The module is ESM now: rewrite the seed imports and the export block.
+  const script = SOURCE
+    .replace(
+      "import { useCallback, useEffect, useMemo, useRef, useState, Component } from 'react';",
+      "const { useCallback, useEffect, useMemo, useRef, useState, Component } = globalThis.__react;",
+    )
+    .replace(
+      "import { jsx, jsxs, Fragment } from 'react/jsx-runtime';",
+      "const { jsx, jsxs, Fragment } = globalThis.__jsxRuntime;",
+    )
+    .replace(/export \{([\s\S]*?)\};?\s*$/m, 'globalThis.__exports = {$1};');
+  new vm.Script(script, { filename: 'profile/index.js' }).runInContext(context);
+  assert.ok(context.__exports !== undefined, 'the module must assign its exports');
+  return context.__exports;
 }
 
 /** The mention rows a Host would answer with, in the shape `subagentsForSession` returns. */

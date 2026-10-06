@@ -1,18 +1,20 @@
 /**
- * The client bundle, loaded the way the browser loads it.
+ * The profile panels and client runtime, loaded the way the merged bundle
+ * loads them.
  *
- * The bundle is a classic script registered through
- * `window.__ModuleLoader__.load`, so the only honest way to test it is to stand
- * up that global, require the bundle, and call the factory — which is what this
- * file does. Everything a real load would catch but a source grep would not
- * (a module that never registers, a descriptor table that drifted from the Host
- * manifest, an `apply` that forgets to mount its Remote) is asserted here.
+ * Formerly `client-bundle.test.js` (dsh-workspace-profile): the module then
+ * was a classic script registered through `window.__ModuleLoader__.load`.
+ * After the merge it is an ESM module (`src/client/profile/index.js`) bundled
+ * by tsdown, so this harness rewrites the two seed imports and the export
+ * block and runs the source in a vm — everything else about the load is the
+ * same. What changed semantically, and what the first tests here pin:
  *
- * The `$mount` assertion exists because of a real failure: the Host half
- * registered its Typert manifest correctly, the bundle loaded without error, and
- * the Settings section still never appeared — because `remote.<namespace>` is
- * created by the *client* mounting its own contribution, and a `ctx.inject` that
- * waits for a namespace nobody mounts reports nothing at all.
+ * - The `settings.section` registration is GONE. The manage dialog embeds
+ *   these panels; the Settings page must not grow a 工作区 section again.
+ * - `apply` split into `mountProfileRuntime` (always-on: Remote namespace +
+ *   locale) and `mountProfileMentions` (the `@子代理` source).
+ * - `WorkspaceCompositionSection` gained dialog mode (`fixedWorkspaceId` +
+ *   `controlledTab`), asserted below alongside the free-mode layout.
  */
 
 import assert from 'node:assert/strict';
@@ -30,7 +32,7 @@ import { REMOTE_INVOCATIONS } from '../src/profile/remote/invocations.js';
 import { subagentBackend } from '../src/profile/policy.js';
 import { updateDefinition } from '../src/profile/subagent-registry.js';
 
-const SOURCE = await readFile(new URL('../client.js', import.meta.url), 'utf8');
+const SOURCE = await readFile(new URL('../src/client/profile/index.js', import.meta.url), 'utf8');
 
 /** A fixed instant for the Host functions that stamp a record. */
 const NOW = '2026-10-01T00:00:00.000Z';
@@ -161,46 +163,58 @@ function makeReact() {
  * @returns {{ exports: any, registrations: any[] }} the module exports and every `load()` call.
  */
 function loadBundle() {
-  const registrations = [];
   const context = {
-    window: {
-      __ModuleLoader__: {
-        load: (entry) => {
-          registrations.push(entry);
-          // The real loader calls the factory and adopts the returned exports.
-          entry.exports = entry.factory((name) => {
-            if (name === 'react') return makeReact();
-            if (name === 'react/jsx-runtime') {
-              return {
-                jsx: (type, props) => ({ type, props }),
-                jsxs: (type, props) => ({ type, props }),
-                Fragment: Symbol('Fragment'),
-              };
-            }
-            throw new Error(`unexpected require(${name})`);
-          });
-        },
-      },
-    },
     console,
     setTimeout,
     clearTimeout,
     navigator: {},
     document: undefined,
+    __react: makeReact(),
+    __jsxRuntime: {
+      jsx: (type, props) => ({ type, props }),
+      jsxs: (type, props) => ({ type, props }),
+      Fragment: Symbol('Fragment'),
+    },
   };
   context.globalThis = context;
   vm.createContext(context);
-  new vm.Script(SOURCE, { filename: 'client.js' }).runInContext(context);
-  assert.equal(registrations.length, 1, 'the bundle must call __ModuleLoader__.load exactly once');
-  return registrations[0];
+  new vm.Script(transformModule(SOURCE), { filename: 'profile/index.js' }).runInContext(context);
+  assert.ok(context.__exports !== undefined, 'the module must assign its exports');
+  return { exports: context.__exports, context };
 }
 
-test('the bundle registers under the package name the loader row uses', () => {
+/**
+ * Rewrite the ESM module for the vm: the two seed imports become destructures
+ * of the injected React stand-ins, and the export block becomes an assignment
+ * the context can read back.
+ *
+ * @param {string} source - the module text.
+ * @returns {string} the runnable script.
+ */
+function transformModule(source) {
+  const out = source
+    .replace(
+      "import { useCallback, useEffect, useMemo, useRef, useState, Component } from 'react';",
+      "const { useCallback, useEffect, useMemo, useRef, useState, Component } = globalThis.__react;",
+    )
+    .replace(
+      "import { jsx, jsxs, Fragment } from 'react/jsx-runtime';",
+      "const { jsx, jsxs, Fragment } = globalThis.__jsxRuntime;",
+    )
+    .replace(/export \{([\s\S]*?)\};?\s*$/m, 'globalThis.__exports = {$1};');
+  // A reused context runs the script more than once; the block keeps each
+  // run's top-level consts to itself, the way the old factory scope did.
+  return '{\n' + out + '\n}';
+}
+
+test('the module exports the runtime, the panels and the data faces', () => {
   const entry = loadBundle();
-  // The loader compares this id against `entry.options.name`; a mismatch fails as
-  // `bundle <url> loaded without registering "<id>"`.
-  assert.equal(entry.id, 'dsh-workspace-profile');
-  assert.equal(typeof entry.factory, 'function');
+  // The merged bundle (lib/client.js) registers under the package name; THIS
+  // module is a library inside it. What must be true here: the faces the merged
+  // client and the manage dialog import actually exist.
+  for (const name of ['mountProfileRuntime', 'mountProfileMentions', 'WorkspaceCompositionSection', 'SectionTabs', 'SectionBoundary', 'TYPERT_REMOTE', 'DICTS', 'unwrap']) {
+    assert.ok(entry.exports[name] !== undefined, `missing export ${name}`);
+  }
 });
 
 test('the inlined descriptor table has not drifted from the host manifest', () => {
@@ -264,51 +278,67 @@ test('every descriptor carries a strict codec, which the Gateway requires', () =
   }
 });
 
-test('apply mounts the Remote contribution before waiting for the namespace', async () => {
+test('the runtime mounts the Remote contribution, and no settings.section is ever registered', async () => {
   const entry = loadBundle();
-  const { ctx, mounted, registered, injected } = makeClientHarness();
+  const { ctx, mounted, registered, injected, sources } = makeClientHarness();
   // The real Cordis waits for an injected service; this harness runs the callback
   // directly so the registration path is exercised.
-  await entry.exports.apply(ctx);
+  await entry.exports.mountProfileRuntime(ctx);
+  entry.exports.mountProfileMentions(ctx);
 
-  assert.equal(mounted.length, 1, 'the bundle must mount exactly one Remote contribution');
+  assert.equal(mounted.length, 1, 'the runtime must mount exactly one Remote contribution');
   assert.equal(mounted[0].package, 'dsh-workspace-profile');
   assert.deepEqual(
     [...mounted[0].descriptors.map((descriptor) => descriptor.method)],
     REMOTE_INVOCATIONS.map((invocation) => invocation.method),
   );
-  assert.ok(injected.includes('remote.workspaceProfile'), 'the section must wait for the mounted namespace');
-  assert.equal(registered.length, 1);
-  assert.equal(registered[0].name, 'settings.section');
-  assert.equal(registered[0].id, 'workspace-profile');
+  assert.ok(injected.includes('remote.workspaceProfile'), 'the mention source must wait for the mounted namespace');
+  // The merge's whole point: the Settings page must NOT grow a 工作区 section.
+  // If this ever registers again, the unified entry is broken — so the absence
+  // is the assertion.
+  assert.equal(registered.length, 0, 'settings.section must never be registered again');
+  assert.equal(sources.length, 1, 'the @子代理 source is registered');
 });
 
-test('the section registration carries a label, an order and an inject factory', () => {
-  const entry = loadBundle();
-  const { ctx, registered } = makeClientHarness();
-  entry.exports.apply(ctx);
-  const options = registered[0];
-  assert.equal(typeof options.label, 'function');
-  assert.equal(typeof options.order, 'number');
-  assert.equal(typeof options.inject, 'function');
-  const injected = options.inject();
-  assert.ok('remote' in injected, 'the body needs the Remote namespace');
-  assert.equal(typeof injected.validateRoute, 'function');
-  // The factory's return value is spread into props, so every name the body
-  // destructures must be produced here. This assertion is why the missing
-  // `locale` was a one-line fix rather than a second blank-panel hunt.
-  for (const prop of ['remote', 'locale', 'validateRoute']) {
-    assert.ok(prop in injected, `the inject factory must supply "${prop}"`);
-    assert.notEqual(injected[prop], undefined, `"${prop}" must not be undefined`);
+test('dialog mode hides the picker and the internal tab strip; free mode keeps both', async () => {
+  // Free mode: the standalone form carries the workspace picker and its own
+  // three-tab strip.
+  const free = await renderSection();
+  assert.ok(free.classes.includes('wsp7k_pickHead'), 'free mode must render the picker');
+  assert.equal(free.tree && allByClass(free.tree, 'wsp7k_tab').length, 3, 'free mode renders its three tabs');
+
+  // Dialog mode: the manage dialog owns identity and navigation, so both stand
+  // down — a second picker would be a duplicate Title (Design System §4.14).
+  const dialog = await renderSection({ extraProps: { fixedWorkspaceId: 'ws-1', controlledTab: 'skills' } });
+  assert.ok(!dialog.classes.includes('wsp7k_pickHead'), 'dialog mode must not render the picker');
+  assert.equal(allByClass(dialog.tree, 'wsp7k_tab').length, 0, 'dialog mode renders no internal tab strip');
+  // And it shows exactly the panel the dialog asked for.
+  const panels = walk(dialog.tree).filter((e) => e.props.role === 'tabpanel');
+  assert.equal(panels.length, 1);
+  assert.equal(panels[0].props.id, 'workspace-profile-panel-skills');
+});
+
+test('no Remote call passes a trailing undefined argument', () => {
+  // A Remote method takes its BUSINESS arguments positionally and nothing else;
+  // the carrier appends the cancellation signal. A trailing `undefined` — as in
+  // `remote.snapshot(undefined)` — builds the call with one argument too many,
+  // and the endpoint then never answers: the panel waits forever with no error
+  // anywhere. Both working third-party plugins on this machine call a zero-arg
+  // method as `remote.status()`.
+  const offenders = SOURCE.match(/remote\.[A-Za-z_$][\w$]*\([^)]*\bundefined\s*\)/g) ?? [];
+  assert.deepEqual(offenders, [], `Remote calls must not pass undefined: ${offenders.join(' | ')}`);
+  // And the zero-business-argument methods are called with no argument at all.
+  for (const method of ['snapshot', 'models']) {
+    assert.ok(SOURCE.includes(`remote.${method}()`), `remote.${method}() must be called with no arguments`);
   }
 });
 
 /**
- * Split one call's argument list at top-level commas.
- *
- * A regex cannot do this: props objects contain commas, nested calls, and
- * arrow functions. Parens, brackets and braces are tracked so only the commas
- * that separate arguments are counted.
+ * Count the arguments of a call, starting at its opening parenthesis. Strings,
+ * template literals and comments are not expected inside these particular call
+ * sites (they were stripped by the caller where they could appear), but nested
+ * arrow functions are. Parens, brackets and braces are tracked so only the
+ * commas that separate arguments are counted.
  *
  * @param {string} source - the module source.
  * @param {number} openIndex - index of the `(` that opens the argument list.
@@ -330,21 +360,6 @@ function countArguments(source, openIndex) {
   return { args: -1, end: -1 };
 }
 
-test('no Remote call passes a trailing undefined argument', () => {
-  // A Remote method takes its BUSINESS arguments positionally and nothing else;
-  // the carrier appends the cancellation signal. A trailing `undefined` — as in
-  // `remote.snapshot(undefined)` — builds the call with one argument too many,
-  // and the endpoint then never answers: the panel waits forever with no error
-  // anywhere. Both working third-party plugins on this machine call a zero-arg
-  // method as `remote.status()`.
-  const offenders = SOURCE.match(/remote\.[A-Za-z_$][\w$]*\([^)]*\bundefined\s*\)/g) ?? [];
-  assert.deepEqual(offenders, [], `Remote calls must not pass undefined: ${offenders.join(' | ')}`);
-  // And the zero-business-argument methods are called with no argument at all.
-  for (const method of ['snapshot', 'models']) {
-    assert.ok(SOURCE.includes(`remote.${method}()`), `remote.${method}() must be called with no arguments`);
-  }
-});
-
 test('every jsx call passes exactly one props argument', () => {
   // The real `jsx` runtime silently drops a variadic third argument, so a
   // component written that way renders as an empty element with no error
@@ -365,14 +380,14 @@ test('every jsx call passes exactly one props argument', () => {
   assert.deepEqual(bad, [], `jsx/jsxs calls with the wrong argument count at offsets ${bad.join(', ')}`);
 });
 
-test('every slot body is wrapped in the error boundary', () => {
+test('the panels are rendered inside the error boundary by the dialog path', () => {
+  // The slot runtime swallowed render exceptions and left an empty seat; the
+  // manage dialog has the same failure shape, so the boundary stays — as an
+  // export the dialog wraps every profile panel in.
   const entry = loadBundle();
-  const { ctx, registered } = makeClientHarness();
-  entry.exports.apply(ctx);
-  // The runtime swallows render exceptions and leaves an empty seat; without a
-  // boundary the only symptom of any mistake is a blank panel.
-  const rendered = registered[0].component;
-  assert.equal(typeof rendered, 'function');
+  assert.equal(typeof entry.exports.SectionBoundary, 'function');
+  const failure = entry.exports.SectionBoundary.getDerivedStateFromError(new Error('boom'));
+  assert.ok(failure.error instanceof Error, 'the boundary must record render failures');
 });
 
 test('the section injects one stylesheet, and every class it names is defined in it', () => {
@@ -681,31 +696,7 @@ function makeLiveReact() {
  *   whose hook storage the rendered components will use.
  */
 function loadRenderableSection(reuse) {
-  const registrations = [];
   const context = reuse === undefined ? {
-    window: {
-      __ModuleLoader__: {
-        load: (entry) => {
-          registrations.push(entry);
-          entry.exports = entry.factory((name) => {
-            // ONE instance for `react` and `react/jsx-runtime`. Handing out two
-            // would give the component its hooks from a namespace the test never
-            // drives, and the symptom is a null-deref deep inside `useState`
-            // rather than anything that names the real mistake.
-            const react = context.__react;
-            if (name === 'react') return react;
-            if (name === 'react/jsx-runtime') {
-              return {
-                jsx: (type, props) => react.createElement(type, props),
-                jsxs: (type, props) => react.createElement(type, props),
-                Fragment: Symbol('Fragment'),
-              };
-            }
-            throw new Error(`unexpected require(${name})`);
-          });
-        },
-      },
-    },
     console,
     setTimeout,
     clearTimeout,
@@ -727,9 +718,16 @@ function loadRenderableSection(reuse) {
     // miss, and a double that differs here tests a contract nobody has.
     querySelector: () => (context.__existingTag === undefined ? null : context.__existingTag),
   };
+  // The jsx-runtime must be the SAME React instance as `react` (see the note
+  // above about hook storage).
+  context.__jsxRuntime = {
+    jsx: (type, props) => context.__react.createElement(type, props),
+    jsxs: (type, props) => context.__react.createElement(type, props),
+    Fragment: Symbol('Fragment'),
+  };
   vm.createContext(context);
-  new vm.Script(SOURCE, { filename: 'client.js' }).runInContext(context);
-  return { entry: registrations[0], react: context.__react, injected, context };
+  new vm.Script(transformModule(SOURCE), { filename: 'profile/index.js' }).runInContext(context);
+  return { entry: { exports: context.__exports }, react: context.__react, injected, context };
 }
 
 /** Every element in a tree, depth-first. */
@@ -783,10 +781,14 @@ async function renderSection({
   // that wants to watch the page ignore them can seed them here.
   codexBackend = null,
   codexBackendProblem = null,
+  // Dialog-mode props (`fixedWorkspaceId` / `controlledTab`) and anything else
+  // the component takes. Free mode is the default: no extra props.
+  extraProps = {},
 } = {}) {
   const { entry, react, injected } = loadRenderableSection();
-  const { ctx, registered } = makeClientHarness();
-  entry.exports.apply(ctx);
+  const { ctx } = makeClientHarness();
+  entry.exports.mountProfileRuntime(ctx);
+  entry.exports.mountProfileMentions(ctx);
 
   const rows = [];
   for (let i = 0; i < skillCount; i += 1) {
@@ -904,8 +906,7 @@ async function renderSection({
   // notifications, so a stub with only `bind` fails inside an effect — a harness
   // gap, not a component bug.
   const locale = { bind: () => (key) => key, subscribe: () => () => {}, getSnapshot: () => ({ revision: 0 }) };
-  const outer = registered[0].component({ remote, locale, validateRoute: () => {} });
-  const inner = outer.props.children;
+  const inner = { type: entry.exports.WorkspaceCompositionSection, props: { remote, locale, validateRoute: () => {}, ...extraProps } };
   const tree = await react.render(inner.type, inner.props);
   return {
     calls,
@@ -2509,7 +2510,8 @@ test('the dialog reads no Codex verdict at all', () => {
 test('an @ mention is registered as its own source, and its picks run through /agent', () => {
   const entry = loadBundle();
   const { ctx, sources, events } = makeClientHarness();
-  entry.exports.apply(ctx);
+  entry.exports.mountProfileRuntime(ctx);
+  entry.exports.mountProfileMentions(ctx);
   assert.equal(sources.length, 1, 'the bundle registers exactly one trigger source');
   assert.equal(sources[0].trigger, '@');
   assert.equal(sources[0].name, 'workspace-subagents');
@@ -2527,7 +2529,8 @@ test('the registered source can actually read, through the wiring apply gave it'
   // an empty menu forever, with nothing in the console.
   const entry = loadBundle();
   const { ctx, sources, mentionReads } = makeClientHarness();
-  entry.exports.apply(ctx);
+  entry.exports.mountProfileRuntime(ctx);
+  entry.exports.mountProfileMentions(ctx);
   const rows = await sources[0].candidates(
     { sessionId: 's-1' },
     { query: '', position: 'leading', signal: new AbortController().signal },
