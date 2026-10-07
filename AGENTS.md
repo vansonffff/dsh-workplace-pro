@@ -78,7 +78,7 @@ pnpm build              # tsc(types) + tsdown（host ESM + client CJS + runner�
 
 - `feature-gate.spec.ts` — volatile 开关：默认全开、各自关闭、`loader/volatile-update` 的挂-卸-复挂循环、Config 解析成 ref。
 - `client-apply.spec.tsx` — `inject` 数组、菜单挂载与拆卸、tab 类型/body 契约、运行时 context 回归。
-- `client-components.spec.tsx` — 菜单注入、四 tab 对话框、目录增删、模块开关（写入用 revision 围栏、被拒时报错不吞）。
+- `client-components.spec.tsx` — 菜单注入、四 tab 对话框、目录增删、停用提示（模块开关由插件设置页原生表单提供）。
 - 其余来自 multiProject 半边：`dirs-api`、`project-tab`、`file-reference`、`fs-fence`、`seam-wiring`、`context-injection`、`add-dir`、`workspace-dirs`、`plugin-shape` 等。
 
 `test/`（node:test，profile 半边）：

@@ -14,8 +14,8 @@
  * read, and repairs toward safety rather than throwing. Writes are validated
  * before they are issued, so nothing invalid is ever stored by this plugin.
  *
- * The plugin registers its own Settings section and disables the generic form
- * for this entry with `settings.configure({ auto: false })`.
+ * 插件设置页使用宿主原生表单显示模块开关；document 在 Config 中隐藏，
+ * 仍由管理工作区对话框读写，不向原生表单暴露整份策略文档。
  *
  * @module dsh-workspace-profile/settings
  */

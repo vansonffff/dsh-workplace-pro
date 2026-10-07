@@ -23,6 +23,12 @@
 const TAG_ID = 'dsh-workplace-pro'
 
 const CSS = `
+.dsh-cxp-module-settings {color:var(--dsw-alias-label-primary);font-size:14px;line-height:22px;display:flex;flex-direction:column;gap:16px;padding:16px;border:0.5px solid var(--dsw-alias-settings-card-stroke);border-radius:12px;background:var(--dsw-alias-settings-card-fill);}
+.dsh-cxp-module-settings h4 {font:inherit;font-weight:500;margin:0;}
+.dsh-cxp-module-settings-row {display:flex;align-items:center;gap:16px;min-height:48px;}
+.dsh-cxp-module-settings-row>div {flex:1;min-width:0;}
+.dsh-cxp-module-settings p {margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px;}
+
 /* 按 DSH-PLUGIN-DESIGN-SYSTEM 2.0 统一语义，Canvas 交由宿主。 */
 :where([data-dsh-codex-project-tab], [data-dsh-codex-project-dialog], [data-dsh-codex-project-menu-actions]) {
   --plugin-surface-subtle: light-dark(#f7f7f7, #252525);

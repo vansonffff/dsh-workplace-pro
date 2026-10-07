@@ -69,8 +69,8 @@ export const inject = ['webServer', 'sessions', 'workspaceRegistry', 'approval']
  *   plugin fiber.
  * - `features.profile` / `features.multiProject` — the per-half switches.
  *   VOLATILE on purpose: a volatile edit commits into the running fiber and
- *   fires `loader/volatile-update` instead of remounting it, so the dialog's
- *   module switches take effect without a restart. The dsh-settings write
+ *   fires `loader/volatile-update` instead of remounting it, so the plugin
+ *   settings switches take effect without a restart. The dsh-settings write
  *   face (`mutate`) only accepts volatile paths, which is the same reason.
  * - `document` — the Workspace Composition policy document (volatile),
  *   inherited from dsh-workspace-profile. The settings namespace is the row
@@ -83,12 +83,12 @@ export const Config = Schema.object({
   /** Per-half runtime switches (volatile: applied live, no remount). */
   features: Schema.object({
     /** Workspace Composition: prompt sections, skill policy, subagent tool/commands, dialog tabs 2-4. */
-    profile: Schema.boolean().default(true).volatile(),
+    profile: Schema.boolean().default(true).description('工作区配置：启用 Profile、视角、技能策略与子智能体。停用后保留已保存的配置。').volatile(),
     /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
-    multiProject: Schema.boolean().default(true).volatile(),
+    multiProject: Schema.boolean().default(true).description('多目录：启用附加目录、项目文件夹与多根目录授权。停用后保留目录配置。').volatile(),
   }),
   /** Workspace policy document (volatile), served through dsh-settings. */
-  document: Schema.any().volatile(),
+  document: Schema.any().hidden().volatile(),
 })
 
 /** Structural mirror of the workspace registry (see dirs-store.ts). */
@@ -321,7 +321,11 @@ export function apply(ctx: Context, config?: any): void {
   profile.setActive(active.profile)
   multi.setActive(active.multiProject)
 
-  ctx.on('loader/volatile-update' as never, (() => {
+  // 静态 inject 使 apply 运行在依赖子 fiber；Loader 的更新事件仅投递到
+  // 外层配置 fiber。使用全局监听并以 config 身份筛选，避免子 fiber 漏收，
+  // 也避免响应其他插件的配置更新。
+  ctx.on('loader/volatile-update' as never, (function (this: any) {
+    if (this?.fiber?.config !== undefined && this.fiber.config !== config) return
     const next = featuresOfConfig(config)
     if (next.profile === active.profile && next.multiProject === active.multiProject) return
     if (next.profile !== active.profile) profile.setActive(next.profile)
@@ -331,7 +335,7 @@ export function apply(ctx: Context, config?: any): void {
     )
     active.profile = next.profile
     active.multiProject = next.multiProject
-  }) as never)
+  }) as never, { global: true })
 
   ctx.logger.info('dsh-workplace-pro: activated')
 }

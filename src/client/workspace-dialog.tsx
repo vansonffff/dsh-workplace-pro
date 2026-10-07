@@ -14,11 +14,7 @@
  *               dialog's workspace (`fixedWorkspaceId`) with the dialog's tab
  *               strip driving `controlledTab`.
  *
- * The dialog is also where the two feature switches live: the header's `⋯`
- * menu (页面级维护 → Header ⋯, §4.4) toggles `features.profile` /
- * `features.multiProject` through the host's volatile config — applied live,
- * no restart. A disabled module's tab shows a notice instead of its content;
- * the stored configuration is never touched by the switch.
+ * 模块开关位于插件设置页。停用模块的 tab 显示提示，已保存的数据保留。
  *
  * Face: the plugin's own popup (rendered into `document.body`, closed by
  * Escape / outside click / the close button). The profile panels keep their
@@ -27,7 +23,7 @@
  */
 
 import { createElement, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Button, IconCloseOutlineRegular, IconEllipsisOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconCloseOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 import type { SpacesApi } from './api.ts'
 import type { ClientWorkspacesService, ClientWorkspaceView } from './context.ts'
@@ -81,22 +77,6 @@ export interface WorkspaceDialogProps {
   onClose(): void
 }
 
-/** A small state dot for the module menu rows (读懂优先于颜色, §2.4.5 — the label carries the words). */
-function StateDot(props: { on: boolean }): ReactNode {
-  return createElement('span', {
-    'aria-hidden': 'true',
-    style: {
-      display: 'inline-block',
-      width: 8,
-      height: 8,
-      borderRadius: 8,
-      flex: 'none',
-      background: props.on ? 'var(--dsw-alias-label-secondary, #61666b)' : 'transparent',
-      border: props.on ? 'none' : '1.5px solid var(--dsw-alias-label-tertiary, #81858c)',
-    },
-  })
-}
-
 /**
  * The manage-dialog body.
  * @param props - the workspace, the dirs API, the workspaces service, the profile bridge, and the close callback.
@@ -110,7 +90,6 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
   const [picking, setPicking] = useState(false)
   const [tab, setTab] = useState<DialogTab>('dirs')
   const [features, setFeatures] = useState<FeatureState | null>(null)
-  const [moduleMenuOpen, setModuleMenuOpen] = useState(false)
 
   // Memoized: `getRemote()` may build a fresh face per call (test fakes do),
   // and an unstable `remote` identity would re-fire the features effect below
@@ -127,8 +106,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
   }
   useEffect(() => { void refresh() }, [api, workspace.workspaceId])
 
-  // Read the feature switches once per dialog open; the module menu re-reads
-  // after every write. `features()` is always-on host-side, so this answers
+  // 打开对话框时读取插件设置页保存的模块状态。 `features()` is always-on host-side, so this answers
   // even with both halves off.
   useEffect(() => {
     if (remote === undefined || remote === null) return undefined
@@ -181,46 +159,12 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
     await api.setDirs(workspace.workspaceId, current.filter(candidate => !samePath(candidate, root)))
   })
 
-  /** Flip one module switch through the volatile row config (live, no restart). */
-  const toggleFeature = async (feature: 'profile' | 'multiProject'): Promise<void> => {
-    if (remote === undefined || remote === null || features === null) return
-    setBusy(true)
-    setError(null)
-    try {
-      const result = unwrap(await remote.setFeature({
-        feature,
-        enabled: !features[feature],
-        expectedRevision: features.revision,
-      }))
-      if (result?.saved === true && result.features) {
-        window.dispatchEvent(new Event('dsh-workplace-pro:features'))
-        setFeatures({
-          profile: result.features.profile !== false,
-          multiProject: result.features.multiProject !== false,
-          revision: result.features.revision ?? result.revision ?? null,
-        })
-      } else {
-        setError(result?.message ?? '模块开关保存失败')
-      }
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  /** A disabled module's tab body: a notice, never a broken panel. */
+  /** 停用模块仍保留工作区数据，在插件设置页可以重新开启。 */
   const disabledNotice = (feature: 'profile' | 'multiProject'): ReactNode => (
     <div className="dsh-cxp-dialog-empty" data-dsh-codex-project-feature-off={feature}>
-      「{FEATURE_LABEL[feature]}」模块已停用。可在右上角 ⋯ 菜单重新开启；已保存的配置不会丢失。
+      「{FEATURE_LABEL[feature]}」模块已停用。可在插件 → dsh-workplace-pro 的设置页面重新开启；已保存的配置不会丢失。
     </div>
   )
-
-  const moduleMenuItems = useMemo(() => (['multiProject', 'profile'] as const).map((feature) => ({
-    id: feature,
-    label: `${FEATURE_LABEL[feature]}：${features?.[feature] === false ? '已停用' : '已启用'}`,
-    icon: <StateDot on={features?.[feature] !== false} />,
-  })), [features])
 
   const profilePanel = (controlledTab: 'workspace' | 'skills' | 'subagents'): ReactNode => {
     if (features !== null && features.profile === false) return disabledNotice('profile')
@@ -310,37 +254,6 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
             )}
           </div>
           <span style={{ flex: 1 }} />
-          {!picking && (
-            <Menu
-              open={moduleMenuOpen}
-              anchor={(
-                <button
-                  type="button"
-                  className="dsh-cxp-icon-btn"
-                  data-dsh-codex-project-module-menu
-                  title="模块"
-                  aria-label="模块开关"
-                  aria-haspopup="menu"
-                  aria-expanded={moduleMenuOpen}
-                  disabled={features === null || busy}
-                  onClick={() => { setModuleMenuOpen(value => !value) }}
-                >
-                  <IconEllipsisOutlineRegular />
-                </button>
-              )}
-              items={moduleMenuItems}
-              onSelect={(id) => {
-                setModuleMenuOpen(false)
-                void toggleFeature(id as 'profile' | 'multiProject')
-              }}
-              onClose={() => { setModuleMenuOpen(false) }}
-              align="end"
-              side="bottom"
-              portal
-              dense
-              className="dsh-cxp-module-menu"
-            />
-          )}
           <Button
             size="sm"
             variant="ghost"

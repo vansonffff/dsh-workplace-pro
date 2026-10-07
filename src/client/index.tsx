@@ -8,7 +8,7 @@
  * - the 管理工作区 / 打开本地目录 entries in the native workspace 「…」 menu
  *   (DOM-level injection, self-healing) — the ONE configuration entry point;
  * - the manage dialog itself: four tabs (目录 | 配置 | 技能 | 子智能体) plus
- *   the two module switches in its header `⋯` menu.
+ *   module switches live on the native plugin settings page.
  *
  * Gated live by the volatile `features` row config:
  * - **profile on**: the `@子代理` mention source;
@@ -50,6 +50,7 @@ import { PROJECT_KIND_PROJECT, productFileAddress } from './resource-address.ts'
 import { samePath } from './paths.ts'
 import { ProjectTab } from './project-tab.tsx'
 import { injectStyles } from './styles.ts'
+import { ModuleSettings } from './module-settings.tsx'
 import { mountProfileMentions, mountProfileRuntime, unwrap } from './profile/index.js'
 
 /** Probe for an optional cordis service without going through the proxy. */
@@ -94,6 +95,14 @@ export function apply(ctx: Context): void {
   // The always-on profile runtime: the Remote namespace contribution and the
   // locale dictionaries. Everything below talks to the host through this.
   mount('profile runtime', () => { mountProfileRuntime(ctx as any) })
+  // 原生插件详情页只提供配置槽位，插件通过公开 configForms 写入，
+  // 不另走自定义 Remote 保存开关；两个模块关闭后此入口仍常驻。
+  ;(ctx as any).inject(['configForms'], (scoped: any) => {
+    scoped.effect(() => scoped.slots.inject('plugins.bundle.config', () =>
+      scoped.slots.register({ name: 'plugins.bundle.config', key: 'dsh-workplace-pro' },
+        () => guarded('模块设置', createElement(ModuleSettings, { form: scoped.configForms.get('workplace-pro') }))),
+    ), 'dsh-workplace-pro: module settings')
+  })
 
   // The Remote namespace, once mounted. Held through a holder because the
   // dialog opens on user click — long after the inject below has fired — and
@@ -106,7 +115,7 @@ export function apply(ctx: Context): void {
 
   // The unified configuration entry: 打开本地目录 + 管理工作区 in the native
   // workspace 「…」 menu, and the four-tab manage dialog. Always mounted —
-  // with both modules off this is still where they are switched back on.
+  // with both modules off it still shows the preserved workspace and disabled notices.
   mount('workspace … menu entry', () => mountWorkspaceMenuManageEntry({
     workspaces: ctx.workspaces,
     api,

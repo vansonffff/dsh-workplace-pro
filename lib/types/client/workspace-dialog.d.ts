@@ -14,11 +14,7 @@
  *               dialog's workspace (`fixedWorkspaceId`) with the dialog's tab
  *               strip driving `controlledTab`.
  *
- * The dialog is also where the two feature switches live: the header's `⋯`
- * menu (页面级维护 → Header ⋯, §4.4) toggles `features.profile` /
- * `features.multiProject` through the host's volatile config — applied live,
- * no restart. A disabled module's tab shows a notice instead of its content;
- * the stored configuration is never touched by the switch.
+ * 模块开关位于插件设置页。停用模块的 tab 显示提示，已保存的数据保留。
  *
  * Face: the plugin's own popup (rendered into `document.body`, closed by
  * Escape / outside click / the close button). The profile panels keep their

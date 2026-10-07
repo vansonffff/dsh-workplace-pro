@@ -406,7 +406,6 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
 
   // ── settings ──────────────────────────────────────────────────────────────
   ctx.inject(['settings'], (settingsCtx) => {
-    settingsCtx.effect(() => settingsCtx.settings.configure({ auto: false }));
     store = new CompositionStore({ provider: settingsCtx.settings, ctx: settingsCtx, logger, now });
 
     const read = store.read();

@@ -8,7 +8,7 @@
  * - the 管理工作区 / 打开本地目录 entries in the native workspace 「…」 menu
  *   (DOM-level injection, self-healing) — the ONE configuration entry point;
  * - the manage dialog itself: four tabs (目录 | 配置 | 技能 | 子智能体) plus
- *   the two module switches in its header `⋯` menu.
+ *   module switches live on the native plugin settings page.
  *
  * Gated live by the volatile `features` row config:
  * - **profile on**: the `@子代理` mention source;

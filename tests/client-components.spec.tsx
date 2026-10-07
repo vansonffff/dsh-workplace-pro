@@ -550,43 +550,21 @@ describe('WorkspaceDialog module switches', () => {
     return { container, root }
   }
 
-  it('the ⋯ menu lists both modules with their state, and a toggle writes through setFeature with the revision fence', async () => {
+  it('模块开关移到插件设置页，工作区对话框不再提供开关写入口', async () => {
     const { bridge, writes } = fakeSwitchableProfile({ profile: true, multiProject: true })
     const { container, root } = await renderDialog(bridge)
-    const menuButton = container.querySelector<HTMLButtonElement>('[data-dsh-codex-project-module-menu]')!
-    expect(menuButton.disabled).toBe(false)
-    await act(async () => { menuButton.click() })
-    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(el => el.textContent ?? '')
-    expect(items.some(text => text.includes('多目录') && text.includes('已启用'))).toBe(true)
-    expect(items.some(text => text.includes('工作区配置') && text.includes('已启用'))).toBe(true)
-
-    // Flip 多目录 off.
-    const offItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('多目录'))!
-    await act(async () => { offItem.click() })
-    await act(async () => {})
-    expect(writes).toEqual([{ feature: 'multiProject', enabled: false, expectedRevision: 0 }])
-    // The 目录 tab now shows the disabled notice instead of the dirs manager.
-    expect(container.querySelector('[data-dsh-codex-project-feature-off="multiProject"]')).not.toBeNull()
-    expect(container.textContent).toContain('模块已停用')
+    expect(container.querySelector('[data-dsh-codex-project-module-menu]')).toBeNull()
+    expect(writes).toHaveLength(0)
     root.unmount()
     container.remove()
   })
 
-  it('a refused switch write is surfaced, not swallowed', async () => {
-    const { bridge, writes } = fakeSwitchableProfile(
-      { profile: true, multiProject: true },
-      { saved: false, message: 'revision conflict' },
-    )
+  it('停用的目录模块提示去插件设置页恢复，不发起开关写入', async () => {
+    const { bridge, writes } = fakeSwitchableProfile({ profile: true, multiProject: false })
     const { container, root } = await renderDialog(bridge)
-    const menuButton = container.querySelector<HTMLButtonElement>('[data-dsh-codex-project-module-menu]')!
-    await act(async () => { menuButton.click() })
-    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('工作区配置'))!
-    await act(async () => { item.click() })
-    await act(async () => {})
-    expect(writes).toHaveLength(1)
-    expect(container.textContent).toContain('revision conflict')
-    // And the panel stays enabled — the notice must not appear.
-    expect(container.querySelector('[data-dsh-codex-project-feature-off]')).toBeNull()
+    expect(container.querySelector('[data-dsh-codex-project-feature-off="multiProject"]')).not.toBeNull()
+    expect(container.textContent).toContain('插件 → dsh-workplace-pro 的设置页面')
+    expect(writes).toHaveLength(0)
     root.unmount()
     container.remove()
   })
