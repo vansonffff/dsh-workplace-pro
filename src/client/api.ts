@@ -87,7 +87,7 @@ export interface SpacesApi {
    * interception by other plugins): a directory opens in the file manager, a
    * file opens in its default application.
    */
-  openPath(path: string): Promise<void>
+  openPath(path: string, cwd?: string): Promise<void>
   /**
    * The in-page folder-picker's navigable roots (drive letters / home).
    */
@@ -164,7 +164,7 @@ export function createSpacesApi(base = '/codex-project/api'): SpacesApi {
       const parsed = await request<{ dirs: string[] }>(base, 'PUT', '/dirs', { workspaceId, dirs })
       return parsed.dirs
     },
-    openPath: async (path) => { await request<{ ok: boolean }>(base, 'POST', '/open-directory', { path }) },
+    openPath: async (path, cwd = path) => { await request<{ ok: boolean }>(base, 'POST', '/open-directory', { path, cwd }) },
     pickList: async (path) => {
       const r = await request<PickLevel>(base, 'GET', `/pick-list?path=${enc(path)}`)
       return r

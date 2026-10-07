@@ -73,7 +73,7 @@ export interface SpacesApi {
      * interception by other plugins): a directory opens in the file manager, a
      * file opens in its default application.
      */
-    openPath(path: string): Promise<void>;
+    openPath(path: string, cwd?: string): Promise<void>;
     /**
      * The in-page folder-picker's navigable roots (drive letters / home).
      */

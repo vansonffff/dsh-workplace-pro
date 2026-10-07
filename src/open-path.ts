@@ -49,6 +49,9 @@ export interface OpenerCommand {
  */
 export function openerCommand(platform: NodeJS.Platform, path: string, kind: PathKind): OpenerCommand {
   if (platform === 'darwin') return { command: 'open', args: [path] }
+  if (platform !== 'win32') throw new Error('opening paths is only supported on Windows and macOS')
+  // cmd/start 会再次解析特殊字符；拒绝可触发命令展开的路径。
+  if (/[\r\n"&|<>^%!]/.test(path)) throw new Error('path contains unsafe Windows shell characters')
   if (kind === 'directory') return { command: 'explorer.exe', args: [path] }
   // The empty argument is `start`'s window-title slot: without it a quoted path
   // would be consumed as the title.
@@ -90,7 +93,7 @@ export function openPathRequest(
   if (kind === undefined) {
     return { status: 404, body: { ok: false, error: `not an existing file or directory: ${candidate}` } }
   }
-  if (process.platform !== 'win32' && process.platform !== 'darwin') {
+  if (open === openWithDefaultHandler && process.platform !== 'win32' && process.platform !== 'darwin') {
     return {
       status: 501,
       body: { ok: false, error: 'opening paths is only supported on Windows and macOS' },

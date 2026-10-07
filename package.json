@@ -57,14 +57,17 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsdown",
+    "build": "pnpm generate:remote && node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsdown",
     "prepublishOnly": "pnpm build",
     "typecheck": "tsc --noEmit",
-    "bundle": "tsdown",
+    "bundle": "pnpm generate:remote && tsdown",
     "test": "vitest run",
     "proto:verify": "node scripts/proto-verify.mjs",
     "test:profile": "node --test \"test/*.test.js\"",
-    "test:all": "vitest run && node --test \"test/*.test.js\""
+    "test:all": "vitest run && node --test \"test/*.test.js\"",
+    "generate:remote": "node scripts/generate-remote.mjs",
+    "check:remote": "node scripts/generate-remote.mjs --check",
+    "check:generated": "node scripts/check-generated.mjs"
   },
   "license": "MIT",
   "peerDependencies": {
@@ -147,5 +150,6 @@
     "@deepseek-ai/dsh-tools": "^0.2.0-rc.1",
     "@deepseek-ai/dsh-user-approval": "^0.2.0-rc.1"
   },
-  "private": true
+  "private": true,
+  "packageManager": "pnpm@11.21.0"
 }

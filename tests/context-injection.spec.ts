@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { realpathSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -60,7 +60,7 @@ function enter(...messages: UserMessage[]) {
   return { kind: 'enter' as const, messages: [...messages] }
 }
 
-const dir = mkdtempSync(join(tmpdir(), 'dsh-workplace-pro-test-'))
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-workplace-pro-test-')))
 const rootA = join(dir, 'root-a')
 const rootB = join(dir, 'root-b')
 const elsewhere = join(dir, 'elsewhere')
@@ -95,10 +95,10 @@ describe('composeWorkspaceContextText', () => {
   })
 
   it('marks the current workspace by canonical comparison, not configured spelling', () => {
-    // The configured path is spelled in the wrong case; the canonical workspace
-    // still wins the marker (Windows lookups are case-insensitive).
-    const text = composeWorkspaceContextText('w1', record(rootA.toLowerCase(), [rootB]), rootA)
-    expect(text).toContain(`- ${rootA.toLowerCase()} (current session workspace)`)
+    // 使用非规范拼写，兼容大小写敏感文件系统，不假设临时目录可改大小写。
+    const configured = `${rootA}/.`
+    const text = composeWorkspaceContextText('w1', record(configured, [rootB]), rootA)
+    expect(text).toContain(`- ${configured} (current session workspace)`)
     expect(text).not.toContain(`- ${rootB.toLowerCase()} (current session workspace)`)
   })
 

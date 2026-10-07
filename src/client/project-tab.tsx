@@ -265,10 +265,11 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
   /** Hand a row's path to the OS: a file opens in its default application,
    *  一个目录在系统文件管理器里打开（同一条宿主路由，按路径类型分流）。 */
   const openWithSystem = useCallback((path: string) => {
-    void api.openPath(path).catch((reason) => {
+    if (cwd === undefined) return
+    void api.openPath(path, cwd).catch((reason) => {
       console.error('[dsh-workplace-pro] open path failed:', reason)
     })
-  }, [api])
+  }, [api, cwd])
 
   /** Copy `text`; on success flip the row's copied label for a moment. */
   const copyPath = useCallback((text: string, path: string): void => {

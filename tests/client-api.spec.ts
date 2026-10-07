@@ -50,7 +50,7 @@ describe('createSpacesApi', () => {
     const [url, init] = fetchMock.mock.calls[0]!
     expect(url).toBe('/codex-project/api/open-directory')
     expect(init?.method).toBe('POST')
-    expect(init?.body).toBe(JSON.stringify({ path: 'E:\\proj' }))
+    expect(init?.body).toBe(JSON.stringify({ path: 'E:\\proj', cwd: 'E:\\proj' }))
   })
 
   it('surfaces the server error message with the status', async () => {

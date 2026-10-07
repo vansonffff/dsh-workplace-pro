@@ -5,7 +5,7 @@
  * as empty (200), and its first PUT anchors the record.
  */
 
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -18,7 +18,7 @@ import { dirsApi } from '../src/dirs-api.ts'
 import { clearDirs } from './helpers/dirs-test-db.ts'
 
 describe('dirs API', () => {
-  const base = mkdtempSync(join(tmpdir(), 'dsh-crud-'))
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-crud-')))
   const rootA = join(base, 'root-a')
   const rootB = join(base, 'root-b')
   mkdirSync(rootA)
@@ -137,7 +137,7 @@ describe('dirs API', () => {
 })
 
 describe('project folder API (/project and /list)', () => {
-  const base = mkdtempSync(join(tmpdir(), 'dsh-project-'))
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-project-')))
   const rootA = join(base, 'root-a')
   const rootB = join(base, 'root-b')
   const gone = join(base, 'gone-dir')
@@ -252,7 +252,7 @@ describe('project folder API (/project and /list)', () => {
 })
 
 describe('project file API (/read, /write, /file)', () => {
-  const base = mkdtempSync(join(tmpdir(), 'dsh-file-'))
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-file-')))
   const rootA = join(base, 'root-a')
   mkdirSync(rootA)
   const textFile = join(rootA, 'note.md')

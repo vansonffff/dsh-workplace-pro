@@ -1,3 +1,4 @@
+import { profileSource } from './helpers/profile-source.js';
 /**
  * The profile panels and client runtime, loaded the way the merged bundle
  * loads them.
@@ -5,8 +6,8 @@
  * Formerly `client-bundle.test.js` (dsh-workspace-profile): the module then
  * was a classic script registered through `window.__ModuleLoader__.load`.
  * After the merge it is an ESM module (`src/client/profile/index.js`) bundled
- * by tsdown, so this harness rewrites the two seed imports and the export
- * block and runs the source in a vm — everything else about the load is the
+ * by tsdown, so this harness assembles the module source, rewrites seed imports and
+ * the export block, and runs it in a vm — everything else about the load is the
  * same. What changed semantically, and what the first tests here pin:
  *
  * - The `settings.section` registration is GONE. The manage dialog embeds
@@ -32,7 +33,7 @@ import { REMOTE_INVOCATIONS } from '../src/profile/remote/invocations.js';
 import { subagentBackend } from '../src/profile/policy.js';
 import { updateDefinition } from '../src/profile/subagent-registry.js';
 
-const SOURCE = await readFile(new URL('../src/client/profile/index.js', import.meta.url), 'utf8');
+const SOURCE = profileSource();
 
 /** A fixed instant for the Host functions that stamp a record. */
 const NOW = '2026-10-01T00:00:00.000Z';

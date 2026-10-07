@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import { dirsApi } from './dirs-api.ts'
 import type { DirsStore, WorkspaceRegistryFace } from './dirs-store.ts'
-import { openPathRequest } from './open-path.ts'
+import { localhostRequestRejection } from './localhost-trust.ts'
 
 export const DIRS_HTTP_PATHS = [
   'ping', 'dirs', 'project', 'list', 'search', 'read', 'write', 'upload', 'file',
@@ -39,7 +39,7 @@ export function mountDirsHttp(ctx: Context, store: DirsStore, registry: Workspac
   return ctx.inject(['connection'] as never, (scoped: Context) => {
     const connection = (scoped as unknown as { connection: ConnectionRequestGate }).connection
     const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
-      const rejection = connection.requestRejection(request)
+      const rejection = connection.requestRejection(request) ?? localhostRequestRejection(request)
       if (rejection !== undefined) {
         json(response, rejection, { ok: false, error: rejection === 401 ? 'unauthorized' : 'forbidden' })
         return
@@ -48,12 +48,6 @@ export function mountDirsHttp(ctx: Context, store: DirsStore, registry: Workspac
       let body: unknown
       try { body = await readBody(request) } catch {
         json(response, 400, { ok: false, error: '请求体无效或超过大小限制' })
-        return
-      }
-      if (url.pathname === '/codex-project/api/open-directory') {
-        if (request.method !== 'POST') { json(response, 405, { ok: false, error: 'method not allowed' }); return }
-        const result = openPathRequest(body)
-        json(response, result.status, result.body)
         return
       }
       const result = await dirsApi(store, registry, request.method ?? 'GET', `${url.pathname}${url.search}`, body, {

@@ -74,6 +74,12 @@ describe('openerCommand', () => {
     expect(openerCommand('win32', 'C:\\proj', 'directory')).toEqual({ command: 'explorer.exe', args: ['C:\\proj'] })
   })
 
+  it.each(['C:\\proj\\a&calc.txt', 'C:\\proj\\%COMSPEC%.txt', 'C:\\proj\\a!x!.txt', 'C:\\proj\\a".txt'])('Windows 拒绝 shell 可展开路径 %s', (path) => {
+    expect(() => openerCommand('win32', path, 'file')).toThrow('unsafe Windows shell characters')
+  })
+  it('未支持的平台不生成 Windows 打开命令', () => {
+    expect(() => openerCommand('linux', '/tmp/a', 'file')).toThrow('only supported')
+  })
   it('routes a Windows FILE through cmd/start so the default app launches', () => {
     // `explorer.exe <file>` only reveals the containing folder; `start` runs the
     // associated program. The empty argument is start's window-title slot.

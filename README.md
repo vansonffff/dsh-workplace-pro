@@ -13,7 +13,7 @@ DeepSeek Harness 的工作区插件：**一个包、两个可开关的半边、�
 
 - **唯一的配置入口**：左侧栏工作区行的 `…` → **管理工作区**（对话框）。设置页不再有「工作区」分区。
 - **对话框**：横向四个 tab —— `目录`（multiProject 半边）｜`配置`｜`技能`｜`子智能体`（profile 半边）。
-- **模块开关**：**插件 → dsh-workplace-pro → 配置**中的两个开关（`多目录` / `工作区配置`），使用宿主 `configForms` 配置服务和原生 Switch 控件。开关是**行配置的 volatile 字段**——写入即生效，不重挂载插件、不重启；被关闭的半边撤出它的全部注册，**已保存的配置不动**。
+- **模块开关**：**插件 → dsh-workplace-pro → 配置**中的两个开关（`多目录` / `工作区配置`），使用宿主 `configForms` 配置服务和原生 Switch 控件。开关是**行配置的 volatile 字段**：保存成功后 Host 同步挂卸对应注册，无需重启；当前窗口保存后重读状态，其他窗口按约 2 秒轮询同步（另计请求耗时）。关闭动作不取消已在执行的请求/任务，**已保存的配置不动**。
 
 ## 包身份 vs 对外契约
 
@@ -30,28 +30,29 @@ DeepSeek Harness 的工作区插件：**一个包、两个可开关的半边、�
 ```bash
 pnpm typecheck          # tsc --noEmit
 pnpm test               # vitest run（tests/：host gate、客户端组件、菜单、对话框）
-pnpm test:profile       # node --test "test/*.test.js"（profile 半边 327 用例）
-pnpm build              # tsc(types) + tsdown（lib/index.js、lib/runner.js、lib/client.js）
+pnpm test:profile       # node --test "test/*.test.js"（profile 半边回归）
+pnpm check:remote       # 校验 Remote 生成产物
+pnpm build              # Remote generation + tsc(types) + tsdown
+pnpm check:generated    # 构建后与 HEAD 比较：lib/ 与 Remote 无漂移
 ```
 
 - **产物入库**：`lib/` 是 profile 用 `link:` 加载的东西本身，不是"发布时再生成"的中间物。
 - 门禁要看退出码，别用 `| tail` 把失败洗掉。
-- 环境性失败：`pnpm test` 里 `/var` ↔ `/private/var` 规范化的 9 条用例在 macOS 上恒红，判据是"同名同数"，不是零失败。
-- 本机 `node` 不在 PATH，用 `/usr/local/bin/node`（`pnpm` 内部已走对）。
+- 开发/CI 固定 Node 24.14.0 与 pnpm 11.21.0；CI 在 Linux 与 macOS 运行类型检查、两套测试、构建和 committed 产物漂移门禁。临时目录夹具按真实路径规范化，macOS 不再豁免路径失败。
 
 ## 架构
 
 - 两个独立旧包 `dsh-multi-project` 与 `dsh-workspace-profile` 已弃用，暂不维护。本仓库中的模块是当前实现的维护入口；保留旧服务名、Remote 命名空间和 URL 是为了维持对外契约，不代表依赖或继续维护旧包。
 - **host 半边**（`src/index.ts`）：按 `config.features` 挂载两个半边；`loader/volatile-update` 上重读开关并做 diff；监听使用 `global`，以配置对象身份筛选所属实例，兼容静态 inject 产生的依赖子 fiber。
   - `mountProfileHost`（`src/profile/`，原 dsh-workspace-profile 的 ESM JS 模块）：settings 文档与 Remote 服务**常驻**（关掉半边也要能读配置）；提示词 section、`workspace_subagent`、`/agent` `/perspective`、Skill 策略、会话立场存储随开关挂/卸。
-  - `mountMultiProjectHost`：`/codex-project/api` 路由、`add_dir`、`/adddir`、沙箱 seam、fs 写入授权、上下文提醒、`workspaceDirs` 服务随开关挂/卸。
-- **client 半边**（`src/client/`）：`index.tsx` 常驻注册「管理工作区」菜单注入与对话框，并通过常驻 Remote 读取和定时同步开关状态，动态挂卸客户端入口（右栏「项目文件夹」tab/胶囊、Files 头 `⋯`、两个 `@` 源）；`workspace-dialog.tsx` 是四 tab 对话框；`profile/index.js` 是原 profile 的 `client.js`（去掉 `settings.section` 注册，改为 `mountProfileRuntime` + `mountProfileMentions` + 面板组件）。
-- **Remote**：命名空间 `workspaceProfile`；`features`（读）与 `setFeature`（volatile 写、带 revision 围栏）是合并新增的两个方法，host manifest、客户端内联副本与 `typert.remote-client.js` 三处由测试锁一致。
-- **多目录 HTTP 权限**：`src/dirs-http.ts` 通过宿主 `connection.requestRejection()` 检查 Host／Origin 与浏览器认证，只注册既有路径的精确路由；认证服务缺席时不发布接口。`dirs-api.ts` 只接受登记工作区或已加载会话的 cwd，统一围栏确定授权根；`project-fence.ts` 解析真实目标及未创建文件的现存祖先，文件操作使用检查后的规范路径。
+  - `mountMultiProjectHost`（`src/multi-project-host.ts`）：`/codex-project/api` 路由、`add_dir`、`/adddir`、沙箱 seam、fs 写入授权、上下文提醒、`workspaceDirs` 服务随开关挂/卸。
+- **client 半边**（`src/client/`）：`index.tsx` 常驻注册「管理工作区」菜单注入与对话框，并通过常驻 Remote 读取和定时同步开关状态，动态挂卸客户端入口（右栏「项目文件夹」tab/胶囊、Files 头 `⋯`、两个 `@` 源）；`workspace-dialog.tsx` 是四 tab 对话框；`profile/index.js` 仅导出公共入口。实现按 tokens/styles、copy、helpers/select、templates、mentions、section/skills/subagents/injection 和 runtime 物理分模块，组件逻辑保持。
+- **Remote**：命名空间 `workspaceProfile`；唯一契约源是 `src/profile/remote/invocations.js`。Host 直接派生，构建生成 `typert.remote-client.js`，浏览器打包同一生成产物，禁止手工复制清单。`features`（读）与 `setFeature`（volatile 写、带 revision 围栏）是合并新增的两个方法。
+- **多目录 HTTP 权限**：`src/dirs-http.ts` 通过宿主 `connection.requestRejection()` 检查浏览器认证；额外校验 loopback 对端、精确 localhost Host、同 Host/端口 Origin 与跨站 Fetch Metadata。只注册既有路径的精确路由，认证服务缺席时不发布接口。`dirs-api.ts` 只接受登记工作区或已加载会话的 cwd，统一围栏确定授权根；`project-fence.ts` 解析真实目标及未创建文件的现存祖先，文件操作使用检查后的规范路径。`open-directory` 接受 `{ cwd, path }`，同样走 `fenceFor`，只打开可信工作区、加载会话及其授权共享目录中的文件/目录；不能借符号链接打开根外目标。Windows 系统打开拒绝 shell 特殊字符路径。目录选择器只提供认证后的目录浏览，不授予读取文件或系统打开权限。
 
 ## 视觉
 
-一律以 `../docs/DSH-PLUGIN-DESIGN-SYSTEM-4.0-SIDEBAR.md` 为准。对话框按规范骨架组织：Page Title 20/28/500、Header Context 13/18 Secondary、透明 tab 条 + Accent 底部 Indicator（tab 底线即 Header/Content 唯一公共 Divider）、16px 主 Rail、4/8/16/24 节奏；模块开关按用户要求放入插件设置页，使用宿主原生表单。与规范的差异逐条记在 `../logs/dsh-workplace-pro.md`。
+外部 DSH 工作区提供共同设计规范 `DSH-PLUGIN-DESIGN-SYSTEM-4.0-SIDEBAR.md`（位于工作区根的 `docs/`，不随本独立仓库发布）。对话框按规范骨架组织：Page Title 20/28/500、Header Context 13/18 Secondary、透明 tab 条 + Accent 底部 Indicator（tab 底线即 Header/Content 唯一公共 Divider）、16px 主 Rail、4/8/16/24 节奏；模块开关按用户要求放入插件设置页，使用宿主原生表单。实现和差异记录见本仓库 `docs/fixes/`，外部工作区另维护插件日志。
 
 ## 挂载
 

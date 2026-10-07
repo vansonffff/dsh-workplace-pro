@@ -1,3 +1,4 @@
+import { profileSource } from './helpers/profile-source.js';
 /**
  * The `@子代理` trigger source, driven the way the platform drives it.
  *
@@ -28,7 +29,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
-const SOURCE = await readFile(new URL('../src/client/profile/index.js', import.meta.url), 'utf8');
+const SOURCE = profileSource();
 
 /**
  * Load the bundle and return its exports.

@@ -1,6 +1,4 @@
 import type { Context } from '@deepseek-ai/cordis';
-import '@deepseek-ai/dsh-tools';
-import '@deepseek-ai/dsh-user-approval';
 import Schema from '@deepseek-ai/schemastery';
 import type { WorkspaceRegistryFace } from './dirs-store.ts';
 /** Plugin identity for cordis.yml rows. */
@@ -21,8 +19,8 @@ export declare const inject: string[];
  *   plugin fiber.
  * - `features.profile` / `features.multiProject` — the per-half switches.
  *   VOLATILE on purpose: a volatile edit commits into the running fiber and
- *   fires `loader/volatile-update` instead of remounting it, so the dialog's
- *   module switches take effect without a restart. The dsh-settings write
+ *   fires `loader/volatile-update` instead of remounting it, so the plugin
+ *   settings switches take effect without a restart. The dsh-settings write
  *   face (`mutate`) only accepts volatile paths, which is the same reason.
  * - `document` — the Workspace Composition policy document (volatile),
  *   inherited from dsh-workspace-profile. The settings namespace is the row

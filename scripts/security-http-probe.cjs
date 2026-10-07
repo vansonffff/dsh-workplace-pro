@@ -43,10 +43,10 @@ const plugin = require(path.resolve(__dirname, '../lib/index.js'));
   try {
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const port=server.address().port, authority='127.0.0.1:'+port;
-    const call=(url,headers={})=>new Promise((resolve,reject)=>{
-      const req=request({host:'127.0.0.1',port,path:url,headers:{host:authority,...headers}},res=>{
+    const call=(url,headers={},method='GET',body)=>new Promise((resolve,reject)=>{
+      const req=request({host:'127.0.0.1',port,path:url,method,headers:{host:authority,...headers}},res=>{
         let body='';res.on('data',chunk=>body+=chunk);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));
-      });req.on('error',reject);req.end();
+      });req.on('error',reject);req.end(body===undefined?undefined:JSON.stringify(body));
     });
     const api='/codex-project/api/read?'+new URLSearchParams({cwd:directory,path:path.join(directory,'fixture.txt')});
     const anonymous=await call(api);
@@ -58,6 +58,20 @@ const plugin = require(path.resolve(__dirname, '../lib/index.js'));
     const tampered=await call(api,{cookie:cookie.slice(0,-1)+(cookie.endsWith('a')?'b':'a')});
     assert.equal(anonymous.status,401);assert.equal(normal.status,200);assert.equal(foreign.status,403);assert.equal(tampered.status,401);
     assert.equal(JSON.parse(normal.body).content,'runtime fixture');
-    console.log(JSON.stringify({runtime:require(path.join(process.resourcesPath, 'app.asar/package.json')).version,artifact:'lib/index.js',anonymous:anonymous.status,authenticated:normal.status,foreignOrigin:foreign.status,tamperedCookie:tampered.status,routes:routes.size}));
+    const invalidHost=await call(api,{cookie,host:'127.0.0.1.evil.example'});
+    const crossSite=await call(api,{cookie,'sec-fetch-site':'cross-site'});
+    const openHeaders={cookie,'content-type':'application/json'};
+    const openUrl='/codex-project/api/open-directory';
+    const outside=fs.realpathSync(require('node:os').tmpdir());
+    fs.symlinkSync(outside,path.join(directory,'escape'),'dir');
+    const outsideOpen=await call(openUrl,openHeaders,'POST',{cwd:directory,path:outside});
+    const symlinkOpen=await call(openUrl,openHeaders,'POST',{cwd:directory,path:path.join(directory,'escape')});
+    const forgedCwd=await call(openUrl,openHeaders,'POST',{cwd:outside,path:outside});
+    const missingCwd=await call(openUrl,openHeaders,'POST',{path:directory});
+    const allowedMissing=await call(openUrl,openHeaders,'POST',{cwd:directory,path:path.join(directory,'missing.txt')});
+    assert.equal(invalidHost.status,403);assert.equal(crossSite.status,403);
+    assert.equal(outsideOpen.status,403);assert.equal(symlinkOpen.status,403);assert.equal(forgedCwd.status,403);
+    assert.equal(missingCwd.status,400);assert.equal(allowedMissing.status,404);
+    console.log(JSON.stringify({runtime:require(path.join(process.resourcesPath, 'app.asar/package.json')).version,artifact:'lib/index.js',anonymous:anonymous.status,authenticated:normal.status,foreignOrigin:foreign.status,tamperedCookie:tampered.status,invalidHost:invalidHost.status,crossSite:crossSite.status,outsideOpen:outsideOpen.status,symlinkOpen:symlinkOpen.status,forgedCwd:forgedCwd.status,missingCwd:missingCwd.status,allowedMissing:allowedMissing.status,routes:routes.size}));
   } finally {await new Promise(resolve=>server.close(resolve));fs.rmSync(directory,{recursive:true,force:true});}
 })().catch(error=>{console.error(error.message);process.exitCode=1});

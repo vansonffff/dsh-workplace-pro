@@ -4,10 +4,8 @@
  * A Remote has two artifacts — a Host manifest and a Client contribution — and
  * they must agree on every method name, parameter and alias. Deriving both from
  * this table makes disagreement impossible rather than merely unlikely. The
- * browser bundle has no bundler and so cannot import this file; it carries a copy
- * in `typert.remote-client.js`, and `test/remote-contract.test.js` asserts the
- * copy is deeply equal to this table. That test is the only reason the
- * duplication is acceptable.
+ * browser 与独立客户端描述符由 scripts/generate-remote.mjs 在构建时生成。
+ * 本文件是唯一可编辑的契约源。
  *
  * ## Why every method carries an `implementation` alias
  *

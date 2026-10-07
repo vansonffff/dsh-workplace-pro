@@ -75,6 +75,22 @@ describe('项目文件权限围栏', () => {
     await f.store.setDirs('workspace', [f.outside])
     expect((await f.api('GET', f.query('read', join(f.outside, 'fixture.txt')))).status).toBe(200)
   })
+  it.each(['outside', 'escape', 'missing-cwd', 'forged-cwd'])('系统打开拒绝 %s 且不执行副作用', async (mode) => {
+    const f = fixture(), openPath = vi.fn()
+    const path = mode === 'escape' ? join(f.root, 'escape', 'fixture.txt') : join(f.outside, 'fixture.txt')
+    const body = { path, ...(mode === 'missing-cwd' ? {} : { cwd: mode === 'forged-cwd' ? f.outside : f.root }) }
+    const result = await dirsApi(f.store, f.registry, 'POST', '/codex-project/api/open-directory', body, { openPath })
+    expect(result.status).toBe(mode === 'missing-cwd' ? 400 : 403)
+    expect(openPath).not.toHaveBeenCalled()
+  })
+  it('系统打开允许根内文件、目录和授权共享目录，并交付规范路径', async () => {
+    const f = fixture(), openPath = vi.fn()
+    await f.store.anchor('workspace', f.root); await f.store.setDirs('workspace', [f.outside])
+    for (const path of [f.root, join(f.outside, 'fixture.txt')]) {
+      expect((await dirsApi(f.store, f.registry, 'POST', '/codex-project/api/open-directory', { cwd: f.root, path }, { openPath })).status).toBe(200)
+      expect(openPath).toHaveBeenLastCalledWith(realpathSync(path), path === f.root ? 'directory' : 'file')
+    }
+  })
   it('拒绝悬空符号链接，不能将它视为尚未创建的文件', async () => {
     const f = fixture()
     symlinkSync(join(f.outside, 'missing.txt'), join(f.root, 'dangling'))
@@ -101,6 +117,7 @@ describe('宿主 HTTP 认证', () => {
     apply(ctx, { features: { profile: false, multiProject: true } })
     const call = async (headers: IncomingMessage['headers'], operation = 'read') => {
       const req = Readable.from([]) as IncomingMessage
+      Object.defineProperty(req, 'socket', { value: { remoteAddress: '127.0.0.1' } })
       req.headers = { host: '127.0.0.1', ...headers }; req.method = 'GET'
       req.url = f.query(operation, join(f.root, 'allowed.txt'))
       const route = routes.find(r => r.path === `/codex-project/api/${operation}` || r.kind === 'prefix')!
@@ -119,6 +136,13 @@ describe('宿主 HTTP 认证', () => {
   })
   it('允许经宿主认证的正常读取', async () => {
     const f = mount(); expect((await f.call({ cookie: 'audit-fixture=authenticated' })).status).toBe(200)
+  })
+  it.each([
+    { host: 'outside.example' }, { host: '127.0.0.1.evil.example' }, { host: '127.0.0.1@evil.example' },
+    { origin: 'null' }, { origin: 'http://localhost' }, { 'sec-fetch-site': 'cross-site' },
+  ])('宿主认证通过后仍拒绝不可信请求 %j', async (headers) => {
+    const f = mount()
+    expect((await f.call({ cookie: 'audit-fixture=authenticated', ...headers })).status).toBe(403)
   })
   it('所有路径精确注册，不暴露前缀路由', () => {
     const f = mount(); expect(f.routes.length).toBeGreaterThan(1); expect(f.routes.every(r => r.kind === 'exact')).toBe(true)

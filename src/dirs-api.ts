@@ -1,3 +1,4 @@
+import { openPathRequest, type PathOpener } from './open-path.ts'
 /**
  * The /codex-project/api JSON route logic as a pure function over the store
  * — the authenticated HTTP adapter in `src/dirs-http.ts` parses the request and calls
@@ -115,6 +116,8 @@ function parsePut(body: unknown): { workspaceId: string; dirs: string[] } {
 /** 可信权限根来源；仅由 host 传入，不能从 HTTP JSON 获取。 */
 export interface DirsApiAuthority {
   sessionCwds?: () => readonly string[]
+  /** 仅供宿主/测试注入，绝不读取 HTTP JSON 内的 opener。 */
+  openPath?: PathOpener
 }
 
 /** A fenced project target: the canonical cwd plus its writable roots. */
@@ -243,6 +246,16 @@ export async function dirsApi(
         return ok({ ok: true, dirs: record.dirs, path: anchored.path })
       }
       return json(405, { ok: false, error: 'method-not-allowed' })
+    }
+    if (pathname.split('?')[0] === '/codex-project/api/open-directory') {
+      if (method !== 'POST') return json(405, { ok: false, error: 'method-not-allowed' })
+      if (typeof body !== 'object' || body === null) throw new DirsStoreError('invalid', 'request body must be an object')
+      const record = body as Record<string, unknown>
+      const cwd = requireString(record, 'cwd'), path = requireString(record, 'path')
+      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const checkedPath = await fencedProjectTarget(path, roots)
+      if (checkedPath === undefined) throw new DirsStoreError('forbidden', 'path is outside the project roots')
+      return openPathRequest({ path: checkedPath }, authority.openPath)
     }
     if (pathname.split('?')[0] === '/codex-project/api/project') {
       if (method !== 'GET') {

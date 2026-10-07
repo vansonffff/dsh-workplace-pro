@@ -59,7 +59,6 @@ pnpm build              # tsc(types) + tsdown（host ESM + client CJS + runner�
 - **本机 `node` 不在 PATH**：用 `/usr/local/bin/node` 跑 `test/` 的 node:test 套件。
 - **`tsconfig.build.json` 的 `rootDir` 必须是 `src`**。
 - **client 白名单**：`react`、`react/jsx-runtime`、`react-dom`、`react-dom/client`、`cordis`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-primitives`。
-- **环境性失败**：`pnpm test` 里 `/var` ↔ `/private/var` 规范化的 9 条（context-injection 5 / dirs-api 2 / search-upload 2）在 macOS 上恒红，判据是"同名同数"。
 - **profile 半边的 JS 不过 tsc**：`src/profile/**` 是 ESM JS，靠 `src/profile/index.d.ts` 薄 shim 提供类型；改它的导出要同步 shim。
 
 ---

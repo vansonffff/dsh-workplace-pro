@@ -29,9 +29,8 @@ test('Remote 清单与浏览器内联描述符均归属于当前包', async () =
   const client = await import('../typert.remote-client.js');
   assert.equal(host.TYPERT.package, manifest.name);
   assert.equal(client.TYPERT_REMOTE.package, manifest.name);
-  const source = await readFile(new URL('../src/client/profile/index.js', import.meta.url), 'utf8');
-  const inlinePackage = /const PACKAGE = '([^']+)'/.exec(source);
-  assert.equal(inlinePackage?.[1], manifest.name);
+  const runtime = await readFile(new URL('../src/client/profile/runtime.js', import.meta.url), 'utf8');
+  assert.ok(runtime.includes("from '../../../typert.remote-client.js'"));
   assert.equal(WORKSPACE_PROFILE_NAMESPACE, 'workspaceProfile');
 });
 
@@ -49,13 +48,14 @@ test('the host and client descriptor tables are deeply equal', () => {
         wire: parameter.wire,
         source: parameter.source,
         acceptsUndefined: parameter.acceptsUndefined,
+        typeSymbol: parameter.codec.typeSymbol,
       })),
       cancellation: descriptor.cancellation,
+      result: { mode: descriptor.result.mode, typeSymbol: descriptor.result.typeSymbol },
     }));
   const host = shape(buildRemoteDescriptors({ parameterSchema: passthrough, valueSchema: passthrough }));
   const client = shape(buildClientDescriptors(passthrough));
-  // The client bundle cannot import the shared table, so it carries a copy; this
-  // assertion is the only reason that duplication is acceptable.
+  // 构建产物与唯一契约在所有 wire 字段上相同。
   assert.deepEqual(client, host);
   assert.ok(host.length >= 8);
 });

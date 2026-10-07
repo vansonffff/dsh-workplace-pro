@@ -7,10 +7,7 @@
  * the registration on unmount. Nothing in DSH core needs to know this package
  * exists.
  *
- * Hand-written, not generated: `dsh-typert-generator` is a source-tree build step
- * and is not part of the installed distribution. It follows the generator's output
- * shape (see `dsh-host-plugin-inventory/lib/typert.host.js` in the DSH install)
- * while deriving every descriptor from {@link module:dsh-workspace-profile/remote/invocations}.
+ * Manifest 装配直接消费唯一契约源；客户端产物在构建时生成。
  *
  * @module dsh-workspace-profile/typert.host
  */

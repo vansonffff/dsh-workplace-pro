@@ -4,7 +4,7 @@
  * project root (upload), both through the dirsApi route dispatch.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { realpathSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -18,7 +18,7 @@ import { clearDirs } from './helpers/dirs-test-db.ts'
 const enc = encodeURIComponent
 
 describe('project search + upload routes', () => {
-  const base = mkdtempSync(join(tmpdir(), 'dsh-search-'))
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-search-')))
   const rootA = join(base, 'proj')
   const shared = join(base, 'shared')
   mkdirSync(join(rootA, 'src'), { recursive: true })
