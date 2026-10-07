@@ -28,3 +28,7 @@
 本地提交后重新 build，`check:generated` 通过，确认 committed lib/ 与重建结果无漂移。修改、删除与新增 lib 文件的三个负向对照均退出 1，恢复后通过。
 
 推送被 GitHub 拒绝：现有 OAuth 授权没有写 workflow 所需的 `workflow` scope；已有 SSH 通道也返回 Permission denied (publickey)。因此本轮提交完整保留在本地修复分支，PR #1 尚未收到本轮更新，GitHub CI 尚未运行。需补充当前 GitHub workflow 授权后推送同一分支；不移除 CI 来规避权限要求。
+
+## 版本确定
+
+本轮收口确定为 0.1.1 补丁版本。重新按 frozen lockfile 安装依赖后，typecheck、Vitest 331 passed / 3 skipped / 0 failure、profile 330/330 与 build 均通过，版本更新没有造成 lib 漂移。只推送既有修复分支并更新 PR，不创建 tag/Release。
