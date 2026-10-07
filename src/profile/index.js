@@ -212,6 +212,7 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
    * that the old map will not keep alive.
    */
   let readiness = new WeakMap();
+  let activationGeneration = 0;
 
   const skillPolicy = new SkillPolicy({
     ctx,
@@ -229,7 +230,9 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
     let pending = readiness.get(agent);
     if (pending === undefined) {
       pending = (async () => {
+        const generation = activationGeneration;
         const workspaceId = await resolver.resolveAgent(agent);
+        if (!active || generation !== activationGeneration) return;
         await skillPolicy.applyFor(agent, workspaceId);
         // Resolved at the same boundary as the Workspace, for the same reason: by
         // the first step the synchronous answer is already memoised, and a
@@ -518,6 +521,9 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
     const want = Boolean(next);
     if (want === active) return;
     active = want;
+    activationGeneration += 1;
+    readiness = new WeakMap();
+    void skillPolicy.setEnabled(active).catch(error => logger?.warn?.(messageOf(error)));
     if (!active) {
       for (const handle of activeHandles.splice(0)) {
         try {
@@ -533,6 +539,7 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
     logger?.info?.('workspace-profile: feature seams mounted');
   };
 
+  ctx.effect(() => () => skillPolicy.setEnabled(false), 'workplace-pro: skill policy cleanup');
   logger?.info?.('workspace-profile: host mounted (feature seams await setActive)');
 
   return { setActive, isActive: () => active };

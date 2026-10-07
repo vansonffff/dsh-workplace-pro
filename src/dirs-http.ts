@@ -1,0 +1,72 @@
+/** 多目录模块的 HTTP 适配器：复用宿主认证，精确注册既有路径。 */
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Context } from '@deepseek-ai/cordis'
+import { dirsApi } from './dirs-api.ts'
+import type { DirsStore, WorkspaceRegistryFace } from './dirs-store.ts'
+import { openPathRequest } from './open-path.ts'
+
+export const DIRS_HTTP_PATHS = [
+  'ping', 'dirs', 'project', 'list', 'search', 'read', 'write', 'upload', 'file',
+  'pick-roots', 'pick-list', 'open-directory',
+].map(name => `/codex-project/api/${name}`)
+
+/** 宿主 connection 的公开请求认证面；不读取或另存其凭据。 */
+interface ConnectionRequestGate {
+  requestRejection(request: IncomingMessage): number | undefined
+}
+
+function json(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { 'content-type': 'application/json' })
+  response.end(JSON.stringify(body))
+}
+
+/** 在读取请求体前先认证，并限制上传 JSON 的内存占用。 */
+async function readBody(request: IncomingMessage): Promise<unknown> {
+  if (request.method !== 'POST' && request.method !== 'PUT') return undefined
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of request) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += bytes.length
+    if (size > 140 * 1024 * 1024) throw new Error('请求体超过大小限制')
+    chunks.push(bytes)
+  }
+  return chunks.length === 0 ? undefined : JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
+/** connection 缺席时不发布接口；注销该 fiber 会撤销全部精确路由。 */
+export function mountDirsHttp(ctx: Context, store: DirsStore, registry: WorkspaceRegistryFace): { dispose(): void } {
+  return ctx.inject(['connection'] as never, (scoped: Context) => {
+    const connection = (scoped as unknown as { connection: ConnectionRequestGate }).connection
+    const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+      const rejection = connection.requestRejection(request)
+      if (rejection !== undefined) {
+        json(response, rejection, { ok: false, error: rejection === 401 ? 'unauthorized' : 'forbidden' })
+        return
+      }
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+      let body: unknown
+      try { body = await readBody(request) } catch {
+        json(response, 400, { ok: false, error: '请求体无效或超过大小限制' })
+        return
+      }
+      if (url.pathname === '/codex-project/api/open-directory') {
+        if (request.method !== 'POST') { json(response, 405, { ok: false, error: 'method not allowed' }); return }
+        const result = openPathRequest(body)
+        json(response, result.status, result.body)
+        return
+      }
+      const result = await dirsApi(store, registry, request.method ?? 'GET', `${url.pathname}${url.search}`, body, {
+        // cwd 来源是宿主已加载的会话，不接受客户端自行声明权限根。
+        sessionCwds: () => ctx.sessions.list().map(session => session.header.cwd).filter((cwd): cwd is string => typeof cwd === 'string'),
+      })
+      if (result.raw !== undefined) {
+        response.writeHead(result.status, { 'content-type': result.contentType ?? 'application/octet-stream', ...result.headers })
+        response.end(result.raw)
+      } else json(response, result.status, result.body)
+    }
+    for (const path of DIRS_HTTP_PATHS) {
+      scoped.effect(() => scoped.webServer.register({ kind: 'exact', path, handler }), `dsh-workplace-pro: ${path}`)
+    }
+  })
+}

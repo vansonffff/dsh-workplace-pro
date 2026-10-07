@@ -41,11 +41,13 @@ pnpm build              # tsc(types) + tsdown（lib/index.js、lib/runner.js、l
 
 ## 架构
 
+- 两个独立旧包 `dsh-multi-project` 与 `dsh-workspace-profile` 已弃用，暂不维护。本仓库中的模块是当前实现的维护入口；保留旧服务名、Remote 命名空间和 URL 是为了维持对外契约，不代表依赖或继续维护旧包。
 - **host 半边**（`src/index.ts`）：按 `config.features` 挂载两个半边；`loader/volatile-update` 上重读开关并做 diff。
   - `mountProfileHost`（`src/profile/`，原 dsh-workspace-profile 的 ESM JS 模块）：settings 文档与 Remote 服务**常驻**（关掉半边也要能读配置）；提示词 section、`workspace_subagent`、`/agent` `/perspective`、Skill 策略、会话立场存储随开关挂/卸。
   - `mountMultiProjectHost`：`/codex-project/api` 路由、`add_dir`、`/adddir`、沙箱 seam、fs 写入授权、上下文提醒、`workspaceDirs` 服务随开关挂/卸。
 - **client 半边**（`src/client/`）：`index.tsx` 常驻注册「管理工作区」菜单注入与对话框，并按启动时读到的开关决定静态面（右栏「项目文件夹」tab/胶囊、Files 头 `⋯`、两个 `@` 源）；`workspace-dialog.tsx` 是四 tab 对话框；`profile/index.js` 是原 profile 的 `client.js`（去掉 `settings.section` 注册，改为 `mountProfileRuntime` + `mountProfileMentions` + 面板组件）。
 - **Remote**：命名空间 `workspaceProfile`；`features`（读）与 `setFeature`（volatile 写、带 revision 围栏）是合并新增的两个方法，host manifest、客户端内联副本与 `typert.remote-client.js` 三处由测试锁一致。
+- **多目录 HTTP 权限**：`src/dirs-http.ts` 通过宿主 `connection.requestRejection()` 检查 Host／Origin 与浏览器认证，只注册既有路径的精确路由；认证服务缺席时不发布接口。`dirs-api.ts` 只接受登记工作区或已加载会话的 cwd，统一围栏确定授权根；`project-fence.ts` 解析真实目标及未创建文件的现存祖先，文件操作使用检查后的规范路径。
 
 ## 视觉
 

@@ -85,8 +85,10 @@ export class SkillPolicy {
     /** @private */ this.getSkills = getSkills;
     /** @private */ this.disabledForWorkspace = disabledForWorkspace;
     /** @private */ this.logger = logger;
-    /** @private @type {WeakMap<object, { scope: any, names: string[] }>} */
-    this.applied = new WeakMap();
+    /** @private @type {Map<object, { scope: any, names: string[] }>} */
+    this.applied = new Map();
+    this.enabled = true;
+    this.generation = 0;
   }
 
   /**
@@ -100,7 +102,8 @@ export class SkillPolicy {
    * @returns {Promise<void>} resolution after the layer matches the policy.
    */
   async applyFor(agent, workspaceId) {
-    if (workspaceId === undefined) {
+    const generation = this.generation;
+    if (!this.enabled || workspaceId === undefined) {
       await this.releaseFor(agent);
       return;
     }
@@ -113,7 +116,7 @@ export class SkillPolicy {
     // name — so a re-apply that does not wait would race its own teardown and
     // leave the previous policy in force.
     await this.releaseFor(agent);
-    if (wanted.length === 0) return;
+    if (!this.enabled || generation !== this.generation || wanted.length === 0) return;
 
     const skills = this.getSkills();
     if (skills === undefined) {
@@ -171,6 +174,13 @@ export class SkillPolicy {
    * @param {any} agent - the Agent to inspect.
    * @returns {readonly string[]} the shadowed names, for diagnostics and tests.
    */
+  setEnabled(enabled) {
+    this.enabled = enabled;
+    this.generation += 1;
+    if (!enabled) return Promise.all([...this.applied.keys()].map(agent => this.releaseFor(agent)));
+    return Promise.resolve();
+  }
+
   shadowedFor(agent) {
     return this.applied.get(agent)?.names ?? [];
   }

@@ -10,9 +10,7 @@
  * - the manage dialog itself: four tabs (目录 | 配置 | 技能 | 子智能体) plus
  *   the two module switches in its header `⋯` menu.
  *
- * Gated by the volatile `features` row config (read once at boot through
- * `features()`; live flips take a page reload to reach these static surfaces,
- * while the dialog itself and every host seam apply immediately):
+ * Gated live by the volatile `features` row config:
  * - **profile on**: the `@子代理` mention source;
  * - **multiProject on**: the 项目文件夹 right-sidebar tab type + guide capsule,
  *   the Files header `⋯` entry, and the `@` project file source.

@@ -23,7 +23,6 @@
  * Everything outside a recorded workspace (or a record with no dirs) keeps
  * the core sandbox behavior bit-identical (see `src/seam.ts`).
  */
-import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { realpathSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
@@ -39,12 +38,11 @@ import Schema from '@deepseek-ai/schemastery'
 import { foldWorkspaceContext } from './context-injection.ts'
 import { wrapSandboxConfine } from './seam.ts'
 import { applyMultiRootWrites, type WrappableFileSystem } from './fs-patch.ts'
-import { openPathRequest } from './open-path.ts'
 import { migrateLegacySpaces } from './dirs-migration.ts'
 import { DirsStore } from './dirs-store.ts'
 import { provideWorkspaceDirs } from './workspace-dirs.ts'
 import type { WorkspaceRegistryFace } from './dirs-store.ts'
-import { dirsApi } from './dirs-api.ts'
+import { mountDirsHttp } from './dirs-http.ts'
 import { defineAddDirTool } from './add-dir.ts'
 import type { AddDirToolDeps } from './add-dir.ts'
 import { defineAdddirCommand } from './adddir-command.ts'
@@ -100,31 +98,6 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-
-/** Skeleton trust fence: loopback Host only; the full fence follows the /api gateway's trust source. */
-function isLoopbackRequest(request: IncomingMessage): boolean {
-  const host = request.headers.host ?? ''
-  const hostname = host.split(':')[0] ?? ''
-  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1'
-}
-
-function writeJson(response: ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { 'content-type': 'application/json' })
-  response.end(JSON.stringify(body))
-}
-
-/** Read one JSON request body (POST/PUT); GET/DELETE carry none. */
-async function readJsonBody(request: IncomingMessage): Promise<unknown> {
-  if (request.method !== 'POST' && request.method !== 'PUT') return undefined
-  const chunks: Buffer[] = []
-  for await (const chunk of request) chunks.push(chunk as Buffer)
-  if (chunks.length === 0) return undefined
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  } catch {
-    return undefined
-  }
-}
 
 /** Canonicalize a registry path (vanished → undefined). */
 function canonicalOf(path: string): string | undefined {
@@ -183,40 +156,7 @@ function mountMultiProjectHost(ctx: Context): FeatureGate {
       ctx.logger.warn('dsh-workplace-pro: legacy migration failed: %o', error)
     }
 
-    handles.push(ctx.effect(() => ctx.webServer.register({
-      kind: 'prefix',
-      path: '/codex-project/api',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (!isLoopbackRequest(request)) {
-          writeJson(response, 403, { ok: false, error: 'forbidden' })
-          return
-        }
-        const url = new URL(request.url ?? '/', 'http://127.0.0.1')
-        const body = await readJsonBody(request)
-        // 打开本地目录 / 用默认程序打开: plugin-owned native action (hands the
-        // path to the OS). The route NAME stays for contract compatibility; it
-        // now accepts files as well as directories.
-        if (url.pathname === '/codex-project/api/open-directory') {
-          if (request.method !== 'POST') {
-            writeJson(response, 405, { ok: false, error: 'method not allowed' })
-            return
-          }
-          const opened = openPathRequest(body)
-          writeJson(response, opened.status, opened.body)
-          return
-        }
-        const result = await dirsApi(store, ctx.workspaceRegistry, request.method ?? 'GET', `${url.pathname}${url.search}`, body)
-        if (result.raw !== undefined) {
-          response.writeHead(result.status, {
-            'content-type': result.contentType ?? 'application/octet-stream',
-            ...result.headers,
-          })
-          response.end(result.raw)
-          return
-        }
-        writeJson(response, result.status, result.body)
-      },
-    }), 'dsh-workplace-pro: api routes'))
+    handles.push(mountDirsHttp(ctx, store, ctx.workspaceRegistry))
 
     // Seed/refresh model-facing context: fold a <system-reminder> only when
     // the directory set changed since the last injection (dedup via the real

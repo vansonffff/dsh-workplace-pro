@@ -1,0 +1,134 @@
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { dirsApi } from '../src/dirs-api.ts'
+import { DirsStore } from '../src/dirs-store.ts'
+import { apply } from '../src/index.ts'
+import { clearDirs } from './helpers/dirs-test-db.ts'
+
+const temporary: string[] = []
+const previousConfig = process.env.DSH_CODEX_PROJECT_CONFIG
+afterEach(() => {
+  for (const base of temporary.splice(0)) { clearDirs(join(base, 'dirs.db')); rmSync(base, { recursive: true, force: true }) }
+  if (previousConfig === undefined) delete process.env.DSH_CODEX_PROJECT_CONFIG
+  else process.env.DSH_CODEX_PROJECT_CONFIG = previousConfig
+})
+
+function fixture() {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'workplace-security-')))
+  temporary.push(base)
+  const root = join(base, 'root'), outside = join(base, 'outside')
+  mkdirSync(root); mkdirSync(outside)
+  writeFileSync(join(outside, 'fixture.txt'), '外部夹具')
+  symlinkSync(outside, join(root, 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
+  process.env.DSH_CODEX_PROJECT_CONFIG = join(base, 'dirs.db')
+  const store = new DirsStore()
+  const registry = { list: () => [{ id: 'workspace', path: root }] }
+  const api = (method: string, path: string, body?: unknown) => dirsApi(store, registry, method, path, body)
+  const query = (operation: string, path: string, cwd = root) => `/codex-project/api/${operation}?${new URLSearchParams({ cwd, path })}`
+  return { base, root, outside, store, registry, api, query }
+}
+
+describe('项目文件权限围栏', () => {
+  it.each(['read', 'file', 'list'])('拒绝 %s 经符号链接访问根外目标', async (operation) => {
+    const f = fixture()
+    const path = operation === 'list' ? join(f.root, 'escape') : join(f.root, 'escape', 'fixture.txt')
+    expect((await f.api('GET', f.query(operation, path))).status).toBe(403)
+  })
+  it('拒绝含 .. 的根外读取，并允许根内读取', async () => {
+    const f = fixture()
+    expect((await f.api('GET', f.query('read', f.root + '/../outside/fixture.txt'))).status).toBe(403)
+    writeFileSync(join(f.root, 'allowed.txt'), '允许')
+    expect((await f.api('GET', f.query('read', join(f.root, 'allowed.txt')))).status).toBe(200)
+  })
+  it.each(['fixture.txt', 'new/deep.txt'])('拒绝符号链接下的写入 %s', async (suffix) => {
+    const f = fixture()
+    expect((await f.api('POST', '/codex-project/api/write', { cwd: f.root, path: join(f.root, 'escape', suffix), content: '拒绝' })).status).toBe(403)
+    expect(readFileSync(join(f.outside, 'fixture.txt'), 'utf8')).toBe('外部夹具')
+  })
+  it('拒绝经符号链接上传，并允许新建根内嵌套文件', async () => {
+    const f = fixture()
+    const files = [{ path: 'escape/new.txt', contentBase64: Buffer.from('拒绝').toString('base64') }]
+    expect((await f.api('POST', '/codex-project/api/upload', { cwd: f.root, dir: f.root, files })).status).toBe(403)
+    expect((await f.api('POST', '/codex-project/api/write', { cwd: f.root, path: join(f.root, 'new', 'allowed.txt'), content: '允许' })).status).toBe(200)
+  })
+  it('不接受任意现存目录冒充 cwd', async () => {
+    const f = fixture()
+    expect((await f.api('GET', f.query('read', join(f.outside, 'fixture.txt'), f.outside))).status).toBe(403)
+  })
+  it('宿主已加载但尚未注册工作区的会话仍可读取自己的目录', async () => {
+    const f = fixture()
+    const path = f.query('read', join(f.outside, 'fixture.txt'), f.outside)
+    const result = await dirsApi(f.store, f.registry, 'GET', path, undefined, { sessionCwds: () => [f.outside] })
+    expect(result.status).toBe(200)
+  })
+  it('保留允许根内符号链接和明确授权的共享目录访问', async () => {
+    const f = fixture()
+    mkdirSync(join(f.root, 'inside'))
+    writeFileSync(join(f.root, 'inside', 'allowed.txt'), '允许')
+    symlinkSync(join(f.root, 'inside'), join(f.root, 'alias'), process.platform === 'win32' ? 'junction' : 'dir')
+    expect((await f.api('GET', f.query('read', join(f.root, 'alias', 'allowed.txt')))).status).toBe(200)
+    await f.store.anchor('workspace', f.root)
+    await f.store.setDirs('workspace', [f.outside])
+    expect((await f.api('GET', f.query('read', join(f.outside, 'fixture.txt')))).status).toBe(200)
+  })
+  it('拒绝悬空符号链接，不能将它视为尚未创建的文件', async () => {
+    const f = fixture()
+    symlinkSync(join(f.outside, 'missing.txt'), join(f.root, 'dangling'))
+    expect((await f.api('POST', '/codex-project/api/write', { cwd: f.root, path: join(f.root, 'dangling'), content: '拒绝' })).status).toBe(403)
+  })
+})
+
+describe('宿主 HTTP 认证', () => {
+  function mount(withConnection = true) {
+    const f = fixture()
+    const routes: Array<{ kind: string; path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> }> = []
+    const rejection = vi.fn((req: IncomingMessage) => req.headers.origin === 'https://outside.example' ? 403 : req.headers.cookie === 'audit-fixture=authenticated' ? undefined : 401)
+    const effects: Array<() => void> = []
+    const ctx: any = {
+      logger: { warn() {}, info() {}, error() {} }, workspaceRegistry: f.registry, sessions: { list: () => [] },
+      connection: { requestRejection: rejection }, webServer: { register: (r: any) => { routes.push(r); return () => {} } },
+      get: () => undefined, provide() {}, on: () => () => {},
+      effect: (fn: () => any) => { const dispose = fn(); if (typeof dispose === 'function') effects.push(dispose); return dispose },
+      inject: (deps: string[], fn: (ctx: any) => void) => {
+        if (deps.length === 0 || deps.every(name => name === 'connection' && withConnection)) fn(ctx)
+        return { dispose() {} }
+      },
+    }
+    apply(ctx, { features: { profile: false, multiProject: true } })
+    const call = async (headers: IncomingMessage['headers'], operation = 'read') => {
+      const req = Readable.from([]) as IncomingMessage
+      req.headers = { host: '127.0.0.1', ...headers }; req.method = 'GET'
+      req.url = f.query(operation, join(f.root, 'allowed.txt'))
+      const route = routes.find(r => r.path === `/codex-project/api/${operation}` || r.kind === 'prefix')!
+      let status = 0, body = ''
+      await route.handler(req, { writeHead: (code: number) => { status = code }, end: (data: string) => { body = String(data) } } as unknown as ServerResponse)
+      return { status, body }
+    }
+    writeFileSync(join(f.root, 'allowed.txt'), '认证夹具')
+    return { routes, rejection, call }
+  }
+  it('无浏览器认证时，伪造 loopback Host 仍被拒绝', async () => {
+    const f = mount(); expect((await f.call({})).status).toBe(401); expect(f.rejection).toHaveBeenCalled()
+  })
+  it('认证 Cookie 不豁免不可信 Origin', async () => {
+    const f = mount(); expect((await f.call({ cookie: 'audit-fixture=authenticated', origin: 'https://outside.example' })).status).toBe(403)
+  })
+  it('允许经宿主认证的正常读取', async () => {
+    const f = mount(); expect((await f.call({ cookie: 'audit-fixture=authenticated' })).status).toBe(200)
+  })
+  it('所有路径精确注册，不暴露前缀路由', () => {
+    const f = mount(); expect(f.routes.length).toBeGreaterThan(1); expect(f.routes.every(r => r.kind === 'exact')).toBe(true)
+  })
+  it('宿主认证服务缺席时不发布接口', () => {
+    expect(mount(false).routes).toHaveLength(0)
+  })
+  it.each(['ping', 'dirs', 'project', 'list', 'search', 'read', 'write', 'upload', 'file', 'pick-roots', 'pick-list', 'open-directory'])('匿名请求 %s 均先经过认证拒绝', async (operation) => {
+    const f = mount()
+    expect((await f.call({}, operation)).status).toBe(401)
+    expect(f.rejection).toHaveBeenCalledOnce()
+  })
+})

@@ -12,7 +12,7 @@
 import { opendir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { isPathUnder } from './containment.ts'
+import { fencedProjectTarget } from './project-fence.ts'
 
 /** One search hit: an absolute path plus its matched basename. */
 export interface SearchResult {
@@ -81,7 +81,7 @@ async function walk(
       const isSymlink = dirent.isSymbolicLink()
       // A symlink's target decides containment; a broken link or one that
       // resolves outside the root is neither reported nor descended into.
-      if (isSymlink && !(await isPathUnder(entryPath, root))) continue
+      if (isSymlink && (await fencedProjectTarget(entryPath, [root])) === undefined) continue
       if (dirent.name.toLowerCase().includes(needle)) {
         pushMatch(entryPath, dirent.name, out, seen)
         if (out.length >= cap) return

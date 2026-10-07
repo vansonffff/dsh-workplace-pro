@@ -11,7 +11,7 @@
 import { opendir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { isPathUnder } from './containment.ts'
+import { fencedProjectTarget } from './project-fence.ts'
 
 /** One project-tree row. */
 export interface ProjectEntry {
@@ -103,8 +103,5 @@ async function probeSymlinkTargets(rows: ProjectEntry[], concurrency = SYMLINK_P
  * @returns whether the target is a root or a descendant of one.
  */
 export async function isWithinRoots(target: string, roots: readonly string[]): Promise<boolean> {
-  for (const root of roots) {
-    if (await isPathUnder(target, root)) return true
-  }
-  return false
+  return (await fencedProjectTarget(target, roots)) !== undefined
 }

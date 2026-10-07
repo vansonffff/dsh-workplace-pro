@@ -91,7 +91,7 @@ function StateDot(props: { on: boolean }): ReactNode {
       height: 8,
       borderRadius: 8,
       flex: 'none',
-      background: props.on ? 'var(--dsw-alias-state-success-primary, #22c55e)' : 'transparent',
+      background: props.on ? 'var(--dsw-alias-label-secondary, #61666b)' : 'transparent',
       border: props.on ? 'none' : '1.5px solid var(--dsw-alias-label-tertiary, #81858c)',
     },
   })
@@ -193,6 +193,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
         expectedRevision: features.revision,
       }))
       if (result?.saved === true && result.features) {
+        window.dispatchEvent(new Event('dsh-workplace-pro:features'))
         setFeatures({
           profile: result.features.profile !== false,
           multiProject: result.features.multiProject !== false,
@@ -242,7 +243,6 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
     if (features !== null && features.multiProject === false) return disabledNotice('multiProject')
     return (
       <>
-        {error !== null && <div className="dsh-cxp-panel-error" role="alert">操作失败：{error}</div>}
         {dirs === null && <div className="dsh-cxp-dialog-empty">加载中…</div>}
 
         {dirs !== null && (
@@ -322,7 +322,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
                   aria-label="模块开关"
                   aria-haspopup="menu"
                   aria-expanded={moduleMenuOpen}
-                  disabled={features === null}
+                  disabled={features === null || busy}
                   onClick={() => { setModuleMenuOpen(value => !value) }}
                 >
                   <IconEllipsisOutlineRegular />
@@ -361,6 +361,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
           </div>
         )}
         <div className={`dsh-cxp-dialog-body${picking ? ' dsh-cxp-dialog-picking' : ''}`}>
+          {error !== null && <div className="dsh-cxp-panel-error" role="alert">操作失败：{error}</div>}
           {picking ? (
             <FolderPicker
               api={api}
@@ -374,7 +375,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
               {/* The profile panels stay mounted across tab switches (display,
                   not unmount): their snapshot, drafts and skill rows are kept. */}
               <div style={{ display: tab === 'dirs' ? 'none' : undefined }}>
-                {tab !== 'dirs' && profilePanel(tab)}
+                {profilePanel(tab === 'dirs' ? 'workspace' : tab)}
               </div>
             </>
           )}

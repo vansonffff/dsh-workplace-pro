@@ -21,7 +21,7 @@ export interface WorkspaceCompositionSectionProps {
 /** Mount the always-on client runtime (Remote namespace + locale dictionaries). */
 export function mountProfileRuntime(ctx: any): void
 /** Mount the `@子代理` mention source (profile feature on). */
-export function mountProfileMentions(ctx: any): void
+export function mountProfileMentions(ctx: any): () => void
 
 export const WorkspaceCompositionSection: ComponentType<WorkspaceCompositionSectionProps>
 export const SectionBoundary: ComponentType<{ children?: ReactNode }>
@@ -51,3 +51,5 @@ export function mentionMatches(query: string, rows: any[]): any[]
 export function invalidateMentions(): void
 export const MENTION_SOURCE_NAME: string
 export const MENTION_TRIGGER: string
+
+export const Select: ComponentType<any>

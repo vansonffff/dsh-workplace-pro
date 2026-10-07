@@ -94,6 +94,7 @@ function makeClientHarness() {
       // `{}` would let a missing method pass this harness and fail in the browser.
       if (key === 'inputTriggers,remote.commands') {
         callback({
+          ...ctx,
           inputTriggers: {
             registerSource: (source) => {
               sources.push(source);
@@ -101,6 +102,7 @@ function makeClientHarness() {
             },
           },
           remote: {
+            ...ctx.remote,
             commands: {
               execute: async (sessionId, line, attachments) => {
                 commands.push({ sessionId, line, attachments });
@@ -109,10 +111,12 @@ function makeClientHarness() {
             },
           },
         });
-        return;
+        return { dispose() {} };
       }
       callback({
+        ...ctx,
         remote: {
+          ...ctx.remote,
           workspaceProfile: {
             validateRoute: async () => ({ available: true }),
             /**
@@ -131,6 +135,7 @@ function makeClientHarness() {
           },
         },
       });
+      return { dispose() {} };
     },
   };
   return { ctx, mounted, registered, injected, sources, events, commands, mentionReads };
@@ -194,13 +199,14 @@ function loadBundle() {
 function transformModule(source) {
   const out = source
     .replace(
-      "import { useCallback, useEffect, useMemo, useRef, useState, Component } from 'react';",
-      "const { useCallback, useEffect, useMemo, useRef, useState, Component } = globalThis.__react;",
+      "import { Children, useCallback, useEffect, useMemo, useRef, useState, Component } from 'react';",
+      "const { Children, useCallback, useEffect, useMemo, useRef, useState, Component } = globalThis.__react;",
     )
     .replace(
       "import { jsx, jsxs, Fragment } from 'react/jsx-runtime';",
       "const { jsx, jsxs, Fragment } = globalThis.__jsxRuntime;",
     )
+    .replace("import { createPortal } from 'react-dom';", "const createPortal = value => value;")
     .replace(/export \{([\s\S]*?)\};?\s*$/m, 'globalThis.__exports = {$1};');
   // A reused context runs the script more than once; the block keeps each
   // run's top-level consts to itself, the way the old factory scope did.
@@ -458,7 +464,7 @@ test('the cards match the platform settings cards, and the tab tabs are titled b
   // The visual language is the platform's own card (PluginCard.module.css):
   // 16px radius, `.5px` border at l4, bg-layer-3. Asserting the values rather than
   // the existence keeps a future edit from drifting to an invented look.
-  for (const rule of ['border:.5px solid', 'border-radius:16px', 'bg-layer-3']) {
+  for (const rule of ['border:.5px solid', 'border-radius:12px', 'bg-layer-3']) {
     assert.ok(SOURCE.includes(rule), `the card rule must include ${rule}`);
   }
   assert.ok(SOURCE.includes('function Card({ title, note, grow, children })'), 'expected the Card component');
@@ -629,6 +635,9 @@ function makeLiveReact() {
     if (typeof node !== 'object' || node.type === undefined) return node;
     const { type, props } = node;
     const safeProps = props === undefined ? {} : props;
+    // Select interaction is covered with real React in tests/profile-select.spec.tsx.
+    // This panel harness retains its public value/onChange face for payload assertions.
+    if (typeof type === 'function' && type.name === 'Select') return node;
     if (typeof type === 'function') {
       const saved = cells;
       const savedCursor = cursor;
@@ -928,12 +937,12 @@ function classList(tree) {
 
 /** The first element carrying a given class. */
 function byClass(tree, className) {
-  return walk(tree).find((e) => (e.props.className || '') === className);
+  return walk(tree).find((e) => (e.props.className || '').split(/\s+/).includes(className));
 }
 
 /** All elements carrying a given class. */
 function allByClass(tree, className) {
-  return walk(tree).filter((e) => (e.props.className || '') === className);
+  return walk(tree).filter((e) => (e.props.className || '').split(/\s+/).includes(className));
 }
 
 test('the panel leads with the workspace picker, then three tabs', async () => {
@@ -1016,7 +1025,7 @@ test('each field carries its own 查看 button, labelled 查看, and nothing res
 
   // Two controls, one after each field, in document order: Profile then 默认视角.
   const ordered = walk(cards[0]);
-  const selects = ordered.map((element, index) => (element.type === 'select' ? index : -1)).filter((index) => index >= 0);
+  const selects = ordered.map((element, index) => (element.type?.name === 'Select' ? index : -1)).filter((index) => index >= 0);
   const views = ordered.map((element, index) => (element.type === 'button' && element.props.children === 'view' ? index : -1)).filter((index) => index >= 0);
   assert.equal(selects.length, 2, 'Profile and 默认视角 are the only two selects here');
   assert.equal(views.length, 2, 'each field gets its own 查看');
@@ -1159,7 +1168,7 @@ test('a dirty form warns that the dialog shows the saved composition, and previe
   });
 
   // Edit the Profile select, which is what makes the form dirty.
-  const select = walk(r.tree).find((element) => element.type === 'select');
+  const select = walk(r.tree).find((element) => element.type?.name === 'Select');
   assert.ok(select, 'the Profile select must be on the page');
   select.props.onChange({ target: { value: 'litigation' } });
   const dirtyTree = await r.rerender();
@@ -1299,9 +1308,13 @@ test('the skills tab lays out as a two-column grid of switches', async () => {
   assert.equal(classList(skills).includes('wsp7k_skillState'), false, 'the <select> must be gone');
   for (const sw of switches) {
     assert.equal(sw.type, 'button');
+    assert.ok(sw.props.className.split(/\s+/).includes('wsp7k_toggleSwitch'), '技能采用与子智能体相同的滑动开关');
     assert.equal(sw.props.role, 'switch');
     assert.equal(typeof sw.props['aria-checked'], 'boolean');
     assert.ok(String(sw.props['aria-label']).length > 0, 'a bare circle needs an accessible name');
+  }
+  for (const row of allByClass(skills, 'wsp7k_gridCell')) {
+    assert.equal(row.props.children.at(-1).props.role, 'switch', '技能开关位于名称和状态之后');
   }
 });
 
@@ -1406,6 +1419,9 @@ test('the Subagent state is the shared switch, and the 禁用 button is gone', a
   assert.equal(switches.length, 2, 'one switch per Subagent');
   assert.deepEqual(switches.map((sw) => sw.props['aria-checked']), [true, false]);
 
+  const top = allByClass(r.tree, 'wsp7k_subTop')[0];
+  assert.equal(top.props.children.at(-1), switches[0], 'the switch sits after the configured subagent details');
+
   // Toggling writes the SAME path the 禁用 button used: `putSubagent` with
   // `enabled` inverted. No new write path was introduced.
   switches[0].props.onClick();
@@ -1474,7 +1490,7 @@ test('the editor dialog uses the platform field layout, not a label column', asy
   // The route is one concept: three selects inside ONE three-column row.
   const route = byClass(tree, 'wsp7k_routeRow');
   assert.ok(route, 'the route must be a single row');
-  assert.equal(route.props.children.filter((c) => c && c.type === 'select').length, 3,
+  assert.equal(route.props.children.filter((c) => c && c.type?.name === 'Select').length, 3,
     'provider, model and effort share the row');
 
   // And the modal speaks the platform's modal language.
@@ -1485,13 +1501,13 @@ test('the editor dialog uses the platform field layout, not a label column', asy
     'the panel must use the platform elevation token');
 });
 
-test('the stylesheet is written with the state colours, not just the brand colour', () => {
+test('the stylesheet uses user-requested blue enabled states and neutral disabled states', () => {
   return renderSection({ skillCount: 1 }).then(({ css }) => {
     assert.ok(css.length > 500, 'the stylesheet must actually be injected');
-    const on = /\[aria-checked=true\]\{border-color:var\(--dsw-alias-state-success-primary[^}]*background:var\(--dsw-alias-state-success-primary/.exec(css);
-    assert.ok(on, 'an available skill must be green');
-    const base = /wsp7k_switch\{[^}]*border:1\.5px solid var\(--dsw-alias-state-error-primary/.exec(css);
-    assert.ok(base, 'a disabled skill must be red');
+    const on = /\[aria-checked=true\]\{border-color:var\(--dsw-alias-brand-primary[^}]*background:var\(--dsw-alias-brand-primary/.exec(css);
+    assert.ok(on, 'an available skill uses the requested blue indicator');
+    const base = /wsp7k_switch\{[^}]*border:1\.5px solid var\(--dsw-alias-label-secondary/.exec(css);
+    assert.ok(base, 'a disabled skill uses a neutral outline');
     // Read-only keeps the neutral grey in both positions, or it would read as a
     // state the user set and can change.
     const off = /wsp7k_switch:disabled\{[^}]*border-color:var\(--dsw-alias-label-tertiary/.exec(css);
@@ -1630,7 +1646,7 @@ test('the first tab marks itself when a draft is staged', async () => {
   assert.equal(classList(r.tree).includes('wsp7k_tabDot'), false, 'no dot before anything is staged');
 
   // Stage a draft through the rendered Profile control — the same path a click takes.
-  const profileSelect = walk(r.tree).find((e) => e.type === 'select');
+  const profileSelect = walk(r.tree).find((e) => e.type?.name === 'Select');
   assert.ok(profileSelect, 'expected the Profile select');
   profileSelect.props.onChange({ target: { value: 'bankruptcy' } });
   const staged = await r.rerender();
@@ -1712,7 +1728,7 @@ test('the field separator is keyed on the group ordering, not on two fieldStacks
     false, 'the sibling selector is the bug');
 });
 
-test('every vertical boundary in the dialog is the same 20px', async () => {
+test('every vertical boundary in the dialog is the same 16px', async () => {
   const { css } = await renderSection();
 
   // A boundary is the previous group's padding-bottom plus the next one's
@@ -1722,16 +1738,16 @@ test('every vertical boundary in the dialog is the same 20px', async () => {
   const title = paddingSides(css, '.wsp7k_modalTitle');
   const footer = paddingSides(css, '.wsp7k_modalPanel>.wsp7k_footer');
 
-  assert.deepEqual([stack.top, stack.bottom], ['10px', '10px'], 'field groups set the rhythm');
-  assert.deepEqual([row.top, row.bottom], ['10px', '10px'],
-    'the name/key row is a group too — without its own padding the title boundary was 10px, not 20px');
-  assert.equal(title.bottom, '10px', 'the title boundary must match, minus the pairs rule');
-  assert.equal(footer.top, '10px', 'and so must the footer boundary');
+  assert.deepEqual([stack.top, stack.bottom], ['8px', '8px'], 'field groups set the rhythm');
+  assert.deepEqual([row.top, row.bottom], ['8px', '8px'],
+    'the name/key row is a group too — without its own padding the title boundary was 8px, not 16px');
+  assert.equal(title.bottom, '8px', 'the title boundary must match, minus the pairs rule');
+  assert.equal(footer.top, '8px', 'and so must the footer boundary');
 
-  // 20px, not 24px: at the platform's own 12px this six-field form measured 694px
+  // 16px, not 24px: at the platform's own 12px this six-field form measured 694px
   // in a 681px panel and had to scroll, which left the 启用 switch half-covered by
   // the sticky footer. The number is load-bearing, so the number is asserted.
-  assert.equal(stack.top, '10px', 'the rhythm is 20px, and it is what makes the form fit');
+  assert.equal(stack.top, '8px', 'the rhythm is 16px, and it is what makes the form fit');
 });
 
 test('the dialog panel cannot outgrow the backdrop padding box', async () => {

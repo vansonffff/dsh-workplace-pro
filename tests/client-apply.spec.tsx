@@ -143,6 +143,39 @@ function teardown(ctx: FakeContext): void {
 }
 
 describe('apply', () => {
+  it('开关变化即撤回入口，重新开启只注册一次，卸载后忽略迟到响应', async () => {
+    const ctx = fakeContext()
+    let multiProject = true
+    let resolve: ((value: unknown) => void) | undefined
+    ctx.inject = (deps, callback) => {
+      if (deps.includes('remote.workspaceProfile')) callback({ remote: {
+        workspaceProfile: { features: () => resolve ? new Promise(done => { resolve = done }) : Promise.resolve({ profile: false, multiProject }) },
+      } })
+      return { dispose() {} }
+    }
+    apply(ctx)
+    await Promise.resolve()
+    expect(ctx.types).toHaveLength(1)
+    multiProject = false
+    window.dispatchEvent(new Event('dsh-workplace-pro:features'))
+    await Promise.resolve()
+    expect(ctx.typeDisposals).toBe(1)
+    expect(ctx.bodyDisposals).toBe(1)
+    multiProject = true
+    window.dispatchEvent(new Event('dsh-workplace-pro:features'))
+    await Promise.resolve()
+    expect(ctx.types).toHaveLength(2)
+    window.dispatchEvent(new Event('dsh-workplace-pro:features'))
+    await Promise.resolve()
+    expect(ctx.types).toHaveLength(2)
+    resolve = () => {}
+    window.dispatchEvent(new Event('dsh-workplace-pro:features'))
+    teardown(ctx)
+    resolve?.({ profile: true, multiProject: true })
+    await Promise.resolve()
+    expect(ctx.types).toHaveLength(2)
+    expect(ctx.typeDisposals).toBe(2)
+  })
   afterEach(() => {
     document.body.innerHTML = ''
   })

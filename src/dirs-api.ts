@@ -1,7 +1,7 @@
 /**
  * The /codex-project/api JSON route logic as a pure function over the store
- * — the HTTP adapter in `src/index.ts` only parses the request and calls
- * `handle`, so the whole surface is testable without a server.
+ * — the authenticated HTTP adapter in `src/dirs-http.ts` parses the request and calls
+ * `dirsApi`, so the whole surface is testable without a server.
  *
  * Routes:
  *  - GET    /codex-project/api/ping        → mount smoke
@@ -61,7 +61,8 @@ import { extname } from 'node:path'
 import type { DirsStore, WorkspaceRegistryFace } from './dirs-store.ts'
 import { DirsStoreError } from './dirs-store.ts'
 import { canonicalizeDirectory, projectFor } from './project-view.ts'
-import { isWithinRoots, listProjectDirectory } from './project-list.ts'
+import { listProjectDirectory } from './project-list.ts'
+import { fencedProjectTarget } from './project-fence.ts'
 import { pickLevel, pickRoots } from './pick-browse.ts'
 import { searchProjectFiles } from './project-search.ts'
 
@@ -111,6 +112,11 @@ function parsePut(body: unknown): { workspaceId: string; dirs: string[] } {
   return { workspaceId, dirs: rawDirs as string[] }
 }
 
+/** 可信权限根来源；仅由 host 传入，不能从 HTTP JSON 获取。 */
+export interface DirsApiAuthority {
+  sessionCwds?: () => readonly string[]
+}
+
 /** A fenced project target: the canonical cwd plus its writable roots. */
 interface FencedProject {
   canonical: string
@@ -127,10 +133,14 @@ interface FencedProject {
  * @returns the canonical cwd and the fence roots.
  * @throws 400 when the cwd is not an existing directory.
  */
-async function fenceFor(store: DirsStore, cwd: string): Promise<FencedProject> {
+async function fenceFor(store: DirsStore, registry: WorkspaceRegistryFace, cwd: string, authority: DirsApiAuthority): Promise<FencedProject> {
   const canonical = canonicalizeDirectory(cwd)
   if (canonical === undefined) {
     throw new DirsStoreError('invalid', 'cwd is not an existing directory')
+  }
+  const trustedPaths = [...registry.list().map(workspace => workspace.path), ...(authority.sessionCwds?.() ?? [])]
+  if (!trustedPaths.some(path => canonicalizeDirectory(path) === canonical)) {
+    throw new DirsStoreError('forbidden', 'cwd is not a registered workspace or a loaded session directory')
   }
   const project = projectFor(await store.load(), canonical)
   const roots = project === undefined ? [canonical] : [project.path, ...project.dirs]
@@ -202,9 +212,10 @@ export async function dirsApi(
   method: string,
   pathname: string,
   body: unknown,
+  authority: DirsApiAuthority = {},
 ): Promise<ApiResponse> {
   try {
-    if (pathname.startsWith('/codex-project/api/ping')) {
+    if (pathname.split('?')[0] === '/codex-project/api/ping') {
       return ok({ ok: true, plugin: 'dsh-workplace-pro' })
     }
     if (pathname.split('?')[0] === '/codex-project/api/dirs') {
@@ -242,9 +253,9 @@ export async function dirsApi(
       if (cwd === null || cwd === '') {
         throw new DirsStoreError('invalid', 'cwd query parameter is required')
       }
-      const canonical = canonicalizeDirectory(cwd)
+      const { canonical } = await fenceFor(store, registry, cwd, authority)
       const records = await store.load()
-      const project = canonical === undefined ? undefined : projectFor(records, canonical)
+      const project = projectFor(records, canonical)
       return ok({ ok: true, project: project ?? null })
     }
     if (pathname.split('?')[0] === '/codex-project/api/list') {
@@ -257,12 +268,13 @@ export async function dirsApi(
       if (cwd === null || cwd === '' || rawPath === null || rawPath === '') {
         throw new DirsStoreError('invalid', 'cwd and path query parameters are required')
       }
-      const { roots } = await fenceFor(store, cwd)
-      if (!(await isWithinRoots(rawPath, roots))) {
+      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const checkedPath = await fencedProjectTarget(rawPath, roots)
+      if (checkedPath === undefined) {
         throw new DirsStoreError('forbidden', `"${rawPath}" is outside the project roots`)
       }
       try {
-        const listing = await listProjectDirectory(rawPath)
+        const listing = await listProjectDirectory(checkedPath)
         return ok({ ok: true, path: listing.path, entries: listing.entries, truncated: listing.truncated })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -279,7 +291,7 @@ export async function dirsApi(
       if (cwd === null || cwd === '' || needle === null) {
         throw new DirsStoreError('invalid', 'cwd and query query parameters are required')
       }
-      const { roots } = await fenceFor(store, cwd)
+      const { roots } = await fenceFor(store, registry, cwd, authority)
       const results = await searchProjectFiles(roots, needle)
       return ok({ ok: true, results })
     }
@@ -293,12 +305,13 @@ export async function dirsApi(
       if (cwd === null || cwd === '' || rawPath === null || rawPath === '') {
         throw new DirsStoreError('invalid', 'cwd and path query parameters are required')
       }
-      const { roots } = await fenceFor(store, cwd)
-      if (!(await isWithinRoots(rawPath, roots))) {
+      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const checkedPath = await fencedProjectTarget(rawPath, roots)
+      if (checkedPath === undefined) {
         throw new DirsStoreError('forbidden', `"${rawPath}" is outside the project roots`)
       }
       try {
-        const { content, truncated } = await readProjectFile(rawPath)
+        const { content, truncated } = await readProjectFile(checkedPath)
         return ok({ ok: true, path: rawPath, content, truncated })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -319,15 +332,16 @@ export async function dirsApi(
       if (typeof content !== 'string') {
         throw new DirsStoreError('invalid', 'content must be a string')
       }
-      const { roots } = await fenceFor(store, cwd)
-      if (!(await isWithinRoots(rawPath, roots))) {
+      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const checkedPath = await fencedProjectTarget(rawPath, roots)
+      if (checkedPath === undefined) {
         throw new DirsStoreError('forbidden', `"${rawPath}" is outside the project roots`)
       }
       try {
         const { writeFile, mkdir } = await import('node:fs/promises')
         const { dirname } = await import('node:path')
-        await mkdir(dirname(rawPath), { recursive: true })
-        await writeFile(rawPath, content, 'utf8')
+        await mkdir(dirname(checkedPath), { recursive: true })
+        await writeFile(checkedPath, content, 'utf8')
         return ok({ ok: true, path: rawPath })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -360,8 +374,9 @@ export async function dirsApi(
       if (files.length > 200) {
         throw new DirsStoreError('invalid', 'upload is capped at 200 files')
       }
-      const { roots } = await fenceFor(store, cwd)
-      if (!(await isWithinRoots(dir, roots))) {
+      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const checkedDir = await fencedProjectTarget(dir, roots)
+      if (checkedDir === undefined) {
         throw new DirsStoreError('forbidden', `"${dir}" is outside the project roots`)
       }
       try {
@@ -375,8 +390,9 @@ export async function dirsApi(
           if (segments.some(seg => seg === '.' || seg === '..') || rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) {
             throw new DirsStoreError('invalid', `"${rel}" is not a safe relative path`)
           }
-          const target = join(dir, ...segments)
-          if (!(await isWithinRoots(target, roots))) {
+          const target = join(checkedDir, ...segments)
+          const checkedTarget = await fencedProjectTarget(target, roots)
+          if (checkedTarget === undefined) {
             throw new DirsStoreError('forbidden', `"${target}" is outside the project roots`)
           }
           const bytes = Buffer.from(data, 'base64')
@@ -384,8 +400,8 @@ export async function dirsApi(
           if (totalBytes > 100 * 1024 * 1024) {
             throw new DirsStoreError('invalid', 'upload exceeds the 100 MB total cap')
           }
-          await mkdir(dirname(target), { recursive: true })
-          await writeFile(target, bytes)
+          await mkdir(dirname(checkedTarget), { recursive: true })
+          await writeFile(checkedTarget, bytes)
         }
         return ok({ ok: true, count: files.length })
       } catch (error) {
@@ -404,12 +420,13 @@ export async function dirsApi(
       if (cwd === null || cwd === '' || rawPath === null || rawPath === '') {
         throw new DirsStoreError('invalid', 'cwd and path query parameters are required')
       }
-      const { roots } = await fenceFor(store, cwd)
-      if (!(await isWithinRoots(rawPath, roots))) {
+      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const checkedPath = await fencedProjectTarget(rawPath, roots)
+      if (checkedPath === undefined) {
         throw new DirsStoreError('forbidden', `"${rawPath}" is outside the project roots`)
       }
       try {
-        const { raw, contentType, headers } = await readProjectFileRaw(rawPath, query.get('download') === '1')
+        const { raw, contentType, headers } = await readProjectFileRaw(checkedPath, query.get('download') === '1')
         return { status: 200, body: undefined, raw, contentType, headers }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)

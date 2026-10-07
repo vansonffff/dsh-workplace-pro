@@ -1,7 +1,7 @@
 /**
  * The /codex-project/api JSON route logic as a pure function over the store
- * — the HTTP adapter in `src/index.ts` only parses the request and calls
- * `handle`, so the whole surface is testable without a server.
+ * — the authenticated HTTP adapter in `src/dirs-http.ts` parses the request and calls
+ * `dirsApi`, so the whole surface is testable without a server.
  *
  * Routes:
  *  - GET    /codex-project/api/ping        → mount smoke
@@ -68,6 +68,10 @@ export interface ApiResponse {
 }
 /** Text reads are capped so a giant file cannot pin the GUI or the bridge. */
 export declare const READ_CAP: number;
+/** 可信权限根来源；仅由 host 传入，不能从 HTTP JSON 获取。 */
+export interface DirsApiAuthority {
+    sessionCwds?: () => readonly string[];
+}
 /** Read a text file up to READ_CAP bytes; longer files flag `truncated`. */
 export declare function readProjectFile(path: string, maxBytes?: number): Promise<{
     content: string;
@@ -89,4 +93,4 @@ export declare function readProjectFileRaw(path: string, download?: boolean): Pr
  * @param body - the parsed JSON body (PUT).
  * @returns the response.
  */
-export declare function dirsApi(store: DirsStore, registry: WorkspaceRegistryFace, method: string, pathname: string, body: unknown): Promise<ApiResponse>;
+export declare function dirsApi(store: DirsStore, registry: WorkspaceRegistryFace, method: string, pathname: string, body: unknown, authority?: DirsApiAuthority): Promise<ApiResponse>;

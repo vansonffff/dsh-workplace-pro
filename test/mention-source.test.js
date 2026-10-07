@@ -66,13 +66,14 @@ function loadBundle() {
   // The module is ESM now: rewrite the seed imports and the export block.
   const script = SOURCE
     .replace(
-      "import { useCallback, useEffect, useMemo, useRef, useState, Component } from 'react';",
-      "const { useCallback, useEffect, useMemo, useRef, useState, Component } = globalThis.__react;",
+      "import { Children, useCallback, useEffect, useMemo, useRef, useState, Component } from 'react';",
+      "const { Children, useCallback, useEffect, useMemo, useRef, useState, Component } = globalThis.__react;",
     )
     .replace(
       "import { jsx, jsxs, Fragment } from 'react/jsx-runtime';",
       "const { jsx, jsxs, Fragment } = globalThis.__jsxRuntime;",
     )
+    .replace("import { createPortal } from 'react-dom';", "const createPortal = value => value;")
     .replace(/export \{([\s\S]*?)\};?\s*$/m, 'globalThis.__exports = {$1};');
   new vm.Script(script, { filename: 'profile/index.js' }).runInContext(context);
   assert.ok(context.__exports !== undefined, 'the module must assign its exports');

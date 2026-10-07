@@ -136,6 +136,31 @@ function makeAgent(ctx, cwd = CWD) {
   return { session: { id: 's1', header: { cwd } }, ctx };
 }
 
+test('真实 Host 关闭配置后恢复已有 Agent 技能，重开清除 readiness 并重新限制', async () => {
+  const { ctx, skills } = makeComposition({ document: {
+    [SETTINGS_NS]: { schemaVersion: 1, initializedAt: '2026-01-01T00:00:00.000Z', workspaces: {
+      'ws-1': { onboardingStatus: 'configured', profile: 'general', defaultPerspective: 'none', skillOverrides: { 'legal-case-bench': 'disabled' }, subagents: {} },
+    } },
+  } });
+  const gate = applyPlugin(ctx);
+  await settle();
+  const agent = makeAgent(ctx);
+  ctx.emit('agent/created', { agent });
+  await settle();
+  const source = async () => (await skills.list({ scope: agent })).find(row => row.name === 'legal-case-bench').source;
+  assert.equal(await source(), 'workspace-profile');
+  gate.setActive(false);
+  await settle();
+  assert.equal(await source(), 'user-dsh');
+  gate.setActive(true);
+  await settle();
+  ctx.emit('agent/created', { agent });
+  await settle();
+  assert.equal(await source(), 'workspace-profile');
+  gate.setActive(false);
+  await settle();
+});
+
 test('the plugin activates against the real service set and registers every seam', async () => {
   const { ctx, settings, skills, systemPrompt, commands, tools } = makeComposition();
   applyPlugin(ctx);

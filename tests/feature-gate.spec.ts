@@ -37,6 +37,8 @@ function fakeCtx() {
   const ctx: any = {
     logger: { warn: () => {}, info: () => {}, error: () => {} },
     workspaceRegistry: { list: () => [] },
+    sessions: { list: () => [] },
+    connection: { requestRejection: () => undefined },
     webServer: {
       register: (registration: { path: string }) => {
         routes.push(registration.path)
@@ -58,11 +60,17 @@ function fakeCtx() {
       return () => {}
     },
     inject: (deps: string[], callback: (scoped: unknown) => void) => {
-      // Cordis fires the callback once the required services exist; this fake
-      // mounts none of them, so only the empty-deps sub-fiber (workspaceDirs)
-      // runs.
-      if (Array.isArray(deps) && deps.length === 0) callback(ctx)
-      return { dispose: () => {} }
+      // 模拟依赖服务存在时激活子 fiber，注销时释放子 fiber 的 effects。
+      const handles: Array<() => void> = []
+      const scoped = Object.create(ctx)
+      scoped.effect = (callback: () => unknown) => {
+        const disposer = callback()
+        const release = () => { if (typeof disposer === 'function') disposer() }
+        handles.push(release)
+        return release
+      }
+      if (deps.length === 0 || deps.every(name => name === 'connection')) callback(scoped)
+      return { dispose: () => { for (const release of handles.splice(0)) release() } }
     },
   }
   const listeners = (event: string) => ons.filter(([name]) => name === event).map(([, fn]) => fn)
@@ -93,7 +101,7 @@ describe('the volatile feature gate', () => {
   it('mounts both halves by default', () => {
     const { ctx, routes, provided, listeners } = fakeCtx()
     apply(ctx, configWith(true, true))
-    expect(routes).toContain('/codex-project/api')
+    expect(routes).toContain('/codex-project/api/ping')
     expect(provided.has('workspaceDirs')).toBe(true)
     // The profile half's ensureReady hook and the multi half's reminder fold.
     expect(listeners('agent/pre-step')).toHaveLength(2)
@@ -113,7 +121,7 @@ describe('the volatile feature gate', () => {
   it('keeps the profile half unmounted when features.profile is false', () => {
     const { ctx, routes, listeners } = fakeCtx()
     apply(ctx, configWith(false, true))
-    expect(routes).toContain('/codex-project/api')
+    expect(routes).toContain('/codex-project/api/ping')
     // No profile Agent hooks; only the multi half's reminder fold remains.
     expect(listeners('agent/pre-step')).toHaveLength(1)
     expect(listeners('agent/created')).toHaveLength(0)
@@ -123,21 +131,21 @@ describe('the volatile feature gate', () => {
     const { ctx, routes, unrouted, listeners } = fakeCtx()
     const config = configWith(true, true)
     apply(ctx, config)
-    expect(routes).toContain('/codex-project/api')
+    expect(routes).toContain('/codex-project/api/ping')
 
     const fire = () => { for (const fn of listeners('loader/volatile-update')) fn() }
 
     config.features.multiProject.set(false)
     fire()
-    expect(unrouted).toContain('/codex-project/api')
+    expect(unrouted).toContain('/codex-project/api/ping')
 
     config.features.multiProject.set(true)
     fire()
-    expect(routes.filter(path => path === '/codex-project/api')).toHaveLength(2)
+    expect(routes.filter(path => path === '/codex-project/api/ping')).toHaveLength(2)
 
     // A no-change event is a no-op (no third mount).
     fire()
-    expect(routes.filter(path => path === '/codex-project/api')).toHaveLength(2)
+    expect(routes.filter(path => path === '/codex-project/api/ping')).toHaveLength(2)
   })
 
   it('withdraws the profile seams on a volatile flip and remounts them on recovery', () => {

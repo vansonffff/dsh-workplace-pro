@@ -18,7 +18,8 @@
 // `useState` lives only in real components, and every render surface needs an
 // error boundary.
 
-import { useCallback, useEffect, useMemo, useRef, useState, Component } from 'react';
+import { Children, useCallback, useEffect, useMemo, useRef, useState, Component } from 'react';
+import { createPortal } from 'react-dom';
 import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
 
     const NS = 'settings.workspaceProfile';
@@ -41,11 +42,66 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
     const BG_LAYER_1 = token('--dsw-alias-bg-layer-1', '#ffffff');
     const BG_LAYER_2 = token('--dsw-alias-bg-layer-2', '#f5f6f7');
     const BG_LAYER_3 = token('--dsw-alias-bg-layer-3', '#ffffff');
-    const SUCCESS = token('--dsw-alias-state-success-primary', '#22c55e');
+    const SUCCESS = LABEL_SECONDARY;
     const ERROR = token('--dsw-alias-state-error-primary', '#ec1313');
-    const WARN = token('--dsw-alias-state-warn-label', '#dd8629');
+    const WARN = LABEL_SECONDARY;
     const BRAND = token('--dsw-alias-brand-primary', '#4d6bfe');
     const FONT_SECONDARY = 'var(--dsh-content-font-size-secondary, 13px)';
+
+    // 4.0：下拉选项使用宿主浮层语义；键盘选择与焦点返回均由组件管理。
+    function Select({ children, value, onChange, disabled, style, className, ...props }) {
+      const options = Children.toArray(children).filter(Boolean);
+      const [open, setOpen] = useState(false);
+      const trigger = useRef(null);
+      const menu = useRef(null);
+      const [rect, setRect] = useState(null);
+      const selected = options.find(option => String(option.props.value) === String(value));
+      const close = () => { setOpen(false); trigger.current?.focus(); };
+      useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+      useEffect(() => {
+        if (!open) return;
+        const outside = event => {
+          if (!trigger.current?.contains(event.target) && !menu.current?.contains(event.target)) setOpen(false);
+        };
+        document.addEventListener('pointerdown', outside);
+        const reposition = () => setOpen(false);
+        window.addEventListener('resize', reposition);
+        window.addEventListener('scroll', reposition, true);
+        const active = menu.current?.querySelector('[aria-selected="true"]') || menu.current?.querySelector('[role="option"]');
+        active?.focus();
+        return () => {
+          document.removeEventListener('pointerdown', outside);
+          window.removeEventListener('resize', reposition);
+          window.removeEventListener('scroll', reposition, true);
+        };
+      }, [open]);
+      return jsxs(Fragment, { children: [
+        jsxs('button', { ...props, type: 'button', disabled, ref: trigger, className,
+          'aria-haspopup': 'listbox', 'aria-expanded': open,
+          style: { ...style, fontSize: style?.fontSize ?? FONT_SECONDARY, lineHeight: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderRadius: 12, height: 36, textAlign: 'left', cursor: disabled ? 'default' : 'pointer' },
+          onClick: () => { setRect(trigger.current.getBoundingClientRect()); setOpen(!open); },
+          children: [jsx('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, children: selected?.props.children ?? value }), jsx('span', { 'aria-hidden': true, style: { width: 16, flex: 'none' }, children: '⌄' })],
+        }),
+        open && rect ? createPortal(jsx('div', { ref: menu, role: 'listbox', 'aria-label': props['aria-label'] || '选择选项',
+          style: { fontSize: style?.fontSize ?? FONT_SECONDARY, lineHeight: '20px', fontFamily: 'inherit', position: 'fixed', left: rect.left, top: Math.min(rect.bottom + 4, window.innerHeight - Math.min(240, options.length * 36 + 8) - 8), width: rect.width, maxHeight: 240, overflowY: 'auto', padding: 4, boxSizing: 'border-box', borderRadius: 12, border: '0.5px solid ' + BORDER_L2, background: BG_LAYER_2, color: LABEL_PRIMARY, boxShadow: '0 4px 16px #00000020', zIndex: 2147483646 },
+          onKeyDown: event => {
+            if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); close(); }
+            if (event.key === 'Tab') setOpen(false);
+            if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+              event.preventDefault();
+              const rows = [...menu.current.querySelectorAll('[role="option"]:not(:disabled)')];
+              const at = rows.indexOf(document.activeElement);
+              rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : (at + (event.key === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length]?.focus();
+            }
+          },
+          children: options.map(option => jsx('button', { key: option.key, type: 'button', role: 'option', className: 'wsp7k_selectOption', disabled: option.props.disabled,
+            'aria-selected': String(option.props.value) === String(value),
+            style: { display: 'block', width: '100%', minHeight: 32, border: 0, borderRadius: 12, padding: '4px 8px', textAlign: 'left', font: 'inherit', color: 'inherit', background: String(option.props.value) === String(value) ? 'var(--dsw-alias-interactive-bg-active, #0000000f)' : 'transparent' },
+            onClick: () => { onChange?.({ target: { value: String(option.props.value) } }); close(); }, children: option.props.children,
+          })),
+        }), document.body) : null,
+      ] });
+    }
 
     // ── stylesheet ──────────────────────────────────────────────────────────
     //
@@ -137,12 +193,12 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // `max-height` guess. `min-height` rather than `height`: content taller than
       // the floor (the first tab) still grows and lets the dialog scroll, instead
       // of being clipped.
-      `.${C.section}{display:flex;flex-direction:column;gap:12px;max-width:760px;min-height:min(78vh,700px);` +
+      `.${C.section}{display:flex;flex-direction:column;gap:16px;max-width:760px;min-height:min(78vh,700px);` +
         `color:${LABEL_PRIMARY}}`,
       // Dialog mode (`fixedWorkspaceId`): the manage dialog owns the viewport
       // height, so the settings-page min-height must not force the body tall.
-      `.${C.sectionDialog}{min-height:0}`,
-      `.${C.head}{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}`,
+      `.${C.sectionDialog}{min-height:0;container-type:inline-size}`,
+      `.${C.head}{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}`,
       `.${C.heading}{margin:0;font-size:18px;font-weight:600}`,
       // ── the workspace picker, in the header ───────────────────────────────
       //
@@ -151,14 +207,14 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // plus a separate block that switches it. With tabs below, the other panels
       // no longer repeat the name, so this has to stay visible on every tab.
       `.${C.pickHead}{appearance:none;font:inherit;color:inherit;text-align:left;cursor:pointer;background:0 0;` +
-        `border:0;border-radius:10px;padding:4px 8px;margin:-4px -8px;flex:1 1 auto;min-width:0;` +
+        `border:0;border-radius:12px;padding:4px 8px;margin:-4px -8px;flex:1 1 auto;min-width:0;` +
         `display:flex;align-items:flex-start;gap:8px}`,
       `.${C.pickHead}:hover{background:${HOVER_BG}}`,
       `.${C.pickHead}:focus-visible{outline:2px solid ${BRAND};outline-offset:2px}`,
       `.${C.pickText}{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}`,
-      `.${C.pickRow}{display:flex;align-items:center;gap:6px;min-width:0}`,
+      `.${C.pickRow}{display:flex;align-items:center;gap:8px;min-width:0}`,
       `.${C.pickLabel}{color:${LABEL_TERTIARY};font-size:13px;line-height:1.5;flex:none}`,
-      `.${C.pickTitle}{color:${LABEL_PRIMARY};font-size:15px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}`,
+      `.${C.pickTitle}{color:${LABEL_PRIMARY};font-size:14px;font-weight:500;line-height:22px;overflow-wrap:anywhere}`,
       `.${C.pickPath}{color:${LABEL_TERTIARY};font-size:12px;line-height:1.5;overflow-wrap:anywhere}`,
       // The indicator is a text glyph (U+25BE), not the platform's SVG, so it has
       // to be sized explicitly: left to inherit, a triangle renders at the body
@@ -171,7 +227,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       `.${C.pickList}{border:.5px solid ${BORDER_L2};border-radius:12px;padding:6px;flex-basis:100%;` +
         `display:flex;flex-direction:column;gap:2px;max-height:300px;overflow-y:auto}`,
       `.${C.pickItem}{appearance:none;width:100%;font:inherit;text-align:left;cursor:pointer;background:0 0;border:0;` +
-        `border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;color:inherit}`,
+        `border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;color:inherit}`,
       `.${C.pickItem}:hover{background:${HOVER_BG}}`,
       `.${C.pickItem}[data-active=true]{background:color-mix(in srgb, ${BRAND} 10%, transparent)}`,
       `.${C.pickItem}:focus-visible{outline:2px solid ${BRAND};outline-offset:-2px}`,
@@ -179,11 +235,11 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       //
       // Transcribed from the platform's own settings tabs
       // (`PluginsSettingsSection.module.css`), only the class prefix changed.
-      `.${C.tabs}{border-bottom:.5px solid ${BORDER_L2};align-items:flex-end;gap:22px;display:flex;flex:none}`,
+      `.${C.tabs}{border-bottom:.5px solid ${BORDER_L2};align-items:flex-end;gap:24px;display:flex;flex:none}`,
       `.${C.tab}{color:${LABEL_TERTIARY};font:inherit;cursor:pointer;background:0 0;border:0;position:relative;` +
-        `padding:7px 1px 9px;font-size:13px;line-height:20px;display:flex;align-items:center;gap:6px}`,
+        `padding:7px 1px 9px;font-size:13px;line-height:20px;display:flex;align-items:center;gap:8px}`,
       `.${C.tab}:hover,.${C.tab}[data-active=true]{color:${LABEL_PRIMARY}}`,
-      `.${C.tab}[data-active=true]::after,.${C.tab}:focus-visible::after{background:${LABEL_PRIMARY};content:"";` +
+      `.${C.tab}[data-active=true]::after,.${C.tab}:focus-visible::after{background:${BRAND};content:"";` +
         `border-radius:2px 2px 0 0;height:2px;position:absolute;bottom:-1px;left:0;right:0}`,
       `.${C.tab}:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px;` +
         `color:${LABEL_PRIMARY};border-radius:2px}`,
@@ -192,7 +248,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // The tab carries the words in its `aria-label`, since a coloured dot says
       // nothing to a screen reader.
       `.${C.tabDot}{width:6px;height:6px;border-radius:50%;background:${WARN};flex:none}`,
-      `.${C.panelBox}{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;padding-top:2px}`,
+      `.${C.panelBox}{flex:1;min-height:0;display:flex;flex-direction:column;gap:16px}`,
       // ── the skills tab ───────────────────────────────────────────────────
       //
       // `auto-fill` rather than a hard `repeat(2, …)`: the dialog is not a fixed
@@ -201,7 +257,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // its switch. Below that the grid falls back to one column by itself, which
       // is the honest degradation — two columns that wrap every long name are worse
       // than one column that does not.
-      `.${C.searchRow}{display:flex;align-items:center;gap:10px;flex:none}`,
+      `.${C.searchRow}{display:flex;align-items:center;gap:8px;flex:none}`,
       // Two columns, because with end-truncation a column only needs ~240px — the
       // measured panel is 531px, and 320px columns could never fit two of them.
       // `auto-fill` still governs: below ~490px it falls back to one column rather
@@ -212,14 +268,14 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // cards drifted apart exactly when there were few of them, and the layout
       // changed character with the size of the catalog.
       `.${C.skillList}{flex:1;min-height:180px;overflow-y:auto;display:grid;` +
-        `grid-template-columns:repeat(auto-fill,minmax(240px,1fr));column-gap:8px;row-gap:6px;` +
+        `grid-template-columns:repeat(auto-fill,minmax(240px,1fr));column-gap:8px;row-gap:8px;` +
         `align-items:start;align-content:start}`,
       // One line per row, as a bordered card. The name is the only flexible item,
       // so everything else keeps its size and the name truncates — the trade the
       // two-column layout costs, and the reason the state chip shrank to the one
       // word that is not already carried by the dot's colour.
-      `.${C.gridCell}{min-width:0;display:flex;align-items:center;gap:6px;padding:6px 9px;` +
-        `border:.5px solid ${BORDER_L4};border-radius:10px;background:${BG_LAYER_3}}`,
+      `.${C.gridCell}{min-width:0;display:flex;align-items:center;gap:8px;padding:8px;` +
+        `border:.5px solid ${BORDER_L4};border-radius:12px;background:${BG_LAYER_3}}`,
       `.${C.gridCell}:hover{border-color:var(--dsw-alias-label-dimmed, ${LABEL_TERTIARY})}`,
       // ── the availability switch ──────────────────────────────────────────
       //
@@ -228,44 +284,46 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // washed-out one — so "I turned this off" and "this is not mine to turn off"
       // do not look the same.
       `.${C.switchBtn}{appearance:none;flex:none;width:16px;height:16px;padding:0;margin:3px 0 0;` +
-        `border-radius:50%;border:1.5px solid ${ERROR};background:0 0;cursor:pointer;` +
+        `border-radius:50%;border:1.5px solid ${LABEL_SECONDARY};background:0 0;cursor:pointer;` +
         `transition:background .16s,border-color .16s}`,
-      // Colour carries the state for the Skills a user can actually change: green
-      // filled is on, red ring is off. Shape alone (filled vs hollow) was not read
-      // as a state at a glance.
-      `.${C.switchBtn}[aria-checked=true]{border-color:${SUCCESS};background:${SUCCESS}}`,
+      // 4.0: availability uses neutral shape plus the readable state label.
+      `.${C.switchBtn}[aria-checked=true]{border-color:${BRAND};background:${BRAND}}`,
       `.${C.switchBtn}:hover:not(:disabled){box-shadow:0 0 0 3px ${HOVER_BG}}`,
       `.${C.switchBtn}:focus-visible{outline:2px solid ${BRAND};outline-offset:2px}`,
       // Grey, not coloured: a bundled Skill's state is not something the user set,
       // and colouring it would invite a click that cannot do anything.
       `.${C.switchBtn}:disabled{cursor:not-allowed;opacity:.4;border-color:${LABEL_TERTIARY};background:0 0}`,
       `.${C.switchBtn}:disabled[aria-checked=true]{background:${LABEL_TERTIARY}}`,
+      `.wsp7k_toggleSwitch{position:relative;width:32px;height:20px;margin:0;border:0;border-radius:999px;background:${LABEL_TERTIARY}}`,
+      `.wsp7k_toggleSwitch::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:${BG_LAYER_1};transition:transform .16s}`,
+      `.wsp7k_toggleSwitch[aria-checked=true]::after{transform:translateX(12px)}`,
+
       // ── the subagents tab ────────────────────────────────────────────────
       //
       // One card per Subagent, in a column. The official settings list is a column
-      // of cards (`PluginCard`'s `.cards{flex-direction:column;gap:10px}`), and a
+      // of cards (`PluginCard`'s `.cards{flex-direction:column;gap:8px}`), and a
       // Subagent carries a description that the skills grid's 261px column cannot
       // hold — so this tab does not copy the skills grid.
       `.${C.subCard}{border:.5px solid ${BORDER_L4};background:${BG_LAYER_3};border-radius:12px;` +
-        `padding:10px 12px;display:flex;flex-direction:column;gap:6px}`,
+        `padding:12px;display:flex;flex-direction:column;gap:8px}`,
       `.${C.subTop}{display:flex;align-items:center;gap:8px;min-width:0}`,
       // 15px/600 with line-height 1.4 is the platform's own card `.name`.
-      `.${C.subName}{flex:0 1 auto;min-width:0;font-size:15px;font-weight:600;line-height:1.4;` +
+      `.${C.subName}{flex:0 1 auto;min-width:0;font-size:14px;font-weight:500;line-height:22px;` +
         `color:${LABEL_PRIMARY};overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
       // Monospace because the key is an identifier — it is what the model passes to
       // `workspace_subagent`, so it has to read as one rather than as prose.
       `.${C.subKey}{flex:0 1 auto;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;` +
-        `font-size:11px;line-height:1.5;color:${LABEL_TERTIARY};background:${BG_LAYER_2};` +
-        `border-radius:6px;padding:1px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
-      `.${C.subRoute}{margin-left:auto;flex:none;font-size:11px;line-height:1.5;color:${LABEL_TERTIARY};white-space:nowrap}`,
-      `.${C.subBottom}{display:flex;align-items:center;gap:10px;min-width:0}`,
+        `font-size:12px;line-height:1.5;color:${LABEL_TERTIARY};background:${BG_LAYER_2};` +
+        `border-radius:12px;padding:1px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
+      `.${C.subRoute}{margin-left:auto;flex:none;font-size:12px;line-height:1.5;color:${LABEL_TERTIARY};white-space:nowrap}`,
+      `.${C.subBottom}{display:flex;align-items:center;gap:8px;min-width:0}`,
       // The platform's card `.description`: 13px, tertiary, line-height 1.5.
-      `.${C.subDesc}{flex:1 1 auto;min-width:0;font-size:13px;line-height:1.5;color:${LABEL_TERTIARY};` +
+      `.${C.subDesc}{flex:1 1 auto;min-width:0;font-size:14px;line-height:20px;color:${LABEL_SECONDARY};` +
         `overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
-      `.${C.subActions}{flex:none;display:flex;align-items:center;gap:6px}`,
+      `.${C.subActions}{flex:none;display:flex;align-items:center;gap:8px}`,
       // The platform's secondary button, at the size this row can afford.
       `.${C.subActions} button{appearance:none;font:inherit;font-size:12px;line-height:1.5;cursor:pointer;` +
-        `background:0 0;border:1px solid ${BORDER_L2};border-radius:8px;padding:3px 10px;color:${LABEL_SECONDARY}}`,
+        `background:0 0;border:1px solid ${BORDER_L2};border-radius:12px;padding:3px 10px;color:${LABEL_SECONDARY}}`,
       `.${C.subActions} button:hover:not(:disabled){color:${LABEL_PRIMARY};` +
         `border-color:var(--dsw-alias-label-dimmed, ${LABEL_TERTIARY})}`,
       `.${C.subActions} button:disabled{opacity:.4;cursor:default}`,
@@ -281,7 +339,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // middle, and the label sits 6px above its control. 10px rather than the
       // platform's 12px because at 12px this six-field form measured 694px in a
       // 681px panel and had to scroll; see the footer rule.
-      `.${C.fieldStack}{display:flex;flex-direction:column;gap:6px;padding:10px 0}`,
+      `.${C.fieldStack}{display:flex;flex-direction:column;gap:8px;padding:8px 0}`,
       // The hairline belongs to "a group that follows another one", not to
       // "a fieldStack that follows a fieldStack": the first group here is the
       // name/key `.fieldRow`, so the route group under it matched nothing and was
@@ -308,7 +366,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // row is a field group too. Every vertical boundary in this dialog is then
       // the same 24px (12px out + 12px in) with the hairline in the middle of it:
       // the title, the five groups and the footer all sit on one rhythm.
-      `.${C.fieldRow}{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:10px 0}`,
+      `.${C.fieldRow}{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:8px 0}`,
       `.${C.routeRow}{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}`,
       // Inside a row the fields keep no vertical padding of their own: the row is
       // one field group, so it owns the 12px and the hairline above it. These
@@ -339,8 +397,8 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // the 24px the backdrop asks for. Measured with a 2000px child: 717px tall,
       // 6px from the top. With border-box the same child clamps to 681px, 24px.
       `.${C.modalPanel}{box-sizing:border-box;width:100%;max-width:640px;max-height:100%;overflow-y:auto;` +
-        `background:${BG_LAYER_2};border-radius:20px;` +
-        `box-shadow:var(--dsw-elevation-prominent,0 12px 40px #00000033);padding:20px 20px 0;` +
+        `background:${BG_LAYER_2};border-radius:12px;` +
+        `box-shadow:var(--dsw-elevation-prominent,0 12px 40px #00000033);padding:16px 16px 0;` +
         `display:flex;flex-direction:column}`,
       // Six fields, two of them textareas, on one rhythm: this form is tall enough
       // to run out of a 729px window, and the panel scrolls when it does. The
@@ -352,34 +410,34 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       //
       // Sticky is a floor, not the plan. Measured at a 729px viewport the panel is
       // 668px against a 681px cap, so nothing scrolls and the switch is never left
-      // half-hidden behind the footer. The `padding:10px 0` below is what buys that:
+      // half-hidden behind the footer. The `padding:8px 0` below is what buys that:
       // at the platform's own 12px the content came to 694px and the 启用 switch sat
       // 15px under the footer at rest.
       `.${C.modalPanel}>.${C.footer}{position:sticky;bottom:0;background:${BG_LAYER_2};` +
-        `padding:10px 0 16px}`,
+        `padding:8px 0 16px}`,
       // `padding-bottom:10px` rather than `margin-bottom`: the first field group
       // already carries 10px of its own, so this makes the title-to-first-field
       // boundary the same 20px as every boundary below it. No hairline there —
       // a heading belongs to what follows it and should not be fenced off.
-      `.${C.modalTitle}{margin:0;padding:0 0 10px;font-size:15px;font-weight:600;line-height:1.5;` +
+      `.${C.modalTitle}{margin:0;padding:0 0 8px;font-size:14px;font-weight:500;line-height:22px;` +
         `color:${LABEL_PRIMARY}}`,
       // The card, verbatim from the platform's own settings cards.
-      `.${C.card}{border:.5px solid ${BORDER_L4};background:${BG_LAYER_3};border-radius:16px;flex:none}`,
-      `.${C.cardHead}{display:flex;align-items:center;gap:12px;padding:14px 16px}`,
-      `.${C.cardTitle}{margin:0;flex:1;min-width:0;font-size:15px;font-weight:600;line-height:1.4;color:${LABEL_PRIMARY}}`,
+      `.${C.card}{border:.5px solid ${BORDER_L4};background:${BG_LAYER_3};border-radius:12px;flex:none}`,
+      `.${C.cardHead}{display:flex;align-items:center;gap:8px;padding:12px}`,
+      `.${C.cardTitle}{margin:0;flex:1;min-width:0;font-size:14px;font-weight:500;line-height:22px;color:${LABEL_PRIMARY}}`,
       `.${C.cardNote}{color:${LABEL_TERTIARY};font-size:12px;line-height:1.5;margin:0}`,
-      `.${C.cardBody}{border-top:.5px solid ${BORDER_L2};margin:0 16px;padding:12px 0 14px;` +
-        `display:flex;flex-direction:column;gap:10px}`,
+      `.${C.cardBody}{border-top:.5px solid ${BORDER_L2};margin:0 12px;padding:12px 0;` +
+        `display:flex;flex-direction:column;gap:8px}`,
       // A card that fills its panel and hands the leftover height to its body, so
       // the skills list scrolls inside the card instead of the whole dialog.
       `.${C.cardGrow}{flex:1;min-height:0;display:flex;flex-direction:column}`,
       `.${C.cardBodyGrow}{flex:1;min-height:0;overflow:hidden}`,
       `.${C.badge}{font-size:12px;line-height:1.5;color:${LABEL_TERTIARY};flex:none}`,
       `.${C.hint}{color:${LABEL_TERTIARY};margin:0;font-size:12px;line-height:1.5}`,
-      `.${C.notice}{border-radius:10px;padding:8px 12px;font-size:13px;line-height:1.5}`,
-      `.${C.noticeWarn}{background:color-mix(in srgb, ${WARN} 12%, transparent);color:${WARN}}`,
+      `.${C.notice}{border-radius:12px;padding:8px 12px;font-size:13px;line-height:1.5}`,
+      `.${C.noticeWarn}{background:${BG_LAYER_2};color:${LABEL_SECONDARY}}`,
       `.${C.noticeError}{background:color-mix(in srgb, ${ERROR} 12%, transparent);color:${ERROR}}`,
-      `.${C.noticeOk}{background:color-mix(in srgb, ${SUCCESS} 12%, transparent);color:${SUCCESS}}`,
+      `.${C.noticeOk}{background:${BG_LAYER_2};color:${LABEL_SECONDARY}}`,
       `.${C.noticeNeutral}{background:color-mix(in srgb, ${LABEL_SECONDARY} 12%, transparent);color:${LABEL_SECONDARY}}`,
       `.${C.empty}{color:${LABEL_TERTIARY};margin:0;font-size:13px;padding:12px 0}`,
       // `margin-top:auto` keeps the save bar at the bottom of the first tab however
@@ -387,15 +445,24 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       `.${C.footer}{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:12px 0 4px;` +
         `border-top:.5px solid ${BORDER_L2};flex:none;margin-top:auto}`,
       `.${C.discard},.${C.save}{appearance:none;font:inherit;font-size:13px;line-height:1.5;cursor:pointer;` +
-        `border-radius:8px;padding:5px 14px;border:1px solid transparent}`,
+        `border-radius:12px;padding:5px 14px;border:1px solid transparent}`,
       `.${C.discard}{border-color:${BORDER_L2};color:${LABEL_SECONDARY};background:0 0}`,
       `.${C.discard}:hover:not(:disabled){color:${LABEL_PRIMARY}}`,
       `.${C.save}{background:${BRAND};color:var(--dsw-alias-label-primary-inverted,#fff)}`,
       `.${C.discard}:disabled,.${C.save}:disabled{opacity:.5;cursor:not-allowed}`,
       // Form controls, to the platform's own input metrics.
       `.${C.control}{font:inherit;font-size:13px;line-height:1.5;color:${LABEL_PRIMARY};background:${BG_LAYER_3};` +
-        `border:.5px solid ${BORDER_L4};border-radius:8px;padding:0 12px;height:34px;min-width:180px;max-width:320px}`,
-      `select.${C.control}{height:34px;padding:0 8px}`,
+        `border:.5px solid ${BORDER_L4};border-radius:12px;padding:0 12px;height:36px;min-width:180px;max-width:320px}`,
+      `select.${C.control}{height:36px;padding:0 8px}`,
+      `.${C.sectionDialog} .${C.card}:has(.${C.subCard}),.${C.sectionDialog} .${C.card}:has(.${C.skillList}){border:0;background:transparent}`,
+      `.${C.sectionDialog} .${C.card}:has(.${C.subCard})>.${C.cardBody},.${C.sectionDialog} .${C.card}:has(.${C.skillList})>.${C.cardBody}{border:0;margin:0;padding:0}`,
+      `.wsp7k_selectOption:hover,.wsp7k_selectOption:focus-visible{background:${HOVER_BG}!important;outline:2px solid ${BRAND};outline-offset:-2px}`,
+      `@container (max-width:500px){.wsp7k_field{flex-direction:column;align-items:stretch!important;gap:4px!important}` +
+        `.wsp7k_field>div{width:auto!important;flex:auto!important}.wsp7k_field button[aria-haspopup=listbox]{min-width:0!important;width:100%;max-width:100%!important}` +
+        `.${C.subTop}{display:grid;grid-template-columns:minmax(0,1fr) auto 32px}` +
+        `.${C.subRoute}{grid-row:2;grid-column:1/-1;margin-left:0;overflow:hidden;text-overflow:ellipsis}` +
+        `.${C.subTop}>.wsp7k_toggleSwitch{grid-row:1;grid-column:3}` +
+        `.${C.routeRow}{grid-template-columns:1fr}}`,
       `.${C.control}:focus-visible{border-color:${BRAND};outline:none}`,
     ].join('');
 
@@ -418,7 +485,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
     }
 
     const s = {
-      field: { display: 'flex', alignItems: 'center', gap: 10, minHeight: 28 },
+      field: { display: 'flex', alignItems: 'center', gap: 8, minHeight: 36 },
       fieldLabel: { width: 132, flex: '0 0 132px', fontSize: FONT_SECONDARY, color: LABEL_SECONDARY },
       fieldValue: { flex: 1, minWidth: 0, fontSize: FONT_SECONDARY },
       // The inline counterpart of the stylesheet's card class. The notices,
@@ -429,26 +496,26 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // is the same height and radius as a select anywhere else in Settings.
       select: {
         font: 'inherit', fontSize: FONT_SECONDARY, color: LABEL_PRIMARY, background: BG_LAYER_3,
-        border: '0.5px solid ' + BORDER_L4, borderRadius: 8, padding: '0 8px', height: 34,
+        border: '0.5px solid ' + BORDER_L4, borderRadius: 12, padding: '0 8px', height: 36,
         minWidth: 180, maxWidth: 320,
       },
       input: {
         font: 'inherit', fontSize: FONT_SECONDARY, color: LABEL_PRIMARY, background: BG_LAYER_3,
-        border: '0.5px solid ' + BORDER_L4, borderRadius: 8, padding: '0 12px', height: 34,
+        border: '0.5px solid ' + BORDER_L4, borderRadius: 12, padding: '0 12px', height: 36,
         width: '100%', boxSizing: 'border-box',
       },
       textarea: {
         font: 'inherit', fontSize: FONT_SECONDARY, color: LABEL_PRIMARY, background: BG_LAYER_3,
-        border: '0.5px solid ' + BORDER_L4, borderRadius: 8, padding: '6px 12px', width: '100%',
+        border: '0.5px solid ' + BORDER_L4, borderRadius: 12, padding: '6px 12px', width: '100%',
         boxSizing: 'border-box', minHeight: 56, resize: 'vertical', lineHeight: '19px',
       },
-      hint: { fontSize: 11, color: LABEL_TERTIARY, lineHeight: '16px' },
+      hint: { fontSize: 12, color: LABEL_TERTIARY, lineHeight: '16px' },
       // No width cap: the field sits above a full-width list, and a capped box on a
       // panel this wide reads as a leftover rather than as a search field.
       search: { flex: '1 1 auto', minWidth: 0 },
       button: {
         font: 'inherit', fontSize: FONT_SECONDARY, color: LABEL_PRIMARY, background: 'transparent',
-        border: '0.5px solid ' + BORDER_L2, borderRadius: 8, padding: '5px 14px', cursor: 'pointer', lineHeight: '1.5',
+        border: '0.5px solid ' + BORDER_L2, borderRadius: 12, padding: '5px 14px', cursor: 'pointer', lineHeight: '1.5',
         // A button's label is the button. Without these two the flex algorithm
         // treats it as shrinkable like any other item, so a crowded row crushes
         // 编辑 into 编/辑 on two lines — which reads as a rendering fault rather
@@ -458,7 +525,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       },
       buttonPrimary: {
         font: 'inherit', fontSize: FONT_SECONDARY, color: token('--dsw-alias-label-primary-inverted', '#ffffff'),
-        background: BRAND, border: '0.5px solid transparent', borderRadius: 8, padding: '4px 12px',
+        background: BRAND, border: '0.5px solid transparent', borderRadius: 12, padding: '4px 12px',
         cursor: 'pointer', lineHeight: '18px', whiteSpace: 'nowrap', flexShrink: 0,
       },
       buttonDisabled: { opacity: 0.5, cursor: 'not-allowed' },
@@ -474,12 +541,12 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       // lets a flex item shrink below its content; without it the row overflows.
       rowName: { flex: '1 1 auto', minWidth: 0 },
       pill: (colour) => ({
-        fontSize: 11, padding: '1px 8px', borderRadius: 999, fontWeight: 500, whiteSpace: 'nowrap',
+        fontSize: 12, padding: '1px 8px', borderRadius: 999, fontWeight: 500, whiteSpace: 'nowrap',
         color: colour, background: 'color-mix(in srgb, ' + colour + ' 12%, transparent)',
       }),
       notice: (colour) => ({
         fontSize: FONT_SECONDARY, color: colour, background: 'color-mix(in srgb, ' + colour + ' 10%, transparent)',
-        borderRadius: 8, padding: '6px 10px', lineHeight: '19px', whiteSpace: 'pre-wrap',
+        borderRadius: 12, padding: '6px 10px', lineHeight: '19px', whiteSpace: 'pre-wrap',
       }),
       empty: { fontSize: FONT_SECONDARY, color: LABEL_TERTIARY, padding: '6px 10px' },
       // The injection preview. Preformatted because this is a *prompt*, not
@@ -488,7 +555,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
       previewText: {
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12, lineHeight: '18px',
         whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: LABEL_PRIMARY,
-        background: BG_LAYER_1, border: '0.5px solid ' + BORDER_L2, borderRadius: 8,
+        background: BG_LAYER_1, border: '0.5px solid ' + BORDER_L2, borderRadius: 12,
         padding: '8px 10px', margin: 0, maxHeight: 240, overflow: 'auto',
       },
       previewHead: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' },
@@ -1226,7 +1293,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
     }
 
     function Field({ label, children }) {
-      return jsxs('div', { style: s.field, children: [
+      return jsxs('div', { className: 'wsp7k_field', style: s.field, children: [
         jsx('div', { style: s.fieldLabel, children: label }),
         jsx('div', { style: s.fieldValue, children }),
       ] });
@@ -2497,8 +2564,9 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
           ? jsxs('div', { ...panel('workspace'), children: [
               jsxs(Card, { title: t('blockType'), children: [
                 jsx(Field, { label: t('profile'), children: jsxs('div', { style: s.previewHead, children: [
-                  jsx('select', {
+                  jsx(Select, {
                     style: s.select,
+                    'aria-label': t('profile'),
                     value: draft ? draft.profile : policy.profile,
                     onChange: (event) => {
                       const next = event.target.value;
@@ -2529,8 +2597,9 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
                     // stances there is nothing to choose, so the page says that
                     // instead of rendering a dead select.
                     ? jsx(Text, { style: s.fieldValue, children: t('perspectiveNone') })
-                    : jsx('select', {
+                    : jsx(Select, {
                       style: s.select,
+                      'aria-label': t('perspective'),
                       value: perspectiveValue,
                       onChange: (event) => setDraft(Object.assign({}, draft, { defaultPerspective: event.target.value })),
                       children: perspectiveOptions.map((entry) => jsx('option', { key: entry.id, value: entry.id, children: entry.label })),
@@ -2832,23 +2901,10 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
         style: { opacity: enabled ? 1 : 0.65 },
         title: tooltip,
         children: [
-          jsx('button', {
-            type: 'button',
-            role: 'switch',
-            className: C.switchBtn,
-            'aria-checked': enabled,
-            // The circle carries no text, so the accessible name has to come from
-            // here — otherwise the control is announced as an unnamed switch.
-            'aria-label': row.name + ' — ' + (enabled ? t('stateEnabled') : t('stateDisabled')),
-            disabled: busy || !managed,
-            title: managed ? t('skillStateLabel') : t('readonlyTag'),
-            onClick: () => onToggle(row.name, enabled ? 'disabled' : 'enabled'),
-          }),
           // The name is the only flexible item, so it absorbs all the slack and
           // truncates; nothing else moves.
           jsx('span', {
             style: Object.assign({}, s.rowName, {
-              textDecoration: enabled ? 'none' : 'line-through',
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
             }),
             children: row.name,
@@ -2862,6 +2918,18 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
             ? jsx(Pill, { colour: BRAND, title: sourceHint, children: t('recommendedTag') })
             : null,
           row.userInvocable === false ? jsx(Pill, { colour: LABEL_TERTIARY, children: 'user: no' }) : null,
+          jsx('button', {
+            type: 'button',
+            role: 'switch',
+            className: C.switchBtn + ' wsp7k_toggleSwitch',
+            'aria-checked': enabled,
+            // The circle carries no text, so the accessible name has to come from
+            // here — otherwise the control is announced as an unnamed switch.
+            'aria-label': row.name + ' — ' + (enabled ? t('stateEnabled') : t('stateDisabled')),
+            disabled: busy || !managed,
+            title: managed ? t('skillStateLabel') : t('readonlyTag'),
+            onClick: () => onToggle(row.name, enabled ? 'disabled' : 'enabled'),
+          }),
         ],
       });
     }
@@ -2930,17 +2998,6 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
         style: { opacity: enabled ? 1 : 0.65 },
         children: [
           jsxs('div', { className: C.subTop, children: [
-            jsx('button', {
-              type: 'button',
-              role: 'switch',
-              className: C.switchBtn,
-              'aria-checked': enabled,
-              // The circle carries no text, so the name has to come from here.
-              'aria-label': definition.name + ' — ' + (enabled ? t('stateEnabled') : t('stateDisabled')),
-              disabled: busy,
-              title: t('fEnabled'),
-              onClick: () => onToggle(),
-            }),
             jsx('span', {
               className: C.subName,
               style: { textDecoration: enabled ? 'none' : 'line-through' },
@@ -2950,6 +3007,18 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
             // screen rather than in a tooltip.
             jsx('span', { className: C.subKey, title: t('fKey'), children: definition.key }),
             jsx('span', { className: C.subRoute, title: route, children: route }),
+            jsx('button', {
+              type: 'button',
+              role: 'switch',
+              className: C.switchBtn + ' wsp7k_toggleSwitch',
+              'aria-checked': enabled,
+              // The circle carries no text, so the name has to come from here.
+              'aria-label': definition.name + ' — ' + (enabled ? t('stateEnabled') : t('stateDisabled')),
+              disabled: busy,
+              title: t('fEnabled'),
+              onClick: () => onToggle(),
+            }),
+
           ] }),
           jsxs('div', { className: C.subBottom, children: [
             jsx('span', {
@@ -3107,7 +3176,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
           created
             ? jsxs('div', { className: C.fieldStack, children: [
                 jsx('label', { className: C.fieldStackLabel, children: t('fTemplate') }),
-                jsx('select', {
+                jsx(Select, {
                   className: C.control,
                   style: s.select,
                   'aria-label': t('fTemplate'),
@@ -3182,7 +3251,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
             : jsxs('div', { className: C.fieldStack, children: [
                 jsx('label', { className: C.fieldStackLabel, children: t('fRoute') }),
                 jsxs('div', { className: C.routeRow, children: [
-                  jsx('select', {
+                  jsx(Select, {
                     className: C.control,
                     style: s.select,
                     'aria-label': t('fProvider'),
@@ -3192,7 +3261,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
                       providers.map((entry) => jsx('option', { key: entry.provider, value: entry.provider, children: entry.providerName || entry.provider })),
                     ),
                   }),
-                  jsx('select', {
+                  jsx(Select, {
                     className: C.control,
                     style: s.select,
                     'aria-label': t('fModel'),
@@ -3203,7 +3272,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
                       (provider ? provider.models || [] : []).map((entry) => jsx('option', { key: entry.id, value: entry.id, children: entry.name })),
                     ),
                   }),
-                  jsx('select', {
+                  jsx(Select, {
                     className: C.control,
                     style: s.select,
                     'aria-label': t('fEffort'),
@@ -3480,34 +3549,37 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
      * @returns {void}
      */
     function mountProfileMentions(ctx) {
+      invalidateMentions();
       const t = ctx.locale.bind(NS);
-      ctx.inject(['remote.workspaceProfile'], (scoped) => {
+      const handle = ctx.inject(['remote.workspaceProfile'], (scoped) => {
         // Gated on the trigger registry because it is optional: a composition
         // without `ui-input-trigger` has no `@` menu at all. Same for
         // `remote.commands` — it is what a mention ultimately *runs*.
         const profileRemote = scoped.remote.workspaceProfile;
-        ctx.inject(['inputTriggers', 'remote.commands'], (mentionCtx) => {
+        scoped.inject(['inputTriggers', 'remote.commands'], (mentionCtx) => {
           const source = createMentionSource({
             remote: profileRemote,
             commands: mentionCtx.remote.commands,
             t,
           });
-          ctx.effect(() => mentionCtx.inputTriggers.registerSource(source), 'workplace-pro: @ subagent source');
+          mentionCtx.effect(() => mentionCtx.inputTriggers.registerSource(source), 'workplace-pro: @ subagent source');
 
           // `settings/document-updated` fires for *any* write to this settings
           // namespace, including one made in another window or tab, so a
           // Subagent added elsewhere shows up in the `@` menu without a reload.
-          ctx.remote.$on('settings/document-updated', (ns) => {
+          mentionCtx.remote.$on('settings/document-updated', (ns) => {
             if (ns === MENTION_SETTINGS_NAMESPACE) invalidateMentions();
           });
           // `connection/reset` is the platform's own statement that
           // wire-derived caches must repull.
-          ctx.on('connection/reset', () => invalidateMentions());
+          mentionCtx.on('connection/reset', () => invalidateMentions());
         });
       });
+      return () => handle.dispose();
     }
 
     export {
+      Select,
       mountProfileRuntime,
       mountProfileMentions,
       WorkspaceCompositionSection,

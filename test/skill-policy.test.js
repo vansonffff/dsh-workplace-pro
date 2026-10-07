@@ -64,6 +64,25 @@ function makePolicy({ ctx, disabled }) {
   });
 }
 
+test('关闭模块撤回所有 Agent 的层，并阻止等待中的应用；重开可重新应用', async () => {
+  const { ctx } = makeHarness();
+  const policy = makePolicy({ ctx, disabled: [AGENT_KEY_SKILL] });
+  const agents = [{}, {}];
+  for (const agent of agents) await policy.applyFor(agent, 'ws-a');
+  const pendingAgent = {};
+  const pending = policy.applyFor(pendingAgent, 'ws-a');
+  await policy.setEnabled(false);
+  await pending;
+  for (const agent of [...agents, pendingAgent]) {
+    assert.deepEqual(policy.shadowedFor(agent), []);
+    assert.equal((await ctx.skills.list({ scope: agent })).find(row => row.name === AGENT_KEY_SKILL).source, 'user-dsh');
+  }
+  await policy.setEnabled(true);
+  await policy.applyFor(agents[0], 'ws-a');
+  assert.deepEqual(policy.shadowedFor(agents[0]), [AGENT_KEY_SKILL]);
+  await policy.setEnabled(false);
+});
+
 test('a disabled skill is shadowed for that agent only, and restored on release', async () => {
   const { ctx } = makeHarness();
   const agentA = {};

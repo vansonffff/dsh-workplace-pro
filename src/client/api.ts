@@ -132,6 +132,7 @@ async function request<T>(base: string, method: string, path: string, body?: unk
   try {
     response = await fetch(`${base}${path}`, {
       method,
+      credentials: 'same-origin',
       headers: body === undefined ? undefined : { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     })

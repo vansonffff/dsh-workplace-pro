@@ -10,9 +10,7 @@
  * - the manage dialog itself: four tabs (目录 | 配置 | 技能 | 子智能体) plus
  *   the two module switches in its header `⋯` menu.
  *
- * Gated by the volatile `features` row config (read once at boot through
- * `features()`; live flips take a page reload to reach these static surfaces,
- * while the dialog itself and every host seam apply immediately):
+ * Gated live by the volatile `features` row config:
  * - **profile on**: the `@子代理` mention source;
  * - **multiProject on**: the 项目文件夹 right-sidebar tab type + guide capsule,
  *   the Files header `⋯` entry, and the `@` project file source.
@@ -120,26 +118,40 @@ export function apply(ctx: Context): void {
 
   // ── feature-gated surfaces ────────────────────────────────────────────────
   //
-  // Read once at boot: these registrations are static (a tab type cannot be
-  // unregistered and re-registered cleanly), while the dialog and every host
-  // seam apply a flip immediately. A flip therefore reaches these surfaces on
-  // the next page load. A failed flags read defaults to mounting everything,
-  // which is exactly the pre-gate behavior.
+  let alive = true
+  let request = 0
+  let previous = { profile: false, multiProject: false }
+  const gatedDisposers: Array<() => void> = []
+  let mentionDispose: (() => void) | undefined
+  const permanentMount = mount
+  const gatedMount = (name: string, install: () => (() => void) | undefined): void => {
+    try { const dispose = install(); if (dispose) gatedDisposers.push(dispose) }
+    catch (error) { console.error(`[dsh-workplace-pro] ${name} mount failed:`, error) }
+  }
   ;(ctx as any).inject(['remote.workspaceProfile'], (scoped: any) => {
-    void (async () => {
-      let flags: any = null
-      try {
-        flags = unwrap(await scoped.remote.workspaceProfile.features())
-      } catch (error) {
-        console.error('[dsh-workplace-pro] feature flags read failed; gated surfaces mount as before:', error)
-      }
+    let reading = false
+    const refresh = async (): Promise<void> => {
+      // 慢通道也保持单次读取，避免轮询不断使尚未返回的响应失效。
+      if (!alive || reading) return
+      reading = true
+      const ticket = ++request
+      let flags: any
+      try { flags = unwrap(await scoped.remote.workspaceProfile.features()) }
+      catch (error) { console.error('[dsh-workplace-pro] feature flags read failed:', error); return }
+      finally { reading = false }
+      if (!alive || ticket !== request) return
       const profileOn = flags?.profile !== false
       const multiOn = flags?.multiProject !== false
-
-      if (profileOn) {
-        mount('profile mentions', () => { mountProfileMentions(ctx as any) })
+      if (profileOn !== previous.profile) {
+        mentionDispose?.()
+        mentionDispose = undefined
+        try { if (profileOn) mentionDispose = mountProfileMentions(ctx as any) }
+        catch (error) { console.error('[dsh-workplace-pro] profile mentions mount failed:', error) }
       }
-
+      if (multiOn === previous.multiProject) { previous.profile = profileOn; return }
+      previous = { profile: profileOn, multiProject: multiOn }
+      for (const dispose of gatedDisposers.splice(0)) dispose()
+      const mount = gatedMount
       if (!multiOn) return
 
       if (ctx.inputTriggers !== undefined) {
@@ -215,12 +227,24 @@ export function apply(ctx: Context): void {
       mount('Files header entry', () => mountFilesHeaderEntry({
         openProjectTab: () => { sidebar.openTab(PROJECT_KIND_PROJECT) },
       }))
-    })().catch((error: unknown) => {
-      console.error('[dsh-workplace-pro] feature-gated mounts failed:', error)
+    }
+    void refresh()
+    const onFeatures = (): void => { void refresh() }
+    window.addEventListener('dsh-workplace-pro:features', onFeatures)
+    // Also observes writes made in other windows and reconnects, using the
+    // always-on public Remote read rather than assuming a broadcast contract.
+    const timer = window.setInterval(onFeatures, 2000)
+    permanentMount('feature observer', () => () => {
+      window.clearInterval(timer)
+      window.removeEventListener('dsh-workplace-pro:features', onFeatures)
     })
   })
 
   ctx.effect(() => () => {
+    alive = false
+    request += 1
+    mentionDispose?.()
+    for (const dispose of gatedDisposers.splice(0)) dispose()
     for (const dispose of disposers.splice(0)) dispose()
   }, 'dsh-workplace-pro: ui mounts')
 }

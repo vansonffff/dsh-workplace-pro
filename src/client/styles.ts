@@ -39,9 +39,9 @@ const CSS = `
   --space-5: 24px;
   --space-6: 32px;
   /* Radius（2.0 §11） */
-  --radius-lg: 20px;
+  --radius-lg: 12px;
   --radius-md: 12px;
-  --radius-sm: 8px;
+  --radius-sm: 12px;
   --radius-pill: 999px;
   /* Component Metric（2.0 §3.3–§4.6），不得当作通用间距使用 */
   --page-gutter: 16px;
@@ -141,6 +141,7 @@ const CSS = `
      width the Skills grid gets its two columns (needs ~652px, measured in
      logs/dsh-workspace-profile.md). */
   width: min(100%, 720px);
+  height: min(640px, calc(100dvh - 48px));
   max-height: calc(100dvh - 48px);
   display: flex;
   flex-direction: column;
@@ -193,7 +194,8 @@ const CSS = `
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 var(--page-gutter) var(--page-gutter);
+  scrollbar-gutter: stable;
+  padding: 16px var(--page-gutter) var(--page-gutter);
 }
 [data-dsh-codex-project-dialog] .dsh-cxp-dialog-picking {
   display: flex;
