@@ -48,6 +48,7 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { CompositionStore, SETTINGS_NS } from './settings.js';
 import { WorkspaceResolver } from './workspace-resolution.js';
 import { composeWorkspaceRoots } from './workspace-roots.js';
+import { recordSkillPolicy } from './diagnostics.js';
 import { MatterResolver } from './matter-resolution.js';
 import { ModelCatalog } from './model-catalog.js';
 import { ProfileRuntime, loadProfileTexts } from './profile-runtime.js';
@@ -244,6 +245,34 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
       readiness.set(agent, pending);
     }
     return pending;
+  };
+
+  /**
+   * Reconcile one Agent's Skill layer at a step boundary.
+   *
+   * `ensureReady` memoises its promise per Agent, which is right for the prompt
+   * context it prepares and wrong for the Skill layer: a memo written before the
+   * Settings document was readable — or before the Workspace resolved — stays
+   * "ready" for the rest of the Agent's life, so the Agent keeps the catalog it
+   * started with and the disabled Skills keep loading. That failure is silent:
+   * the Settings page still reads the policy back, because it reads the same
+   * document the Agent's layer never consulted.
+   *
+   * So the layer is reconciled on every step instead. `applyFor` is a map lookup
+   * and a name-set comparison when nothing changed, and it re-reads the policy
+   * document on every call, so a Settings write needs no event to take effect.
+   *
+   * @param {any} agent - the Agent whose step is starting.
+   * @returns {Promise<void>} resolution after the layer matches the policy.
+   */
+  const refreshSkillPolicy = async (agent) => {
+    try {
+      const workspaceId = await resolver.resolveAgent(agent);
+      await skillPolicy.applyFor(agent, workspaceId);
+    } catch (error) {
+      logger?.warn?.(`workspace-profile: could not reconcile the Workspace Skill policy: ${messageOf(error)}`);
+      recordSkillPolicy({ event: 'refresh-failed', message: messageOf(error) });
+    }
   };
 
   /**
@@ -476,6 +505,10 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
     }));
     activeHandles.push(ctx.on('agent/pre-step', async (_payload, next) => {
       await ensureReady(_payload.agent);
+      // After `ensureReady`, and never instead of it: the memo it keeps is what
+      // the prompt sections read, while this call is what keeps the Skill layer
+      // in step with the policy document.
+      await refreshSkillPolicy(_payload.agent);
       return next();
     }));
 

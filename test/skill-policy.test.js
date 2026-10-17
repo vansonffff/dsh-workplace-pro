@@ -20,10 +20,27 @@ import { test } from 'node:test';
 
 import { Context } from '@deepseek-ai/cordis';
 import SkillRegistry from '@deepseek-ai/dsh-skill';
+import { createScope } from '@deepseek-ai/dsh-scope';
 
 import { SHADOW_PROVIDER, SkillPolicy, buildSkillCatalog, isManagedSource } from '../src/profile/skill-policy.js';
 
 const AGENT_KEY_SKILL = 'legal-case-bench';
+
+/**
+ * An Agent shaped like the platform's: `dsh-agent-loop` mints its context with
+ * `createScope(loopCtx, agent)`, and that context is what the Skill registry keys
+ * the Agent's layer by. A bare object is not a shaped stand-in — the policy
+ * writes through `agent.ctx`, so a fake without one would test a different path.
+ *
+ * @param {any} ctx - the root context the registry lives on.
+ * @returns {any} the Agent.
+ */
+function makeAgent(ctx) {
+  const agent = {};
+  agent.scope = createScope(ctx, agent);
+  agent.ctx = agent.scope.ctx;
+  return agent;
+}
 
 function makeHarness() {
   const ctx = new Context();
@@ -67,9 +84,9 @@ function makePolicy({ ctx, disabled }) {
 test('关闭模块撤回所有 Agent 的层，并阻止等待中的应用；重开可重新应用', async () => {
   const { ctx } = makeHarness();
   const policy = makePolicy({ ctx, disabled: [AGENT_KEY_SKILL] });
-  const agents = [{}, {}];
+  const agents = [makeAgent(ctx), makeAgent(ctx)];
   for (const agent of agents) await policy.applyFor(agent, 'ws-a');
-  const pendingAgent = {};
+  const pendingAgent = makeAgent(ctx);
   const pending = policy.applyFor(pendingAgent, 'ws-a');
   await policy.setEnabled(false);
   await pending;
@@ -85,8 +102,8 @@ test('关闭模块撤回所有 Agent 的层，并阻止等待中的应用；重�
 
 test('a disabled skill is shadowed for that agent only, and restored on release', async () => {
   const { ctx } = makeHarness();
-  const agentA = {};
-  const agentB = {};
+  const agentA = makeAgent(ctx);
+  const agentB = makeAgent(ctx);
   const policy = makePolicy({ ctx, disabled: [AGENT_KEY_SKILL] });
 
   const beforeA = await ctx.skills.list({ scope: agentA });
@@ -111,7 +128,7 @@ test('a disabled skill is shadowed for that agent only, and restored on release'
 
 test('applying twice with the same policy does not churn scopes', async () => {
   const { ctx } = makeHarness();
-  const agent = {};
+  const agent = makeAgent(ctx);
   const policy = makePolicy({ ctx, disabled: [AGENT_KEY_SKILL] });
   await policy.applyFor(agent, 'ws-a');
   const first = policy.shadowedFor(agent);
@@ -122,7 +139,7 @@ test('applying twice with the same policy does not churn scopes', async () => {
 
 test('a workspace with no disabled skills leaves the catalog alone', async () => {
   const { ctx } = makeHarness();
-  const agent = {};
+  const agent = makeAgent(ctx);
   const policy = makePolicy({ ctx, disabled: [] });
   await policy.applyFor(agent, 'ws-a');
   assert.deepEqual(policy.shadowedFor(agent), []);
@@ -132,12 +149,42 @@ test('a workspace with no disabled skills leaves the catalog alone', async () =>
 
 test('an agent with no workspace is released rather than left half-configured', async () => {
   const { ctx } = makeHarness();
-  const agent = {};
+  const agent = makeAgent(ctx);
   const policy = makePolicy({ ctx, disabled: [AGENT_KEY_SKILL] });
   await policy.applyFor(agent, 'ws-a');
   assert.equal(policy.shadowedFor(agent).length, 1);
   await policy.applyFor(agent, undefined);
   assert.equal(policy.shadowedFor(agent).length, 0);
+});
+
+test('影子只写进该 Agent 的层，不落到全局层', async () => {
+  const { ctx } = makeHarness();
+  const agent = makeAgent(ctx);
+  const policy = makePolicy({ ctx, disabled: [AGENT_KEY_SKILL] });
+  await policy.applyFor(agent, 'ws-a');
+  const global = await ctx.skills.list({});
+  assert.equal(global.some((entry) => entry.source === SHADOW_PROVIDER), false, '全局层不得出现影子');
+  const scoped = await ctx.skills.list({ scope: agent });
+  assert.equal(scoped.find((entry) => entry.name === AGENT_KEY_SKILL).source, SHADOW_PROVIDER);
+});
+
+test('Agent 没有作用域上下文时只记录、不注册，也不污染全局层', async () => {
+  const { ctx } = makeHarness();
+  const warnings = [];
+  const policy = new SkillPolicy({
+    ctx,
+    getSkills: () => ctx.skills,
+    disabledForWorkspace: () => [AGENT_KEY_SKILL],
+    logger: { warn: (message) => warnings.push(message) },
+  });
+  const agentless = {};
+  await policy.applyFor(agentless, 'ws-a');
+  assert.deepEqual(policy.shadowedFor(agentless), []);
+  assert.equal(warnings.some((message) => message.includes('no scoped context')), true);
+  const global = await ctx.skills.list({});
+  assert.equal(global.some((entry) => entry.source === SHADOW_PROVIDER), false);
+  const restored = await ctx.skills.list({});
+  assert.equal(restored.find((entry) => entry.name === AGENT_KEY_SKILL).source, 'user-dsh');
 });
 
 test('a missing skills service degrades to a warning, not a throw', async () => {

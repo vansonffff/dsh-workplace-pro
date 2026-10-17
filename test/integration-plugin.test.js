@@ -18,6 +18,7 @@ import { test } from 'node:test';
 import { Context } from '@deepseek-ai/cordis';
 import { SettingsForms } from '@deepseek-ai/dsh-settings';
 import { SkillRegistry } from '@deepseek-ai/dsh-skill';
+import { createScope } from '@deepseek-ai/dsh-scope';
 import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt';
 import { CommandRuntime } from '@deepseek-ai/dsh-commands';
 import { ToolRuntime } from '@deepseek-ai/dsh-tools';
@@ -131,9 +132,18 @@ function makeComposition(options = {}) {
   return { ctx, settings, skills, systemPrompt, commands, tools, typert };
 }
 
-/** A minimal agent-shaped object: only what the plugin reads. */
+/**
+ * An Agent shaped like the platform's: its context is the scope
+ * `dsh-agent-loop` mints with `createScope(loopCtx, agent)`, which is what the
+ * Skill registry keys the Agent's layer by. Handing the root context here would
+ * make every shadow a global one, and the fake would no longer say what the real
+ * host says.
+ */
 function makeAgent(ctx, cwd = CWD) {
-  return { session: { id: 's1', header: { cwd } }, ctx };
+  const agent = { session: { id: 's1', header: { cwd } } };
+  agent.scope = createScope(ctx, agent);
+  agent.ctx = agent.scope.ctx;
+  return agent;
 }
 
 test('真实 Host 关闭配置后恢复已有 Agent 技能，重开清除 readiness 并重新限制', async () => {

@@ -133,7 +133,9 @@ export class WorkspaceResolver {
   async resolveAgent(agent) {
     const cwd = agent?.session?.header?.cwd;
     if (typeof cwd !== 'string' || cwd === '') {
-      this.agentIndex.set(agent, undefined);
+      // Not memoised: an Agent announced before its session header carries the
+      // cwd would otherwise be remembered as "no Workspace" for its whole life,
+      // and every later synchronous lookup would answer from that entry.
       return undefined;
     }
     const fromIndex = this.workspaceIdForPath(cwd);
@@ -142,7 +144,7 @@ export class WorkspaceResolver {
       return fromIndex;
     }
     const resolved = await this.resolvePath(cwd);
-    this.agentIndex.set(agent, resolved);
+    if (resolved !== undefined) this.agentIndex.set(agent, resolved);
     return resolved;
   }
 
