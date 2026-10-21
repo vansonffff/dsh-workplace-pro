@@ -28,6 +28,7 @@ import {
   composeAgentDirectorySection,
   composePerspectiveSection,
   composeProfileSection,
+  loadProfileTexts,
 } from '../src/profile/profile-runtime.js';
 import { emptyDocument, resolveWorkspacePolicy } from '../src/profile/policy.js';
 
@@ -95,6 +96,33 @@ function build({ policy = {}, texts = TEXTS, workspaces = [WORKSPACE] } = {}) {
 function byName(group) {
   return Object.fromEntries(group.sections.map((section) => [section.id, section.text]));
 }
+
+test('saved and draft previews include the actual shared style without changing other sections or status', async () => {
+  const { fileURLToPath } = await import('node:url');
+  const texts = await loadProfileTexts(fileURLToPath(new URL('..', import.meta.url)));
+  const style = texts.shared.legalWritingStyle;
+  assert.ok(style.includes('正式法律文书语体规范'));
+  for (const [profile, perspective] of [['litigation', 'plaintiff'], ['bankruptcy', 'administrator']]) {
+    const policy = { profile, defaultPerspective: perspective, onboardingStatus: 'configured', subagents: { [EXPERT.id]: EXPERT } };
+    const operations = build({ policy, texts });
+    const preview = await operations.previewInjection({ workspaceId: WORKSPACE.id, profile, perspective });
+    const before = await build({ policy, texts: { ...texts, shared: {} } })
+      .previewInjection({ workspaceId: WORKSPACE.id, profile, perspective });
+    for (const group of ['saved', 'draft']) {
+      const sections = byName(preview[group]);
+      const oldSections = byName(before[group]);
+      assert.equal(sections[PROFILE_SECTION_NAME].split(style).length - 1, 1);
+      assert.equal(sections[PROFILE_SECTION_NAME].replace(`\n\n${style}`, ''), oldSections[PROFILE_SECTION_NAME]);
+      assert.equal(sections[PERSPECTIVE_SECTION_NAME], oldSections[PERSPECTIVE_SECTION_NAME]);
+      assert.equal(sections[AGENTS_SECTION_NAME], oldSections[AGENTS_SECTION_NAME]);
+      assert.ok(sections[AGENTS_SECTION_NAME].includes(EXPERT.key));
+      assert.deepEqual(preview[group].parts, before[group].parts);
+      assert.equal(preview[group].gate, before[group].gate);
+      assert.equal(preview[group].totalChars, before[group].totalChars + style.length + 2);
+    }
+    assert.equal(preview.textsLoaded, true);
+  }
+});
 
 test('the preview composes the very text the runtime composes, in order', async () => {
   const operations = build({ policy: { profile: 'litigation', defaultPerspective: 'plaintiff', onboardingStatus: 'configured', subagents: { [EXPERT.id]: EXPERT } } });

@@ -131,7 +131,7 @@ const PERSPECTIVE_FILES = Object.freeze(
  * Load every Profile and Perspective body from the package.
  *
  * @param {string} packageRoot - absolute path of the package directory.
- * @returns {Promise<{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>> }>}
+ * @returns {Promise<{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>>, shared: { legalWritingStyle: string } }>}
  *   the loaded bodies. A missing or unreadable file is reported as an empty
  *   string with a warning rather than failing activation: a packaging mistake
  *   should degrade the injected context, not take down the composition.
@@ -153,7 +153,10 @@ export async function loadProfileTexts(packageRoot, logger) {
       );
     }
   }
-  return { profiles, perspectives };
+  const shared = {
+    legalWritingStyle: await readText(`${packageRoot}/profiles/shared/legal-writing-style.md`, logger),
+  };
+  return { profiles, perspectives, shared };
 }
 
 /**
@@ -187,7 +190,7 @@ async function readText(path, logger) {
  * @param {any} input.policy - the resolved Workspace policy, or `undefined`.
  * @param {boolean} input.configured - whether the user actually saved a policy.
  * @param {any} [input.workspace] - the Workspace projection, for the title.
- * @param {{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>> }} input.texts - loaded bodies.
+ * @param {{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>>, shared?: { legalWritingStyle?: string } }} input.texts - loaded bodies.
  * @returns {string} the section text, or `''`.
  */
 export function composeProfileSection({ policy, configured, workspace, texts }) {
@@ -206,6 +209,14 @@ export function composeProfileSection({ policy, configured, workspace, texts }) 
   const profileBody = texts?.profiles?.[policy.profile];
   if (typeof profileBody === 'string' && profileBody !== '') {
     parts.push(profileBody);
+  }
+
+  // Conditional writing guidance shares the Profile gate, cache and precedence.
+  // The model decides applicability; prompt assembly does not classify tasks.
+  const legalWritingStyle = texts?.shared?.legalWritingStyle;
+  if ((policy.profile === 'litigation' || policy.profile === 'bankruptcy')
+      && typeof legalWritingStyle === 'string' && legalWritingStyle !== '') {
+    parts.push(legalWritingStyle);
   }
 
   // Named, never installed — and named as a *preference*, not as a capability.

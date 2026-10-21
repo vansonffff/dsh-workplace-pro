@@ -42,6 +42,19 @@ pnpm check:generated    # 构建后与 HEAD 比较：lib/ 与 Remote 无漂移
 
 ## 架构
 
+### Profile 法律文书语体
+
+已配置的诉讼（`litigation`）与破产（`bankruptcy`）工作区共用
+`profiles/shared/legal-writing-style.md`，在 Profile 正文后注入一份；General 和未配置工作区不注入。
+规范仅适用于正式对外法律文书的起草、修改和润色，普通法律问答、讨论与解释仍采用日常交流语体。
+由当前模型按任务判断适用范围，无关键词程序或额外模型调用。
+
+共享文本随 Profile / Perspective 在 Host 启动时读取并缓存，预览与提示词使用同一份内存内容。
+文件缺失或读取失败时告警并省略该块，继续使用原有 Profile；AGENTS.md、项目规则、工具权限、审批与沙箱仍优先。
+**修改规则或更新插件后，需要重启 DSH Host 才能生效**（本地源码安装须先构建）。
+配置方式、`/perspective`、Subagent、Skill 推荐及注入状态显示保持原有契约。
+加载与预览契约、人工验收用例见 [Profile 语体契约](docs/profile-writing-style.md)。
+
 - 两个独立旧包 `dsh-multi-project` 与 `dsh-workspace-profile` 已弃用，暂不维护。本仓库中的模块是当前实现的维护入口；保留旧服务名、Remote 命名空间和 URL 是为了维持对外契约，不代表依赖或继续维护旧包。
 - **host 半边**（`src/index.ts`）：按 `config.features` 挂载两个半边；`loader/volatile-update` 上重读开关并做 diff；监听使用 `global`，以配置对象身份筛选所属实例，兼容静态 inject 产生的依赖子 fiber。
   - `mountProfileHost`（`src/profile/`，原 dsh-workspace-profile 的 ESM JS 模块）：settings 文档与 Remote 服务**常驻**（关掉半边也要能读配置）；提示词 section、`workspace_subagent`、`/agent` `/perspective`、Skill 策略、会话立场存储随开关挂/卸。
