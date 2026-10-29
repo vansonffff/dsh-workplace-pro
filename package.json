@@ -1,6 +1,6 @@
 {
   "name": "dsh-workplace-pro",
-  "version": "0.1.2-rc.2",
+  "version": "0.1.2-rc.3",
   "description": "Workspace Composition and multi-root sharing for DeepSeek Harness — per-Workspace Profile, default Perspective, Skill policy and reusable Workspace Subagent definitions (the former dsh-workspace-profile), plus additional writable directories with the add_dir tool, /adddir command, multi-root sandbox and fs write grant (the former dsh-multi-project). One plugin, two switchable halves; one manage entry: the workspace row menu manage dialog.",
   "type": "module",
   "main": "lib/index.js",
