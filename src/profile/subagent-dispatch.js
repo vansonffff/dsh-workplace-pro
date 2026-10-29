@@ -264,6 +264,38 @@ export function buildCodexRequest({ definition, agent, prompt, signal }) {
 }
 
 /**
+ * Start a run on either the current managed-activation seam or the legacy seam.
+ *
+ * DSH 0.2.1 replaced `start(provider, request)` with
+ * `startActivation({ provider, label, request, signal, delivery })`. The
+ * dispatcher already owns result collection, so `delivery: 'caller'` prevents a
+ * second, parent-delivered completion notice. The current spawn provider no
+ * longer has a persona request channel; carry that identity as the first prompt
+ * block instead of silently dropping the Workspace Subagent definition.
+ *
+ * @param {any} subagents - the live `ctx.subagents` service.
+ * @param {string} provider - the selected backend's registration name.
+ * @param {any} request - the legacy request built above.
+ * @returns {Promise<any>} the activation/run receipt.
+ */
+async function startSubagentRun(subagents, provider, request) {
+  if (typeof subagents.startActivation === 'function') {
+    const { label, signal, persona, ...activationRequest } = request;
+    if (persona !== undefined) {
+      activationRequest.prompt = [{ type: 'text', text: persona }, ...activationRequest.prompt];
+    }
+    return subagents.startActivation({
+      provider,
+      label,
+      request: activationRequest,
+      ...(signal === undefined ? {} : { signal }),
+      delivery: 'caller',
+    });
+  }
+  return subagents.start(provider, request);
+}
+
+/**
  * Dispatch Workspace Subagent runs.
  */
 export class SubagentDispatcher {
@@ -439,7 +471,7 @@ export class SubagentDispatcher {
     /** @type {any} */
     let run;
     try {
-      run = await subagents.start(provider, request);
+      run = await startSubagentRun(subagents, provider, request);
     } catch (error) {
       // The seam owns pre-publication cleanup, so there is no run to dispose.
       this.logger?.warn?.(
@@ -448,7 +480,7 @@ export class SubagentDispatcher {
       throw error;
     }
 
-    const childId = String(run.id);
+    const childId = String(run.childId ?? run.id);
     let outcome;
     let resultError;
     try {

@@ -80,24 +80,26 @@ function makeDispatcher(spec = {}) {
    * path, since the official package is not installed here.
    */
   const providers = spec.providers ?? (spec.noProvider === true ? [] : [SUBAGENT_PROVIDER]);
+  const activate = async (name, request, activation) => {
+    calls.start.push({ name, request, ...(activation === undefined ? {} : { activation }) });
+    if (spec.startFails === true) throw new Error('provider refused to start');
+    return {
+      ...(spec.api === 'activation' ? { childId: 'child-1' } : { id: 'child-1', localAgent: undefined }),
+      result: spec.resultRejects === true
+        ? Promise.reject(new Error('infrastructure exploded'))
+        : Promise.resolve(spec.result ?? { output: [{ type: 'text', text: '检索结果' }], stopReason: 'completed' }),
+      dispose: async () => {
+        calls.disposed += 1;
+        if (spec.disposeFails === true) throw new Error('dispose exploded');
+      },
+    };
+  };
   const subagents = spec.noSubagents === true ? undefined : {
     list: () => [...providers],
     getProvider: (name) => (providers.includes(name) ? { name } : undefined),
-    start: async (name, request) => {
-      calls.start.push({ name, request });
-      if (spec.startFails === true) throw new Error('provider refused to start');
-      return {
-        id: 'child-1',
-        localAgent: undefined,
-        result: spec.resultRejects === true
-          ? Promise.reject(new Error('infrastructure exploded'))
-          : Promise.resolve(spec.result ?? { output: [{ type: 'text', text: '检索结果' }], stopReason: 'completed' }),
-        dispose: async () => {
-          calls.disposed += 1;
-          if (spec.disposeFails === true) throw new Error('dispose exploded');
-        },
-      };
-    },
+    ...(spec.api === 'activation'
+      ? { startActivation: async (activation) => activate(activation.provider, activation.request, activation) }
+      : { start: async (name, request) => activate(name, request) }),
   };
 
   const dispatcher = new SubagentDispatcher({
@@ -139,6 +141,31 @@ test('the start request carries the fixed provider, the route, the cap and a per
   const prompt = request.prompt[0].text;
   assert.ok(prompt.includes('检索争议焦点二'));
   assert.ok(prompt.includes('华北地产重整'));
+});
+
+test('the current startActivation API preserves cancellation, identity and the child id', async () => {
+  const { dispatcher, agent, calls } = makeDispatcher({ api: 'activation' });
+  const controller = new AbortController();
+  const outcome = await dispatcher.dispatch({
+    agent,
+    reference: 'case-researcher',
+    task: '检索争议焦点二',
+    signal: controller.signal,
+  });
+
+  assert.equal(calls.start.length, 1);
+  const { name, request, activation } = calls.start[0];
+  assert.equal(name, SUBAGENT_PROVIDER);
+  assert.equal(activation.label, '案例检索员');
+  assert.equal(activation.delivery, 'caller', 'the dispatcher awaits the result itself, so no parent notice is wanted');
+  assert.equal(activation.signal, controller.signal);
+  assert.equal('signal' in request, false, 'current cancellation rides the activation spec, not its request');
+  assert.equal('persona' in request, false, 'the current spawn provider no longer accepts a persona channel');
+  assert.ok(request.prompt[0].text.includes('案例检索员'), 'the role identity must still reach the child');
+  assert.ok(request.prompt.at(-1).text.includes('检索争议焦点二'));
+  assert.equal(outcome.childId, 'child-1');
+  assert.equal(outcome.text, '检索结果');
+  assert.equal(calls.disposed, 1);
 });
 
 test('a session outside every workspace is refused, with the reason', async () => {
