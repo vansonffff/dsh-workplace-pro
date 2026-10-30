@@ -71,6 +71,11 @@ coverage/
 *.backup
 *.tsbuildinfo
 
+# 同步/编辑器留下的 " 2" 副本：都是构建产物，可重建。
+# 危害不止占位——`lib/index 2.js` 这类副本里可能还留着旧宿主 API 调用，
+# 一旦被当成模块加载就会复活已修好的故障（2026-10-30 workplace-pro 实例）。
+**/lib/**/* 2.*
+
 # 打包产物（发布走 DSH-release 仓库）
 *.tgz
 

@@ -14,7 +14,8 @@
  * exec.agent → Workspace id → Workspace policy → definition lookup (enabled only)
  *           → backend selection → backend preflight
  *           → persona (spawn only) + assignment compilation
- *           → ctx.subagents.start(<provider>, buildSpawnRequest() | buildCodexRequest())
+ *           → ctx.subagents.startActivation({ provider, request, delivery: 'caller' })
+ *             (older hosts: ctx.subagents.start(provider, request))
  *           → await result → interpret stopReason → ALWAYS dispose → return
  * ```
  *
@@ -145,6 +146,87 @@ export function registeredProviderNames(subagents) {
     // the caller then receives names the registered set as empty, which is the
     // only thing this function can actually establish.
     return [];
+  }
+}
+
+/**
+ * The method names a service exposes, for an API-drift diagnostic.
+ *
+ * `subagents.start is not a function` names neither the plugin nor what the
+ * service does offer, so the reader has to unpack the host to find out whether
+ * the seam was renamed or the service is simply absent. Listing the actual
+ * methods turns that into a message the reader can act on: either the method
+ * moved, or it is right there under another name.
+ *
+ * @param {any} service - the service instance, or `undefined`.
+ * @returns {string[]} its callable member names, sorted.
+ */
+export function exposedMethodNames(service) {
+  /** @type {Set<string>} */
+  const names = new Set();
+  for (
+    let object = service;
+    object !== null && object !== undefined && object !== Object.prototype;
+    object = Object.getPrototypeOf(object)
+  ) {
+    for (const name of Object.getOwnPropertyNames(object)) {
+      if (name === 'constructor') continue;
+      const descriptor = Object.getOwnPropertyDescriptor(object, name);
+      if (descriptor !== undefined && typeof descriptor.value === 'function') names.add(name);
+    }
+  }
+  return [...names].sort();
+}
+
+/**
+ * The reason a `subagents` service cannot start a run, worded for its reader.
+ *
+ * Host API drift used to surface as a bare `TypeError` that named neither the
+ * tool nor the plugin; this message names both, states that the task and the
+ * model are not implicated, and lists the methods the live service actually
+ * exposes.
+ *
+ * @param {any} subagents - the live service.
+ * @param {string} detail - what is missing, as a clause.
+ * @returns {WorkspaceProfileError} the diagnostic.
+ */
+function subagentApiDriftError(subagents, detail) {
+  const methods = exposedMethodNames(subagents);
+  return new WorkspaceProfileError(
+    'subagent-api-drift',
+    `the host's \`subagents\` service cannot start a Subagent the way dsh-workplace-pro calls it: ${detail}. ` +
+      'This is a host/plugin API mismatch, not a task, model or configuration problem. ' +
+      `The live service exposes: ${methods.length === 0 ? 'no methods' : methods.join(', ')}. ` +
+      'Update dsh-workplace-pro to a build that matches this DSH version, or install a DSH version whose ' +
+      '`subagents` service provides `startActivation`.',
+    { methods },
+  );
+}
+
+/** What is missing when the service has neither start seam. */
+const NO_START_SEAM = 'it has neither `startActivation(spec)` (current DSH) nor `start(provider, request)` (legacy)';
+
+/**
+ * Refuse an incompatible `subagents` service before any child resource exists.
+ *
+ * Called in the dispatch preflight, where nothing needs unwinding: the two
+ * methods below are the only way this plugin starts a run, and a host that
+ * offers neither must fail as a diagnosable incompatibility rather than as a
+ * `TypeError` from whichever property happened to be read first.
+ *
+ * @param {any} subagents - the live service; a missing service is the caller's error to report.
+ * @throws {WorkspaceProfileError} `subagent-api-drift` when the seam is unusable.
+ */
+export function assertSubagentSeam(subagents) {
+  if (subagents === undefined || subagents === null) return;
+  if (typeof subagents.getProvider !== 'function') {
+    throw subagentApiDriftError(
+      subagents,
+      'it has no `getProvider(name)`, so the plugin cannot tell whether the provider it needs is registered',
+    );
+  }
+  if (typeof subagents.startActivation !== 'function' && typeof subagents.start !== 'function') {
+    throw subagentApiDriftError(subagents, NO_START_SEAM);
   }
 }
 
@@ -292,7 +374,10 @@ async function startSubagentRun(subagents, provider, request) {
       delivery: 'caller',
     });
   }
-  return subagents.start(provider, request);
+  if (typeof subagents.start === 'function') return subagents.start(provider, request);
+  // Unreachable through `dispatch`, which asserts the seam first. Kept so this
+  // function never degrades back into `undefined is not a function`.
+  throw subagentApiDriftError(subagents, NO_START_SEAM);
 }
 
 /**
@@ -398,6 +483,10 @@ export class SubagentDispatcher {
     if (subagents === undefined) {
       throw new NoWorkspaceContextError('the `subagents` service is not mounted in this deployment');
     }
+    // Seam shape first: a host whose API moved must fail as an explained
+    // incompatibility here, before the catalog preflight or any child exists,
+    // rather than as a `TypeError` from the first property read below.
+    assertSubagentSeam(subagents);
 
     /** @type {string} */
     let provider;
@@ -480,7 +569,31 @@ export class SubagentDispatcher {
       throw error;
     }
 
-    const childId = String(run.childId ?? run.id);
+    if (run === undefined || run === null) {
+      // The seam returned nothing to await or dispose. Nothing was admitted, so
+      // there is no child to leak — but there is also no run, and reporting the
+      // answer would be inventing one.
+      throw subagentApiDriftError(
+        subagents,
+        'it accepted the start but returned no activation receipt (expected `{ childId, result, dispose }`)',
+      );
+    }
+
+    // A receipt is `{ childId, result, dispose }` on the current seam and
+    // `{ id, result, dispose }` on the legacy one. Neither absence may turn into
+    // the string "undefined" in a caller's report, and neither may cost a run
+    // that has already started: the identity is degraded to a stated placeholder
+    // and the drift is logged, because the answer is still the caller's.
+    const receiptId = run?.childId ?? run?.id;
+    const childId = receiptId === undefined || receiptId === null || receiptId === ''
+      ? 'unidentified'
+      : String(receiptId);
+    if (childId === 'unidentified') {
+      this.logger?.warn?.(
+        `workspace-profile: the subagent receipt for "${definition.key}" carried neither childId nor id; ` +
+          `run identity is unknown (service methods: ${exposedMethodNames(subagents).join(', ') || 'none'})`,
+      );
+    }
     let outcome;
     let resultError;
     try {

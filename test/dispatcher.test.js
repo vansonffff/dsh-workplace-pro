@@ -44,7 +44,7 @@ const DEFINITION = {
  * @returns {any} the dispatcher plus recorded calls.
  */
 function makeDispatcher(spec = {}) {
-  const calls = { start: [], disposed: 0, routeChecks: [] };
+  const calls = { start: [], disposed: 0, routeChecks: [], warnings: [] };
   const agent = { session: { header: { cwd: spec.cwd ?? '/work/matter' }, id: 's1' } };
 
   const policy = {
@@ -83,8 +83,19 @@ function makeDispatcher(spec = {}) {
   const activate = async (name, request, activation) => {
     calls.start.push({ name, request, ...(activation === undefined ? {} : { activation }) });
     if (spec.startFails === true) throw new Error('provider refused to start');
+    if (spec.receipt === 'missing') return undefined;
+    /**
+     * The receipt shape follows the seam: the current one answers `childId`, the
+     * legacy one `id`. `spec.receipt === 'no-id'` models a receipt whose identity
+     * field moved again — the run itself still succeeded.
+     */
+    const identity = spec.receipt === 'no-id'
+      ? {}
+      : spec.api === 'activation'
+        ? { childId: 'child-1' }
+        : { id: 'child-1', localAgent: undefined };
     return {
-      ...(spec.api === 'activation' ? { childId: 'child-1' } : { id: 'child-1', localAgent: undefined }),
+      ...identity,
       result: spec.resultRejects === true
         ? Promise.reject(new Error('infrastructure exploded'))
         : Promise.resolve(spec.result ?? { output: [{ type: 'text', text: '检索结果' }], stopReason: 'completed' }),
@@ -96,10 +107,14 @@ function makeDispatcher(spec = {}) {
   };
   const subagents = spec.noSubagents === true ? undefined : {
     list: () => [...providers],
-    getProvider: (name) => (providers.includes(name) ? { name } : undefined),
+    ...(spec.api === 'no-get-provider' ? {} : {
+      getProvider: (name) => (providers.includes(name) ? { name } : undefined),
+    }),
     ...(spec.api === 'activation'
       ? { startActivation: async (activation) => activate(activation.provider, activation.request, activation) }
-      : { start: async (name, request) => activate(name, request) }),
+      : spec.api === 'none' || spec.api === 'no-get-provider'
+        ? {}
+        : { start: async (name, request) => activate(name, request) }),
   };
 
   const dispatcher = new SubagentDispatcher({
@@ -111,7 +126,7 @@ function makeDispatcher(spec = {}) {
     getStore: () => store,
     getCatalog: () => catalog,
     now: () => NOW_ISO,
-    logger: { info: () => {}, warn: () => {} },
+    logger: { info: () => {}, warn: (message) => calls.warnings.push(String(message)) },
   });
   return { dispatcher, agent, calls };
 }
@@ -165,6 +180,74 @@ test('the current startActivation API preserves cancellation, identity and the c
   assert.ok(request.prompt.at(-1).text.includes('检索争议焦点二'));
   assert.equal(outcome.childId, 'child-1');
   assert.equal(outcome.text, '检索结果');
+  assert.equal(calls.disposed, 1);
+});
+
+test('a host with neither start seam is refused as an explained API drift, not a TypeError', async () => {
+  const { dispatcher, agent, calls } = makeDispatcher({ api: 'none' });
+  await assert.rejects(
+    () => dispatcher.dispatch({ agent, reference: 'case-researcher', task: 't' }),
+    (error) => {
+      assert.equal(error.code, 'subagent-api-drift');
+      assert.equal(error.name, 'WorkspaceProfileError');
+      // The message has to be usable by whoever reads the failed tool call: it
+      // names the plugin, says the task and model are not at fault, and lists the
+      // methods the live service actually exposes.
+      assert.ok(error.message.includes('dsh-workplace-pro'), error.message);
+      assert.ok(error.message.includes('startActivation'), error.message);
+      assert.ok(error.message.includes('not a task, model or configuration problem'), error.message);
+      assert.ok(error.details.methods.includes('getProvider'), error.details.methods.join(','));
+      assert.ok(error.details.methods.includes('list'), error.details.methods.join(','));
+      return true;
+    },
+  );
+  assert.equal(calls.start.length, 0, 'nothing may start on an incompatible seam');
+  assert.equal(calls.disposed, 0);
+});
+
+test('a service without getProvider is reported by the method it lacks, before any run', async () => {
+  const { dispatcher, agent, calls } = makeDispatcher({ api: 'no-get-provider' });
+  await assert.rejects(
+    () => dispatcher.dispatch({ agent, reference: 'case-researcher', task: 't' }),
+    (error) => {
+      assert.equal(error.code, 'subagent-api-drift');
+      assert.ok(error.message.includes('getProvider'), error.message);
+      return true;
+    },
+  );
+  assert.equal(calls.start.length, 0);
+});
+
+test('a receipt without childId or id keeps the run and says the identity is unknown', async () => {
+  const { dispatcher, agent, calls } = makeDispatcher({ api: 'activation', receipt: 'no-id' });
+  const outcome = await dispatcher.dispatch({ agent, reference: 'case-researcher', task: '检索争议焦点二' });
+  assert.equal(outcome.childId, 'unidentified');
+  assert.equal(outcome.text, '检索结果', 'the answer still reaches the caller');
+  assert.equal(calls.disposed, 1, 'the run is still disposed');
+  assert.ok(
+    calls.warnings.some((line) => line.includes('neither childId nor id')),
+    calls.warnings.join('\n'),
+  );
+});
+
+test('a seam that returns no receipt is refused instead of inventing a run', async () => {
+  const { dispatcher, agent } = makeDispatcher({ api: 'activation', receipt: 'missing' });
+  await assert.rejects(
+    () => dispatcher.dispatch({ agent, reference: 'case-researcher', task: 't' }),
+    (error) => {
+      assert.equal(error.code, 'subagent-api-drift');
+      assert.ok(error.message.includes('no activation receipt'), error.message);
+      return true;
+    },
+  );
+});
+
+test('the legacy start(provider, request) seam still runs an older host', async () => {
+  const { dispatcher, agent, calls } = makeDispatcher();
+  const outcome = await dispatcher.dispatch({ agent, reference: 'case-researcher', task: '检索争议焦点二' });
+  assert.equal(calls.start.length, 1);
+  assert.equal(outcome.childId, 'child-1', 'the legacy receipt answers with `id`');
+  assert.ok(calls.start[0].request.persona.includes('案例检索员'), 'the legacy request still carries its persona');
   assert.equal(calls.disposed, 1);
 });
 
