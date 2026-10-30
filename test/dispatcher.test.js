@@ -305,6 +305,16 @@ test('a short brief that names a path is accepted', async () => {
   assert.equal(outcome.stopReason, 'completed');
 });
 
+test('a dispatch with no caller signal still gives the seam a signal', async () => {
+  // The managed-activation seam calls `signal.throwIfAborted()` while it resolves
+  // the child's directory, so an omitted caller signal must not reach it as
+  // `undefined`.
+  const { dispatcher, agent, calls } = makeDispatcher({ api: 'activation' });
+  const outcome = await dispatcher.dispatch({ agent, reference: 'case-researcher', task: BRIEF });
+  assert.ok(calls.start[0].activation.signal instanceof AbortSignal);
+  assert.equal(outcome.stopReason, 'completed');
+});
+
 test('a long prose brief needs no anchor', async () => {
   const { dispatcher, agent, calls } = makeDispatcher();
   const outcome = await dispatcher.dispatch({
@@ -428,9 +438,12 @@ test('the caller signal is forwarded to the run', async () => {
 
   const without = makeDispatcher();
   await without.dispatcher.dispatch({ agent: without.agent, reference: 'case-researcher', task: BRIEF });
-  // An absent signal must be absent, not `undefined`-valued: the seam's contract
-  // distinguishes "no caller cancellation" from a present-but-undefined slot.
-  assert.equal('signal' in without.calls.start[0].request, false);
+  // An omitted caller signal still has to be a signal: the managed-activation
+  // seam dereferences it while resolving the child's directory. It is not the
+  // caller's cancellation, so it must never be aborted.
+  const fallback = without.calls.start[0].request.signal;
+  assert.ok(fallback instanceof AbortSignal);
+  assert.equal(fallback.aborted, false);
 });
 
 test('listing reports the workspace context and only the enabled agents', () => {

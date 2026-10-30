@@ -562,9 +562,14 @@ export class SubagentDispatcher {
     });
 
     const startedAt = this.now();
+    // The managed-activation seam dereferences the cancellation signal while it
+    // resolves the child's directory (`signal.throwIfAborted()`), so a dispatch
+    // with no caller signal must still supply one. A never-aborted signal keeps
+    // the seam's contract without inventing a cancellation nobody asked for.
+    const cancellation = signal ?? new AbortController().signal;
     const request = backend === CODEX_BACKEND
-      ? buildCodexRequest({ definition, agent, prompt, signal })
-      : buildSpawnRequest({ definition, agent, prompt, persona, signal });
+      ? buildCodexRequest({ definition, agent, prompt, signal: cancellation })
+      : buildSpawnRequest({ definition, agent, prompt, persona, signal: cancellation });
 
     /** @type {any} */
     let run;
