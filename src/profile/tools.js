@@ -50,9 +50,11 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
         + 'materials it should read (or, when there is nothing to read, that fact stated explicitly — 无材料 / no files), '
         + 'the working stance it should take, the output format you expect, and how it should express what it could '
         + 'not verify.\n\n'
-        + 'The agent runs in the foreground and returns its final answer. It uses the route (provider, model, reasoning '
-        + 'effort) configured for it in Settings → Workspace Composition; you cannot override it here, and the parent '
-        + 'session\'s model is never substituted.',
+        + 'This tool starts an independently managed subagent and immediately returns its id. The runtime notifies you when '
+        + 'it finishes. The child reports results with `send_message`; use `send_message` to steer it while it runs or to '
+        + 'continue its conversation after it finishes — do not start a second child for a follow-up. It uses the route '
+        + '(provider, model, reasoning effort) configured for it in Settings → Workspace Composition; you cannot override it '
+        + 'here, and the parent session\'s model is never substituted.',
       parameters: {
         agent: {
           type: 'string',
@@ -77,7 +79,7 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
           type: 'object',
           additionalProperties: false,
           properties: {
-            summary: { type: 'string', required: true },
+            subagentId: { type: 'string', required: true },
             key: { type: 'string', required: true },
             name: { type: 'string', required: true },
             /**
@@ -94,11 +96,16 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
             provider: { type: 'string' },
             model: { type: 'string' },
             reasoningEffort: { type: 'string' },
-            childId: { type: 'string', required: true },
-            stopReason: { type: 'string', required: true },
+            status: { type: 'string', required: true, const: 'started' },
           },
         },
-        render: (_args, value) => [{ type: 'text', text: value.summary }],
+        render: (_args, value) => [{
+          type: 'text',
+          text:
+            `【${value.name}】(${value.routeLabel}) 已派遣，子代理 id：${value.subagentId}。\n\n`
+            + '它会在有结果时用 `send_message` 把结果发回来；需要追加要求或继续它，用 `send_message` 发给这个 id，'
+            + '不要为同一任务再派一个子代理。',
+        }],
       },
       async execute(args, exec) {
         const dispatcher = getDispatcher();
@@ -109,9 +116,9 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
             task: args.task,
             signal: exec.signal,
           });
-          const header = `【${outcome.subagent.name}】(${outcome.subagent.routeLabel}) 已完成。\n\n`;
           return {
-            summary: header + (outcome.text === '' ? '（该 Subagent 没有返回文本输出）' : outcome.text),
+            subagentId: outcome.childId,
+            status: outcome.status,
             key: outcome.subagent.key,
             name: outcome.subagent.name,
             backend: outcome.subagent.backend,
@@ -121,8 +128,6 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
             ...(outcome.subagent.reasoningEffort === undefined
               ? {}
               : { reasoningEffort: outcome.subagent.reasoningEffort }),
-            childId: outcome.childId,
-            stopReason: outcome.stopReason,
           };
         } catch (error) {
           // Rethrown, not returned: a refusal must reach the model as a failure.

@@ -91,7 +91,9 @@ export function registerAgentCommand(ctx, { getDispatcher }) {
         const route = outcome.subagent.routeLabel;
         return {
           kind: 'success',
-          text: `【${outcome.subagent.name}】(${route}) 已完成：\n\n${outcome.text === '' ? '（没有文本输出）' : outcome.text}`,
+          text:
+            `【${outcome.subagent.name}】(${route}) 已派遣，子代理 id：${outcome.childId}。\n\n`
+            + '它会在有结果时用 send_message 把结果发回来；需要追加要求或继续它，让助理用 send_message 发给这个 id。',
         };
       } catch (error) {
         // The brief check's message is written for the delegating model, which is

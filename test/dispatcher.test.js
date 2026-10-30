@@ -17,7 +17,6 @@ import {
   AmbiguousCodexBackendError,
   CodexBackendUnavailableError,
   NoWorkspaceContextError,
-  SubagentRunFailedError,
   UnknownSubagentError,
   UnresolvableRouteError,
 } from '../src/profile/errors.js';
@@ -144,14 +143,14 @@ function makeDispatcher(spec = {}) {
   return { dispatcher, agent, calls };
 }
 
-test('a completed run returns the child text with its route metadata', async () => {
+test('a dispatch starts the child and returns its id, without waiting or disposing', async () => {
   const { dispatcher, agent, calls } = makeDispatcher();
   const outcome = await dispatcher.dispatch({ agent, reference: '案例检索员', task: BRIEF });
-  assert.equal(outcome.text, '检索结果');
-  assert.equal(outcome.stopReason, 'completed');
   assert.equal(outcome.childId, 'child-1');
+  assert.equal(outcome.status, 'started');
   assert.equal(outcome.subagent.key, 'case-researcher');
-  assert.equal(calls.disposed, 1, 'a completed run is still disposed');
+  assert.equal(calls.start.length, 1);
+  assert.equal(calls.disposed, 0, 'the runtime owns the child; the plugin never releases it');
 });
 
 test('the start request carries the fixed provider, the route, the cap and a persona', async () => {
@@ -185,15 +184,15 @@ test('the current startActivation API preserves cancellation, identity and the c
   const { name, request, activation } = calls.start[0];
   assert.equal(name, SUBAGENT_PROVIDER);
   assert.equal(activation.label, '案例检索员');
-  assert.equal(activation.delivery, 'caller', 'the dispatcher awaits the result itself, so no parent notice is wanted');
+  assert.equal(activation.delivery, 'parent', 'the child reports to its parent; the plugin does not own the result');
   assert.equal(activation.signal, controller.signal);
   assert.equal('signal' in request, false, 'current cancellation rides the activation spec, not its request');
   assert.equal('persona' in request, false, 'the current spawn provider no longer accepts a persona channel');
   assert.ok(request.prompt[0].text.includes('案例检索员'), 'the role identity must still reach the child');
   assert.ok(request.prompt.at(-1).text.includes('检索争议焦点二'));
   assert.equal(outcome.childId, 'child-1');
-  assert.equal(outcome.text, '检索结果');
-  assert.equal(calls.disposed, 1);
+  assert.equal(outcome.status, 'started');
+  assert.equal(calls.disposed, 0);
 });
 
 test('a host with neither start seam is refused as an explained API drift, not a TypeError', async () => {
@@ -235,8 +234,7 @@ test('a receipt without childId or id keeps the run and says the identity is unk
   const { dispatcher, agent, calls } = makeDispatcher({ api: 'activation', receipt: 'no-id' });
   const outcome = await dispatcher.dispatch({ agent, reference: 'case-researcher', task: BRIEF });
   assert.equal(outcome.childId, 'unidentified');
-  assert.equal(outcome.text, '检索结果', 'the answer still reaches the caller');
-  assert.equal(calls.disposed, 1, 'the run is still disposed');
+  assert.equal(calls.disposed, 0);
   assert.ok(
     calls.warnings.some((line) => line.includes('neither childId nor id')),
     calls.warnings.join('\n'),
@@ -261,7 +259,7 @@ test('the legacy start(provider, request) seam still runs an older host', async 
   assert.equal(calls.start.length, 1);
   assert.equal(outcome.childId, 'child-1', 'the legacy receipt answers with `id`');
   assert.ok(calls.start[0].request.persona.includes('案例检索员'), 'the legacy request still carries its persona');
-  assert.equal(calls.disposed, 1);
+  assert.equal(calls.disposed, 0);
 });
 
 test('a forwarded user sentence is refused before any child starts', async () => {
@@ -302,7 +300,7 @@ test('a short brief that names a path is accepted', async () => {
     task: '读取 /work/matter/a.docx 并总结三点',
   });
   assert.equal(calls.start.length, 1);
-  assert.equal(outcome.stopReason, 'completed');
+  assert.equal(outcome.status, 'started');
 });
 
 test('a dispatch with no caller signal still gives the seam a signal', async () => {
@@ -312,7 +310,7 @@ test('a dispatch with no caller signal still gives the seam a signal', async () 
   const { dispatcher, agent, calls } = makeDispatcher({ api: 'activation' });
   const outcome = await dispatcher.dispatch({ agent, reference: 'case-researcher', task: BRIEF });
   assert.ok(calls.start[0].activation.signal instanceof AbortSignal);
-  assert.equal(outcome.stopReason, 'completed');
+  assert.equal(outcome.status, 'started');
 });
 
 test('a long prose brief needs no anchor', async () => {
@@ -325,7 +323,7 @@ test('a long prose brief needs no anchor', async () => {
       + '如果草案没有给出比例，请指出缺少的要素而不是自行假设。',
   });
   assert.equal(calls.start.length, 1);
-  assert.equal(outcome.stopReason, 'completed');
+  assert.equal(outcome.status, 'started');
 });
 
 test('a session outside every workspace is refused, with the reason', async () => {
@@ -375,50 +373,6 @@ test('a missing subagents service or spawn provider is a named composition fact'
     () => unregistered.dispatcher.dispatch({ agent: unregistered.agent, reference: 'case-researcher', task: BRIEF }),
     (error) => error.message.includes('"spawn" subagent provider is not registered'),
   );
-});
-
-test('every non-completed stop reason becomes a named failure carrying the partial output', async () => {
-  for (const stopReason of ['aborted', 'error', 'max-tokens', 'refusal', 'something-new']) {
-    const { dispatcher, agent, calls } = makeDispatcher({
-      result: { output: [{ type: 'text', text: '半截答案' }], stopReason, diagnostic: 'provider said so' },
-    });
-    await assert.rejects(
-      () => dispatcher.dispatch({ agent, reference: 'case-researcher', task: BRIEF }),
-      (error) => {
-        assert.ok(error instanceof SubagentRunFailedError, `${stopReason} should fail`);
-        assert.equal(error.code, 'subagent-run-failed');
-        assert.equal(error.stopReason, stopReason);
-        assert.ok(error.message.includes('半截答案'), 'partial output must survive the refusal');
-        if (stopReason !== 'something-new') assert.ok(error.message.includes('provider said so'));
-        return true;
-      },
-    );
-    // A failed run is disposed exactly as a successful one is.
-    assert.equal(calls.disposed, 1, `${stopReason} must still dispose`);
-  }
-});
-
-test('an infrastructure rejection is reported with disposal still performed', async () => {
-  const { dispatcher, agent, calls } = makeDispatcher({ resultRejects: true, disposeFails: true });
-  await assert.rejects(
-    () => dispatcher.dispatch({ agent, reference: 'case-researcher', task: BRIEF }),
-    (error) => {
-      assert.ok(error instanceof SubagentRunFailedError);
-      // The two failures must not erase each other: the execution error is the
-      // headline, the disposal failure is reported alongside it.
-      assert.ok(error.message.includes('failed outside the model'));
-      assert.equal(error.diagnostic, 'dispose failed: dispose exploded');
-      return true;
-    },
-  );
-  assert.equal(calls.disposed, 1);
-});
-
-test('a disposal failure does not swallow a successful result', async () => {
-  const { dispatcher, agent } = makeDispatcher({ disposeFails: true });
-  const outcome = await dispatcher.dispatch({ agent, reference: 'case-researcher', task: BRIEF });
-  assert.equal(outcome.text, '检索结果');
-  assert.equal(outcome.disposeError, 'dispose exploded');
 });
 
 test('a start rejection has no run to dispose and is rethrown unchanged', async () => {
