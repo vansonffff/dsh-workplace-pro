@@ -52,12 +52,14 @@
 import {
   AmbiguousCodexBackendError,
   CodexBackendUnavailableError,
+  DelegationBriefError,
   explainStopReason,
   NoWorkspaceContextError,
   SubagentRunFailedError,
   UnknownSubagentError,
   WorkspaceProfileError,
 } from './errors.js';
+import { assessDelegationBrief } from './delegation-brief.js';
 import {
   PERSPECTIVE_LABELS,
   PROFILE_LABELS,
@@ -466,6 +468,13 @@ export class SubagentDispatcher {
       const available = enabledSubagents(policy).map((entry) => entry.key);
       throw new UnknownSubagentError(typeof reference === 'string' ? reference : String(reference), available);
     }
+
+    // The brief is checked before anything is reserved, because a brief the child
+    // cannot act on wastes a whole run — the failure is silent from the parent's
+    // side: the child answers something, so the delegation looks like it worked.
+    // A brief that is only the user's sentence is exactly that case.
+    const brief = assessDelegationBrief(task);
+    if (!brief.ok) throw new DelegationBriefError(brief);
 
     // Preflight before any child resource is reserved. A backend that cannot run
     // must fail here, where nothing needs unwinding, rather than half way into a

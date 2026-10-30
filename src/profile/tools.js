@@ -43,10 +43,13 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
         'Delegate one self-contained task to a Workspace Subagent — an expert configured for the current Workspace with '
         + 'its own model and role. Use it when the user names one of the Workspace\'s agents ("让案例检索员查一下这个问题"), or '
         + 'when a task clearly belongs to one of the roles listed in the Workspace context.\n\n'
-        + 'The child Agent CANNOT see this conversation. Pass a task that stands on its own: the concrete question to answer, '
-        + 'the facts and constraints that matter, the paths of any materials it should read, the working stance it should '
-        + 'take, the output format you expect, and how it should express what it could not verify. A task like "查一下这个'
-        + '问题" or "继续分析" is unusable on its own and will produce a confident answer to the wrong question.\n\n'
+        + 'The child Agent CANNOT see this conversation. Write the task yourself; never paste the user\'s sentence into it. '
+        + 'The plugin rejects a brief that cannot stand alone — one that is only a forwarded instruction, or that leans on '
+        + '"这个 / 上面 / 刚才 / 继续" without naming the object — because the child would start with nothing to work on. '
+        + 'A valid brief states: the concrete question to answer, the facts and constraints that matter, the paths of any '
+        + 'materials it should read (or, when there is nothing to read, that fact stated explicitly — 无材料 / no files), '
+        + 'the working stance it should take, the output format you expect, and how it should express what it could '
+        + 'not verify.\n\n'
         + 'The agent runs in the foreground and returns its final answer. It uses the route (provider, model, reasoning '
         + 'effort) configured for it in Settings → Workspace Composition; you cannot override it here, and the parent '
         + 'session\'s model is never substituted.',
@@ -62,9 +65,11 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
           type: 'string',
           required: true,
           description:
-            'The complete, standalone assignment. Expand every "this", "the above" and "继续" into explicit text: what to '
-            + 'answer, the facts and limits that apply, where to read, the stance to take, the expected output shape, and '
-            + 'what to do about anything that cannot be verified.',
+            'The complete, standalone assignment, written by you — not the user\'s message copied through. Expand every '
+            + '"this", "the above" and "继续" into explicit text: what to answer, the facts and limits that apply, where '
+            + 'to read (file or directory paths, or an explicit 无材料 / no files), the stance to take, the expected output shape, '
+            + 'and what to do about anything that cannot be verified. A brief under a few sentences must name something '
+            + 'concrete (a path, a quotation, code, a URL, a number or a list), or the call is refused before any child runs.',
         },
       },
       output: {
