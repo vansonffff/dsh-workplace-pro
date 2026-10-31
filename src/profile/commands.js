@@ -91,9 +91,26 @@ export function registerAgentCommand(ctx, { getDispatcher }) {
         const route = outcome.subagent.routeLabel;
         return {
           kind: 'success',
-          text: `【${outcome.subagent.name}】(${route}) 已完成：\n\n${outcome.text === '' ? '（没有文本输出）' : outcome.text}`,
+          text:
+            `【${outcome.subagent.name}】(${route}) 已派遣，子代理 id：${outcome.childId}。\n\n`
+            + '它会在有结果时用 send_message 把结果发回来；需要追加要求或继续它，让助理用 send_message 发给这个 id。',
         };
       } catch (error) {
+        // The brief check's message is written for the delegating model, which is
+        // the reader of the tool path. A human typing `/agent` gets the same rule
+        // in Chinese, with the same checklist.
+        const failure = /** @type {any} */ (error);
+        if (failure?.code === 'task-not-self-contained') {
+          const deictic = Array.isArray(failure.details?.deictic) ? failure.details.deictic : [];
+          return {
+            kind: 'error',
+            text:
+              '任务没有通过自足性检查：child Agent 看不到本会话的历史，只写「看看这个」「继续」或一句话很难独立执行。\n\n'
+              + '请写清：要解决的具体问题、必要事实与限制、可读取的材料路径（或说明没有材料）、预期输出格式，'
+              + '以及无法核验时如何表达。'
+              + (deictic.length === 0 ? '' : `\n\n被检测到的指代：${deictic.join('、')}——请替换成具体对象。`),
+          };
+        }
         return { kind: 'error', text: describeFailure(error) };
       }
     },

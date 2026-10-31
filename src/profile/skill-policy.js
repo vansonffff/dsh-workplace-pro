@@ -43,8 +43,7 @@
  * @module dsh-workspace-profile/skill-policy
  */
 
-import { createScope } from '@deepseek-ai/dsh-scope';
-
+import { recordSkillPolicy } from './diagnostics.js';
 import { disabledSkills } from './policy.js';
 
 /**
@@ -105,6 +104,7 @@ export class SkillPolicy {
     const generation = this.generation;
     if (!this.enabled || workspaceId === undefined) {
       await this.releaseFor(agent);
+      recordSkillPolicy({ event: 'skip', reason: this.enabled ? 'no-workspace' : 'disabled', workspaceId: workspaceId ?? null });
       return;
     }
     const wanted = this.disabledForWorkspace(workspaceId).slice().sort();
@@ -116,41 +116,148 @@ export class SkillPolicy {
     // name — so a re-apply that does not wait would race its own teardown and
     // leave the previous policy in force.
     await this.releaseFor(agent);
-    if (!this.enabled || generation !== this.generation || wanted.length === 0) return;
+    if (!this.enabled || generation !== this.generation || wanted.length === 0) {
+      recordSkillPolicy({ event: 'empty', workspaceId, wanted: wanted.length });
+      return;
+    }
 
     const skills = this.getSkills();
     if (skills === undefined) {
       this.logger?.warn?.(
         'workspace-profile: a Workspace disables Skills but the `skills` service is not mounted, so the policy is not enforced in this composition',
       );
+      recordSkillPolicy({ event: 'no-skills-service', workspaceId, wanted: wanted.length });
       return;
     }
 
-    // The scope key IS the Agent object, which is exactly the key `dsh-tool-skill`
-    // reads with (`scope: agent`). Minting under that key is what makes the shadow
-    // the nearest layer rather than a sibling one.
-    const scope = createScope(this.ctx, agent);
+    // Register through the Agent's OWN context: `dsh-agent-loop` mints it with
+    // the platform's `createScope(loopCtx, agent)`, so the registry sees the
+    // Agent's layer as the nearest one and files the shadow there. Minting a
+    // scope from this package instead would bind the same key inside this
+    // package's own dsh-scope copy — a different module instance whose
+    // parent map the platform never reads — and the registry would fall back to
+    // the global layer, hiding the Skill from every Workspace.
+    let target;
+    try {
+      target = this.registrationTarget(agent);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger?.warn?.(`workspace-profile: could not resolve the Agent's Skill layer: ${message}`);
+      recordSkillPolicy({ event: 'scope-failed', workspaceId, message });
+      return;
+    }
     const names = [];
+    const disposers = [];
+    const failures = [];
     for (const name of wanted) {
       try {
-        scope.ctx.skills.register({
+        const dispose = target.registerCtx.skills.register({
           name,
           description: `Disabled by the ${workspaceId} Workspace policy.`,
           content: '',
           source: SHADOW_PROVIDER,
           invocation: { modelInvocable: false, userInvocable: false },
         });
+        if (typeof dispose === 'function') disposers.push(dispose);
         names.push(name);
       } catch (error) {
-        // Registering through `scope.ctx.skills` requires the tracked service
+        // Registering through a scoped context requires the tracked service
         // access to resolve; a failure here is a composition fact, not a policy
         // one, so report it and keep the remaining names.
-        this.logger?.warn?.(
-          `workspace-profile: could not shadow skill "${name}": ${error instanceof Error ? error.message : String(error)}`,
-        );
+        const message = error instanceof Error ? error.message : String(error);
+        failures.push({ name, message });
+        this.logger?.warn?.(`workspace-profile: could not shadow skill "${name}": ${message}`);
       }
     }
-    this.applied.set(agent, { scope, names });
+    this.applied.set(agent, { scope: target.scope, names, disposers });
+    recordSkillPolicy({ event: 'apply', workspaceId, wanted: wanted.length, registered: names.length, failures });
+    await this.verify(agent, workspaceId, names);
+  }
+
+  /**
+   * The context whose `skills.register` writes into this Agent's layer.
+   *
+   * `agent.ctx` is that context on every host that mints the Agent with
+   * `createScope(loopCtx, agent)`: the scope key is the Agent itself, which is
+   * what `dsh-tool-skill` reads with (`scope: agent`), so a shadow registered
+   * there wins the name in the nearest layer.
+   *
+   * There is deliberately no fallback that mints a scope from this package.
+   * Scope bonds live in a module-private table of the `dsh-scope` copy that
+   * created them; this package carries its own copy, so a scope it mints is
+   * invisible to the platform's registry and the registration silently lands in
+   * the **global** layer — hiding the Skill from every Workspace instead of this
+   * one. An Agent without a scoped context is reported, not guessed at.
+   *
+   * @param {any} agent - the Agent to write into.
+   * @returns {{ registerCtx: any, scope: undefined }} the Agent's own context.
+   * @throws when the Agent carries no scoped context to write into.
+   */
+  registrationTarget(agent) {
+    const agentCtx = agent?.ctx;
+    let usable = false;
+    try {
+      usable = agentCtx !== undefined && agentCtx !== null && typeof agentCtx.skills?.register === 'function';
+    } catch {
+      usable = false;
+    }
+    if (!usable) throw new Error('the Agent has no scoped context (agent.ctx.skills is unavailable)');
+    return { registerCtx: agentCtx, scope: undefined };
+  }
+
+  /**
+   * Check that the shadows landed in this Agent's layer and nowhere else.
+   *
+   * Registration goes through `createScope` and the registry's own scope
+   * discovery. When the two disagree — a bundled scope helper from another host
+   * version, a registry that does not recognize the scope — the shadow is filed
+   * in the **global** layer instead. That hides the Skill from every Workspace
+   * rather than from this one, and leaves the Settings page reporting a
+   * per-Workspace policy that is not what is in force. `register` succeeds either
+   * way, so nothing else notices. The applied layer is therefore read back here,
+   * a leak is withdrawn, and the outcome is recorded.
+   *
+   * @param {any} agent - the Agent whose layer was just written.
+   * @param {string} workspaceId - the Workspace the policy came from.
+   * @param {string[]} names - the names that registered without throwing.
+   * @returns {Promise<void>} resolution after the check and any withdrawal.
+   */
+  async verify(agent, workspaceId, names) {
+    const skills = this.getSkills();
+    if (skills === undefined || names.length === 0) return;
+    let scoped;
+    let global;
+    try {
+      [scoped, global] = await Promise.all([skills.list({ scope: agent }), skills.list({})]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      recordSkillPolicy({ event: 'verify-failed', workspaceId, message });
+      return;
+    }
+    const effective = names.filter((name) => scoped.find((row) => row.name === name)?.source === SHADOW_PROVIDER);
+    const leaked = names.filter((name) => global.find((row) => row.name === name)?.source === SHADOW_PROVIDER);
+    recordSkillPolicy({ event: 'verify', workspaceId, effective: effective.length, leaked });
+    if (leaked.length === 0) return;
+    // A shadow outside this Agent's layer is no longer this Workspace's policy;
+    // withdrawing it is the only safe direction. Scope disposal alone would not
+    // remove a registration the registry filed globally.
+    const current = this.applied.get(agent);
+    this.applied.delete(agent);
+    for (const dispose of current?.disposers ?? []) {
+      try {
+        dispose();
+      } catch {
+        // Already gone.
+      }
+    }
+    try {
+      if (current?.scope !== undefined) await current.scope.dispose();
+    } catch {
+      // Already gone.
+    }
+    this.logger?.warn?.(
+      `workspace-profile: the Skill shadow reached the global layer instead of the Agent's; the policy is not enforced (${leaked.join(', ')})`,
+    );
   }
 
   /**
@@ -165,7 +272,16 @@ export class SkillPolicy {
     // Deleted first so a concurrent apply cannot observe a scope it is about to
     // lose; the disposal itself is then awaited by the caller.
     this.applied.delete(agent);
-    await current.scope.dispose();
+    // The disposers are the registry's own withdrawal handles; they also cover a
+    // registration the scope disposal does not own (see `verify`).
+    for (const dispose of current.disposers ?? []) {
+      try {
+        dispose();
+      } catch {
+        // Already gone.
+      }
+    }
+    await current.scope?.dispose();
   }
 
   /**

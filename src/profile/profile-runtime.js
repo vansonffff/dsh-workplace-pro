@@ -131,7 +131,7 @@ const PERSPECTIVE_FILES = Object.freeze(
  * Load every Profile and Perspective body from the package.
  *
  * @param {string} packageRoot - absolute path of the package directory.
- * @returns {Promise<{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>> }>}
+ * @returns {Promise<{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>>, shared: { legalWritingStyle: string } }>}
  *   the loaded bodies. A missing or unreadable file is reported as an empty
  *   string with a warning rather than failing activation: a packaging mistake
  *   should degrade the injected context, not take down the composition.
@@ -153,7 +153,10 @@ export async function loadProfileTexts(packageRoot, logger) {
       );
     }
   }
-  return { profiles, perspectives };
+  const shared = {
+    legalWritingStyle: await readText(`${packageRoot}/profiles/shared/legal-writing-style.md`, logger),
+  };
+  return { profiles, perspectives, shared };
 }
 
 /**
@@ -187,7 +190,7 @@ async function readText(path, logger) {
  * @param {any} input.policy - the resolved Workspace policy, or `undefined`.
  * @param {boolean} input.configured - whether the user actually saved a policy.
  * @param {any} [input.workspace] - the Workspace projection, for the title.
- * @param {{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>> }} input.texts - loaded bodies.
+ * @param {{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>>, shared?: { legalWritingStyle?: string } }} input.texts - loaded bodies.
  * @returns {string} the section text, or `''`.
  */
 export function composeProfileSection({ policy, configured, workspace, texts }) {
@@ -206,6 +209,14 @@ export function composeProfileSection({ policy, configured, workspace, texts }) 
   const profileBody = texts?.profiles?.[policy.profile];
   if (typeof profileBody === 'string' && profileBody !== '') {
     parts.push(profileBody);
+  }
+
+  // Conditional writing guidance shares the Profile gate, cache and precedence.
+  // The model decides applicability; prompt assembly does not classify tasks.
+  const legalWritingStyle = texts?.shared?.legalWritingStyle;
+  if ((policy.profile === 'litigation' || policy.profile === 'bankruptcy')
+      && typeof legalWritingStyle === 'string' && legalWritingStyle !== '') {
+    parts.push(legalWritingStyle);
   }
 
   // Named, never installed — and named as a *preference*, not as a capability.
@@ -345,8 +356,15 @@ export function composeAgentDirectorySection(policy) {
     rows.join('\n') +
     '\n\n' +
     '派遣时**必须**把任务写成脱离本会话也能独立执行的完整说明：要解决的问题、必要事实与限制、' +
-    '可读取的材料或成果路径、当前有效立场、预期输出格式，以及无法核验时如何表达。' +
-    '不得只写"查一下这个问题""继续分析"这类脱离上下文无法理解的文本——child Agent 看不到本会话的历史。'
+    '可读取的材料或成果路径（确实没有材料时写明「无材料」，不要省略这一项）、当前有效立场、预期输出格式，以及无法核验时如何表达。' +
+    '不得只写"查一下这个问题""继续分析"这类脱离上下文无法理解的文本——child Agent 看不到本会话的历史。\n\n' +
+    '**任务由你撰写，不能把用户的话原样转交。** 用户说「让评审员看看这个合同」时，不要把这句传过去，' +
+    '而要展开成例如：「审查 `/路径/合同.docx` 第 5 条违约金条款（约定日万分之五）：对照 LPR 四倍上限判断效力，' +
+    '输出结论与依据，无法核验的部分明确注明」。任务过短、或依赖「这个／上面／刚才」却没有具体对象时，' +
+    '`workspace_subagent` 会在启动前拒绝，并说明缺哪几项。\n\n' +
+    '派遣采用宿主原生机制：工具只启动并返回子代理 id，子代理在后台运行，' +
+    '结果会通过 `send_message` 发回来；需要追加要求或继续它，用 `send_message` 发给同一个 id，' +
+    '不要为同一任务重复派遣。'
   );
 }
 

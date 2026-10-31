@@ -43,13 +43,18 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
         'Delegate one self-contained task to a Workspace Subagent — an expert configured for the current Workspace with '
         + 'its own model and role. Use it when the user names one of the Workspace\'s agents ("让案例检索员查一下这个问题"), or '
         + 'when a task clearly belongs to one of the roles listed in the Workspace context.\n\n'
-        + 'The child Agent CANNOT see this conversation. Pass a task that stands on its own: the concrete question to answer, '
-        + 'the facts and constraints that matter, the paths of any materials it should read, the working stance it should '
-        + 'take, the output format you expect, and how it should express what it could not verify. A task like "查一下这个'
-        + '问题" or "继续分析" is unusable on its own and will produce a confident answer to the wrong question.\n\n'
-        + 'The agent runs in the foreground and returns its final answer. It uses the route (provider, model, reasoning '
-        + 'effort) configured for it in Settings → Workspace Composition; you cannot override it here, and the parent '
-        + 'session\'s model is never substituted.',
+        + 'The child Agent CANNOT see this conversation. Write the task yourself; never paste the user\'s sentence into it. '
+        + 'The plugin rejects a brief that cannot stand alone — one that is only a forwarded instruction, or that leans on '
+        + '"这个 / 上面 / 刚才 / 继续" without naming the object — because the child would start with nothing to work on. '
+        + 'A valid brief states: the concrete question to answer, the facts and constraints that matter, the paths of any '
+        + 'materials it should read (or, when there is nothing to read, that fact stated explicitly — 无材料 / no files), '
+        + 'the working stance it should take, the output format you expect, and how it should express what it could '
+        + 'not verify.\n\n'
+        + 'This tool starts an independently managed subagent and immediately returns its id. The runtime notifies you when '
+        + 'it finishes. The child reports results with `send_message`; use `send_message` to steer it while it runs or to '
+        + 'continue its conversation after it finishes — do not start a second child for a follow-up. It uses the route '
+        + '(provider, model, reasoning effort) configured for it in Settings → Workspace Composition; you cannot override it '
+        + 'here, and the parent session\'s model is never substituted.',
       parameters: {
         agent: {
           type: 'string',
@@ -62,9 +67,11 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
           type: 'string',
           required: true,
           description:
-            'The complete, standalone assignment. Expand every "this", "the above" and "继续" into explicit text: what to '
-            + 'answer, the facts and limits that apply, where to read, the stance to take, the expected output shape, and '
-            + 'what to do about anything that cannot be verified.',
+            'The complete, standalone assignment, written by you — not the user\'s message copied through. Expand every '
+            + '"this", "the above" and "继续" into explicit text: what to answer, the facts and limits that apply, where '
+            + 'to read (file or directory paths, or an explicit 无材料 / no files), the stance to take, the expected output shape, '
+            + 'and what to do about anything that cannot be verified. A brief under a few sentences must name something '
+            + 'concrete (a path, a quotation, code, a URL, a number or a list), or the call is refused before any child runs.',
         },
       },
       output: {
@@ -72,7 +79,7 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
           type: 'object',
           additionalProperties: false,
           properties: {
-            summary: { type: 'string', required: true },
+            subagentId: { type: 'string', required: true },
             key: { type: 'string', required: true },
             name: { type: 'string', required: true },
             /**
@@ -89,11 +96,16 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
             provider: { type: 'string' },
             model: { type: 'string' },
             reasoningEffort: { type: 'string' },
-            childId: { type: 'string', required: true },
-            stopReason: { type: 'string', required: true },
+            status: { type: 'string', required: true, const: 'started' },
           },
         },
-        render: (_args, value) => [{ type: 'text', text: value.summary }],
+        render: (_args, value) => [{
+          type: 'text',
+          text:
+            `【${value.name}】(${value.routeLabel}) 已派遣，子代理 id：${value.subagentId}。\n\n`
+            + '它会在有结果时用 `send_message` 把结果发回来；需要追加要求或继续它，用 `send_message` 发给这个 id，'
+            + '不要为同一任务再派一个子代理。',
+        }],
       },
       async execute(args, exec) {
         const dispatcher = getDispatcher();
@@ -104,9 +116,9 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
             task: args.task,
             signal: exec.signal,
           });
-          const header = `【${outcome.subagent.name}】(${outcome.subagent.routeLabel}) 已完成。\n\n`;
           return {
-            summary: header + (outcome.text === '' ? '（该 Subagent 没有返回文本输出）' : outcome.text),
+            subagentId: outcome.childId,
+            status: outcome.status,
             key: outcome.subagent.key,
             name: outcome.subagent.name,
             backend: outcome.subagent.backend,
@@ -116,8 +128,6 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
             ...(outcome.subagent.reasoningEffort === undefined
               ? {}
               : { reasoningEffort: outcome.subagent.reasoningEffort }),
-            childId: outcome.childId,
-            stopReason: outcome.stopReason,
           };
         } catch (error) {
           // Rethrown, not returned: a refusal must reach the model as a failure.

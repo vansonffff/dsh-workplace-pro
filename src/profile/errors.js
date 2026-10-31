@@ -151,6 +151,44 @@ export class InvalidSubagentError extends WorkspaceProfileError {
   }
 }
 
+/**
+ * A delegation brief cannot stand on its own, so the child would start blind.
+ *
+ * The message is written for the delegating model, because that is the reader who
+ * can fix it: it says which property failed, why the child cannot recover from
+ * it, that nothing was started, and exactly which parts a brief needs.
+ */
+export class DelegationBriefError extends WorkspaceProfileError {
+  /**
+   * @param {{ reasons: string[], length: number, deictic: string[] }} assessment - the failed check.
+   */
+  constructor({ reasons, length, deictic }) {
+    const found = reasons
+      .map((reason) => {
+        if (reason === 'empty-task') return 'it is empty';
+        if (reason === 'too-short') return `it is only ${length} non-whitespace characters long`;
+        if (reason === 'no-concrete-anchor') return 'it names nothing concrete (no path, quotation, inline code, URL, number or list)';
+        if (reason === 'deictic-without-reference') return `it points at this conversation (${deictic.join('、')}) instead of naming the object`;
+        return reason;
+      })
+      .join('; ');
+    super(
+      'task-not-self-contained',
+      `this delegation brief cannot stand on its own: ${found}. ` +
+        'The child Agent cannot see this conversation, so it would start with nothing to work on. Nothing was started. ' +
+        'Write the `task` yourself instead of repeating the user\'s wording, and include: ' +
+        '(1) the concrete question or change wanted; ' +
+        '(2) the facts and constraints that apply; ' +
+        '(3) where to read — file or directory paths, or an explicit statement that there are none (\'无材料\' / \'no files\'); ' +
+        '(4) the expected output shape; ' +
+        '(5) how to report what it could not verify.',
+      { reasons, length, deictic },
+    );
+    /** @type {string[]} */
+    this.reasons = reasons;
+  }
+}
+
 /** The selected model route cannot be resolved by the live LLM runtime. */
 export class UnresolvableRouteError extends WorkspaceProfileError {
   /**

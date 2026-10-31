@@ -14,7 +14,8 @@
  * exec.agent → Workspace id → Workspace policy → definition lookup (enabled only)
  *           → backend selection → backend preflight
  *           → persona (spawn only) + assignment compilation
- *           → ctx.subagents.start(<provider>, buildSpawnRequest() | buildCodexRequest())
+ *           → ctx.subagents.startActivation({ provider, request, delivery: 'caller' })
+ *             (older hosts: ctx.subagents.start(provider, request))
  *           → await result → interpret stopReason → ALWAYS dispose → return
  * ```
  *
@@ -51,12 +52,12 @@
 import {
   AmbiguousCodexBackendError,
   CodexBackendUnavailableError,
-  explainStopReason,
+  DelegationBriefError,
   NoWorkspaceContextError,
-  SubagentRunFailedError,
   UnknownSubagentError,
   WorkspaceProfileError,
 } from './errors.js';
+import { assessDelegationBrief } from './delegation-brief.js';
 import {
   PERSPECTIVE_LABELS,
   PROFILE_LABELS,
@@ -68,7 +69,7 @@ import {
   subagentBackend,
   subagentRouteLabel,
 } from './policy.js';
-import { compilePersona, compileTaskFor, renderSubagentOutput } from './subagent-registry.js';
+import { compilePersona, compileTaskFor } from './subagent-registry.js';
 
 /**
  * The provider name of the in-process DSH child backend.
@@ -145,6 +146,87 @@ export function registeredProviderNames(subagents) {
     // the caller then receives names the registered set as empty, which is the
     // only thing this function can actually establish.
     return [];
+  }
+}
+
+/**
+ * The method names a service exposes, for an API-drift diagnostic.
+ *
+ * `subagents.start is not a function` names neither the plugin nor what the
+ * service does offer, so the reader has to unpack the host to find out whether
+ * the seam was renamed or the service is simply absent. Listing the actual
+ * methods turns that into a message the reader can act on: either the method
+ * moved, or it is right there under another name.
+ *
+ * @param {any} service - the service instance, or `undefined`.
+ * @returns {string[]} its callable member names, sorted.
+ */
+export function exposedMethodNames(service) {
+  /** @type {Set<string>} */
+  const names = new Set();
+  for (
+    let object = service;
+    object !== null && object !== undefined && object !== Object.prototype;
+    object = Object.getPrototypeOf(object)
+  ) {
+    for (const name of Object.getOwnPropertyNames(object)) {
+      if (name === 'constructor') continue;
+      const descriptor = Object.getOwnPropertyDescriptor(object, name);
+      if (descriptor !== undefined && typeof descriptor.value === 'function') names.add(name);
+    }
+  }
+  return [...names].sort();
+}
+
+/**
+ * The reason a `subagents` service cannot start a run, worded for its reader.
+ *
+ * Host API drift used to surface as a bare `TypeError` that named neither the
+ * tool nor the plugin; this message names both, states that the task and the
+ * model are not implicated, and lists the methods the live service actually
+ * exposes.
+ *
+ * @param {any} subagents - the live service.
+ * @param {string} detail - what is missing, as a clause.
+ * @returns {WorkspaceProfileError} the diagnostic.
+ */
+function subagentApiDriftError(subagents, detail) {
+  const methods = exposedMethodNames(subagents);
+  return new WorkspaceProfileError(
+    'subagent-api-drift',
+    `the host's \`subagents\` service cannot start a Subagent the way dsh-workplace-pro calls it: ${detail}. ` +
+      'This is a host/plugin API mismatch, not a task, model or configuration problem. ' +
+      `The live service exposes: ${methods.length === 0 ? 'no methods' : methods.join(', ')}. ` +
+      'Update dsh-workplace-pro to a build that matches this DSH version, or install a DSH version whose ' +
+      '`subagents` service provides `startActivation`.',
+    { methods },
+  );
+}
+
+/** What is missing when the service has neither start seam. */
+const NO_START_SEAM = 'it has neither `startActivation(spec)` (current DSH) nor `start(provider, request)` (legacy)';
+
+/**
+ * Refuse an incompatible `subagents` service before any child resource exists.
+ *
+ * Called in the dispatch preflight, where nothing needs unwinding: the two
+ * methods below are the only way this plugin starts a run, and a host that
+ * offers neither must fail as a diagnosable incompatibility rather than as a
+ * `TypeError` from whichever property happened to be read first.
+ *
+ * @param {any} subagents - the live service; a missing service is the caller's error to report.
+ * @throws {WorkspaceProfileError} `subagent-api-drift` when the seam is unusable.
+ */
+export function assertSubagentSeam(subagents) {
+  if (subagents === undefined || subagents === null) return;
+  if (typeof subagents.getProvider !== 'function') {
+    throw subagentApiDriftError(
+      subagents,
+      'it has no `getProvider(name)`, so the plugin cannot tell whether the provider it needs is registered',
+    );
+  }
+  if (typeof subagents.startActivation !== 'function' && typeof subagents.start !== 'function') {
+    throw subagentApiDriftError(subagents, NO_START_SEAM);
   }
 }
 
@@ -264,6 +346,42 @@ export function buildCodexRequest({ definition, agent, prompt, signal }) {
 }
 
 /**
+ * Start a run on either the current managed-activation seam or the legacy seam.
+ *
+ * DSH 0.2.1 replaced `start(provider, request)` with
+ * `startActivation({ provider, label, request, signal, delivery })`. Delivery is
+ * `parent`: the child reports with `send_message` and the runtime notifies the
+ * parent when it settles — the native shape, which is also what keeps the child
+ * continuable. The current spawn provider no longer has a persona request
+ * channel; carry that identity as the first prompt block instead of silently
+ * dropping the Workspace Subagent definition.
+ *
+ * @param {any} subagents - the live `ctx.subagents` service.
+ * @param {string} provider - the selected backend's registration name.
+ * @param {any} request - the legacy request built above.
+ * @returns {Promise<any>} the activation/run receipt.
+ */
+async function startSubagentRun(subagents, provider, request) {
+  if (typeof subagents.startActivation === 'function') {
+    const { label, signal, persona, ...activationRequest } = request;
+    if (persona !== undefined) {
+      activationRequest.prompt = [{ type: 'text', text: persona }, ...activationRequest.prompt];
+    }
+    return subagents.startActivation({
+      provider,
+      label,
+      request: activationRequest,
+      ...(signal === undefined ? {} : { signal }),
+      delivery: 'parent',
+    });
+  }
+  if (typeof subagents.start === 'function') return subagents.start(provider, request);
+  // Unreachable through `dispatch`, which asserts the seam first. Kept so this
+  // function never degrades back into `undefined is not a function`.
+  throw subagentApiDriftError(subagents, NO_START_SEAM);
+}
+
+/**
  * Dispatch Workspace Subagent runs.
  */
 export class SubagentDispatcher {
@@ -330,16 +448,32 @@ export class SubagentDispatcher {
   }
 
   /**
-   * Run one Workspace Subagent to completion and return its answer.
+   * Start one Workspace Subagent and return its id.
+   *
+   * ## Why this is a start, not a foreground call
+   *
+   * DSH's native delegation is: `startActivation(…, delivery: 'parent')` returns
+   * as soon as the child is admitted; the child reports with `send_message`; the
+   * runtime notifies the parent when it settles; the parent steers or continues
+   * the same child with the native `send_message` tool. The plugin used to wrap
+   * that in a foreground call — await the result, render it, dispose the run —
+   * which read well for a one-shot answer but made two things impossible: the
+   * answer only existed in that one tool result, and the child was released
+   * before anyone could ask it a second question.
+   *
+   * So this mirrors the native shape and adds only what is Workspace-specific:
+   * which definition, which route, what persona and which compiled assignment.
+   * Everything after admission — result delivery, continuation, interruption,
+   * release — belongs to the runtime.
    *
    * @param {object} request - the dispatch request.
-   * @param {any} request.agent - the calling Agent; the run is attributed to it.
+   * @param {any} request.agent - the calling Agent; the child becomes its direct child.
    * @param {string} request.reference - the Subagent's key or display name.
    * @param {string} request.task - the assignment, written to stand alone.
-   * @param {AbortSignal} [request.signal] - caller cancellation, forwarded to the child.
-   * @returns {Promise<{ text: string, subagent: any, childId: string, stopReason: string, diagnostic?: string, disposeError?: string, startedAt: string, endedAt: string }>}
-   *   the rendered answer plus the metadata a caller needs to report the run.
-   * @throws {NoWorkspaceContextError|UnknownSubagentError|import('./errors.js').UnresolvableRouteError|SubagentRunFailedError}
+   * @param {AbortSignal} [request.signal] - cancellation for the start only; the child's later turns are the runtime's.
+   * @returns {Promise<{ childId: string, subagent: any, status: 'started', startedAt: string }>}
+   *   the child id to report, plus the metadata a caller needs to name the run.
+   * @throws {NoWorkspaceContextError|UnknownSubagentError|import('./errors.js').DelegationBriefError|import('./errors.js').UnresolvableRouteError}
    */
   async dispatch({ agent, reference, task, signal }) {
     const { workspaceId, workspace, policy, matter } = this.resolveContext(agent);
@@ -349,6 +483,13 @@ export class SubagentDispatcher {
       const available = enabledSubagents(policy).map((entry) => entry.key);
       throw new UnknownSubagentError(typeof reference === 'string' ? reference : String(reference), available);
     }
+
+    // The brief is checked before anything is reserved, because a brief the child
+    // cannot act on wastes a whole run — the failure is silent from the parent's
+    // side: the child answers something, so the delegation looks like it worked.
+    // A brief that is only the user's sentence is exactly that case.
+    const brief = assessDelegationBrief(task);
+    if (!brief.ok) throw new DelegationBriefError(brief);
 
     // Preflight before any child resource is reserved. A backend that cannot run
     // must fail here, where nothing needs unwinding, rather than half way into a
@@ -366,6 +507,10 @@ export class SubagentDispatcher {
     if (subagents === undefined) {
       throw new NoWorkspaceContextError('the `subagents` service is not mounted in this deployment');
     }
+    // Seam shape first: a host whose API moved must fail as an explained
+    // incompatibility here, before the catalog preflight or any child exists,
+    // rather than as a `TypeError` from the first property read below.
+    assertSubagentSeam(subagents);
 
     /** @type {string} */
     let provider;
@@ -432,14 +577,19 @@ export class SubagentDispatcher {
     });
 
     const startedAt = this.now();
+    // The native seam dereferences the cancellation signal while it resolves the
+    // child's directory (`signal.throwIfAborted()`), so a dispatch with no caller
+    // signal must still supply one. A never-aborted signal keeps that contract
+    // without inventing a cancellation nobody asked for.
+    const cancellation = signal ?? new AbortController().signal;
     const request = backend === CODEX_BACKEND
-      ? buildCodexRequest({ definition, agent, prompt, signal })
-      : buildSpawnRequest({ definition, agent, prompt, persona, signal });
+      ? buildCodexRequest({ definition, agent, prompt, signal: cancellation })
+      : buildSpawnRequest({ definition, agent, prompt, persona, signal: cancellation });
 
     /** @type {any} */
     let run;
     try {
-      run = await subagents.start(provider, request);
+      run = await startSubagentRun(subagents, provider, request);
     } catch (error) {
       // The seam owns pre-publication cleanup, so there is no run to dispose.
       this.logger?.warn?.(
@@ -448,66 +598,43 @@ export class SubagentDispatcher {
       throw error;
     }
 
-    const childId = String(run.id);
-    let outcome;
-    let resultError;
-    try {
-      outcome = await run.result;
-    } catch (error) {
-      resultError = error;
+    if (run === undefined || run === null) {
+      throw subagentApiDriftError(
+        subagents,
+        'it accepted the start but returned no activation receipt (expected `{ childId, result, dispose }`)',
+      );
     }
 
-    /** @type {string|undefined} */
-    let disposeError;
-    try {
-      await run.dispose();
-    } catch (error) {
-      disposeError = messageOf(error);
+    // A receipt is `{ childId, result, dispose }` on the current seam and
+    // `{ id, result, dispose }` on the legacy one. A missing identity may not turn
+    // into the string "undefined" in a caller's report — the child is already
+    // running and the parent will need its id to continue it.
+    const receiptId = run?.childId ?? run?.id;
+    const childId = receiptId === undefined || receiptId === null || receiptId === ''
+      ? 'unidentified'
+      : String(receiptId);
+    if (childId === 'unidentified') {
+      this.logger?.warn?.(
+        `workspace-profile: the subagent receipt for "${definition.key}" carried neither childId nor id; ` +
+          `run identity is unknown (service methods: ${exposedMethodNames(subagents).join(', ') || 'none'})`,
+      );
     }
 
-    const endedAt = this.now();
+    // The child's result promise belongs to the runtime now: the parent learns the
+    // outcome from the child's `send_message` and the runtime's settlement notice.
+    // Nothing here awaits it, but an infrastructure rejection must not surface as
+    // an unhandled rejection in the host.
+    Promise.resolve(run?.result).catch(() => {});
 
-    // Metadata only — see the module note. The route, the key and the terminal
-    // state are what an operator needs; the task and the answer are not ours to
-    // persist.
     this.logger?.info?.(
       `workspace-profile: subagent "${definition.key}" (${subagentRouteLabel(definition)}) ` +
-        `child=${childId} stop=${outcome?.stopReason ?? 'infrastructure-error'} ${startedAt}→${endedAt}` +
-        (disposeError === undefined ? '' : ` dispose-failed=${disposeError}`),
+        `child=${childId} started ${startedAt}`,
     );
-    if (disposeError !== undefined) {
-      this.logger?.warn?.(
-        `workspace-profile: disposing subagent run ${childId} failed: ${disposeError}. The result above is still valid, but child resources may not have been released.`,
-      );
-    }
-
-    if (resultError !== undefined) {
-      // An infrastructure fault the seam cannot express as a stop reason. The
-      // disposal outcome above still rides the message, because losing it here
-      // would hide a leak behind a more visible failure.
-      throw new SubagentRunFailedError(
-        'error',
-        disposeError === undefined ? undefined : `dispose failed: ${disposeError}`,
-        `the Subagent run failed outside the model's own execution: ${messageOf(resultError)}`,
-      );
-    }
-
-    /** @type {any} */
-    const result = outcome ?? { output: [], stopReason: 'error' };
-    const text = renderSubagentOutput(result.output);
-
-    if (result.stopReason !== 'completed') {
-      const explanation = explainStopReason(result.stopReason, result.diagnostic);
-      const partial = text === '' ? '' : `\n\n--- 部分输出（不完整） ---\n${text}`;
-      throw new SubagentRunFailedError(
-        result.stopReason,
-        disposeError === undefined ? result.diagnostic : `dispose failed: ${disposeError}`,
-        `Subagent "${definition.name}" did not complete: ${explanation}${partial}`,
-      );
-    }
 
     return {
-      text,
+      childId,
+      status: 'started',
+      startedAt,
       subagent: {
         id: definition.id,
         key: definition.key,
@@ -527,11 +654,6 @@ export class SubagentDispatcher {
         ...(definition.model === undefined ? {} : { model: definition.model }),
         ...(definition.reasoningEffort === undefined ? {} : { reasoningEffort: definition.reasoningEffort }),
       },
-      childId,
-      stopReason: 'completed',
-      ...(disposeError === undefined ? {} : { disposeError }),
-      startedAt,
-      endedAt,
     };
   }
 }
