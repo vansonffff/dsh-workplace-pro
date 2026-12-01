@@ -5,14 +5,15 @@ import { createPortal } from 'react-dom';
 
 
     // 4.0：下拉选项使用宿主浮层语义；键盘选择与焦点返回均由组件管理。
-    function Select({ children, value, onChange, disabled, style, className, ...props }) {
+    function Select({ children, value, onChange, disabled, style, className, listClassName, ...props }) {
       const options = Children.toArray(children).filter(Boolean);
       const [open, setOpen] = useState(false);
       const trigger = useRef(null);
       const menu = useRef(null);
       const [rect, setRect] = useState(null);
       const selected = options.find(option => String(option.props.value) === String(value));
-      const close = () => { setOpen(false); trigger.current?.focus(); };
+      const close = () => { setOpen(false); trigger.current?.focus({ preventScroll: true }); };
+      const toggle = () => { setRect(trigger.current.getBoundingClientRect()); setOpen(!open); };
       useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
       useEffect(() => {
         if (!open) return;
@@ -20,11 +21,11 @@ import { createPortal } from 'react-dom';
           if (!trigger.current?.contains(event.target) && !menu.current?.contains(event.target)) setOpen(false);
         };
         document.addEventListener('pointerdown', outside);
-        const reposition = () => setOpen(false);
+        const reposition = event => { if (event.target !== menu.current) setOpen(false); };
         window.addEventListener('resize', reposition);
         window.addEventListener('scroll', reposition, true);
         const active = menu.current?.querySelector('[aria-selected="true"]') || menu.current?.querySelector('[role="option"]');
-        active?.focus();
+        active?.focus({ preventScroll: true });
         return () => {
           document.removeEventListener('pointerdown', outside);
           window.removeEventListener('resize', reposition);
@@ -35,10 +36,15 @@ import { createPortal } from 'react-dom';
         jsxs('button', { ...props, type: 'button', disabled, ref: trigger, className,
           'aria-haspopup': 'listbox', 'aria-expanded': open,
           style: { ...style, fontSize: style?.fontSize ?? FONT_SECONDARY, lineHeight: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderRadius: 12, height: 36, textAlign: 'left', cursor: disabled ? 'default' : 'pointer' },
-          onClick: () => { setRect(trigger.current.getBoundingClientRect()); setOpen(!open); },
+          onClick: toggle,
+          onKeyDown: event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            if (!event.repeat) toggle();
+          },
           children: [jsx('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, children: selected?.props.children ?? value }), jsx('span', { 'aria-hidden': true, style: { width: 16, flex: 'none' }, children: '⌄' })],
         }),
-        open && rect ? createPortal(jsx('div', { ref: menu, role: 'listbox', 'aria-label': props['aria-label'] || '选择选项',
+        open && rect ? createPortal(jsx('div', { ref: menu, className: listClassName, role: 'listbox', 'aria-label': props['aria-label'] || '选择选项',
           style: { fontSize: style?.fontSize ?? FONT_SECONDARY, lineHeight: '20px', fontFamily: 'inherit', position: 'fixed', left: rect.left, top: Math.min(rect.bottom + 4, window.innerHeight - Math.min(240, options.length * 36 + 8) - 8), width: rect.width, maxHeight: 240, overflowY: 'auto', padding: 4, boxSizing: 'border-box', borderRadius: 12, border: '0.5px solid ' + BORDER_L2, background: BG_LAYER_2, color: LABEL_PRIMARY, boxShadow: '0 4px 16px #00000020', zIndex: 2147483646 },
           onKeyDown: event => {
             if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); close(); }
@@ -51,6 +57,7 @@ import { createPortal } from 'react-dom';
             }
           },
           children: options.map(option => jsx('button', { key: option.key, type: 'button', role: 'option', className: 'wsp7k_selectOption', disabled: option.props.disabled,
+            title: option.props.title,
             'aria-selected': String(option.props.value) === String(value),
             style: { display: 'block', width: '100%', minHeight: 32, border: 0, borderRadius: 12, padding: '4px 8px', textAlign: 'left', font: 'inherit', color: 'inherit', background: String(option.props.value) === String(value) ? 'var(--dsw-alias-interactive-bg-active, #0000000f)' : 'transparent' },
             onClick: () => { onChange?.({ target: { value: String(option.props.value) } }); close(); }, children: option.props.children,

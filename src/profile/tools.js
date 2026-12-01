@@ -54,8 +54,11 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
         + 'it finishes. The child reports results with `send_message`; use `send_message` to steer it while it runs or to '
         + 'continue its conversation after it finishes — do not start a second child for a follow-up. It uses the route '
         + '(provider, model, reasoning effort) configured for it in Settings → Workspace Composition; you cannot override it '
-        + 'here, and the parent session\'s model is never substituted.',
+        + 'here, and the parent session\'s model is never substituted. For an official Team in the designated project lead Session, '
+        + 'create or read a ready Team task first, then pass team_task_id to assign it to this Workspace role. Independent long-lived '
+        + 'project conversations use workspace_project_delegate.',
       parameters: {
+        team_task_id: { type: 'string', description: 'Optional ready, unassigned task ID on the project lead’s official Team board.' },
         agent: {
           type: 'string',
           required: true,
@@ -97,6 +100,9 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
             model: { type: 'string' },
             reasoningEffort: { type: 'string' },
             status: { type: 'string', required: true, const: 'started' },
+            teamAssignment: { type: 'object', additionalProperties: false, properties: {
+              taskId: { type: 'string', required: true }, assigned: { type: 'boolean', required: true }, error: { type: 'string' },
+            } },
           },
         },
         render: (_args, value) => [{
@@ -104,7 +110,10 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
           text:
             `【${value.name}】(${value.routeLabel}) 已派遣，子代理 id：${value.subagentId}。\n\n`
             + '它会在有结果时用 `send_message` 把结果发回来；需要追加要求或继续它，用 `send_message` 发给这个 id，'
-            + '不要为同一任务再派一个子代理。',
+            + '不要为同一任务再派一个子代理。'
+            + (value.teamAssignment === undefined ? '' : value.teamAssignment.assigned
+              ? `\n已分派官方 Team 任务 ${value.teamAssignment.taskId}。`
+              : `\n官方 Team 任务 ${value.teamAssignment.taskId} 尚未确认分派：${value.teamAssignment.error}。用 team_task_get 核对并对已创建的子会话补做分派。`),
         }],
       },
       async execute(args, exec) {
@@ -115,6 +124,7 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
             reference: args.agent,
             task: args.task,
             signal: exec.signal,
+            ...(args.team_task_id === undefined ? {} : { teamTaskId: args.team_task_id }),
           });
           return {
             subagentId: outcome.childId,
@@ -123,6 +133,7 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
             name: outcome.subagent.name,
             backend: outcome.subagent.backend,
             routeLabel: outcome.subagent.routeLabel,
+            ...(outcome.teamAssignment === undefined ? {} : { teamAssignment: outcome.teamAssignment }),
             ...(outcome.subagent.provider === undefined ? {} : { provider: outcome.subagent.provider }),
             ...(outcome.subagent.model === undefined ? {} : { model: outcome.subagent.model }),
             ...(outcome.subagent.reasoningEffort === undefined

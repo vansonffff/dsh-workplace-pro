@@ -155,7 +155,6 @@ test('a label keeps the Chinese first and the English term beside it', () => {
   // *which* terms must survive, so the fix is not to drop the English.
   const { zh } = dictionaries();
   assert.equal(zh.profile, '类型（Profile）');
-  assert.equal(zh.matterId, 'Matter ID（案件标识）');
   assert.equal(zh.fKey, '标识（Key）');
   assert.equal(zh.globalAgents, '全局 AGENTS.md');
   assert.equal(zh.projectAgents, '项目 AGENTS.md');

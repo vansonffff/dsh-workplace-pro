@@ -1,0 +1,31 @@
+import type { ProjectTask } from '../project-board-types.ts';
+import type { createProjectBoardApi } from './api.ts';
+import type { ClientSlotsService, ClientWorkspacesService, ClientWorkspaceView } from './context.ts';
+import type { SplitLayout } from './folder-session-split.tsx';
+import type { FolderSessionNavigation } from './folder-sessions.tsx';
+type SessionsSnapshot = {
+    byId: Record<string, {
+        displayTitle?: string;
+        retainedBy?: {
+            mainView?: number;
+        };
+    } | undefined>;
+};
+interface SessionList {
+    getSnapshot(): SessionsSnapshot;
+    subscribe(listener: () => void): () => void;
+}
+interface Services {
+    api: ReturnType<typeof createProjectBoardApi>;
+    workspaces: ClientWorkspacesService['list'];
+    sessions?: SessionList;
+    status?: FolderSessionNavigation['status'];
+    openSession(id: string): void;
+    openChild?(child: NonNullable<ProjectTask['child']>): void;
+    manageWorkspace?(workspace: ClientWorkspaceView, returnFocus?: HTMLElement): void;
+}
+export declare function mountProjectBoard(slots: ClientSlotsService, layout: SplitLayout, services: Services): {
+    show(workspaceId: string, path: string): void;
+    dispose(): void;
+};
+export {};

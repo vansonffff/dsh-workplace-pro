@@ -16,7 +16,6 @@
 
 // @vitest-environment jsdom
 
-import { FileTypeIcon } from '@deepseek-ai/dsh-client-ui-primitives'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { apply, inject } from '../src/client/index.tsx'
@@ -209,19 +208,15 @@ describe('apply', () => {
     expect(project?.guide?.[0]?.order).toBe(20)
     expect(project?.guide?.[0]?.title()).toBe('项目文件夹')
     expect(project?.title('sidebar://codex-project:project')).toBe('项目文件夹')
-    // The capsule's glyph must be the NATIVE folder sheet, recoloured. A 16px
-    // outline icon here is what the live column showed as the registry's
-    // default cube: the guide renders `entry.icon ?? CubeGlyph`, so a glyph the
-    // runtime cannot match degrades silently instead of failing.
     const glyph = project?.guide?.[0]?.icon as (props: { size?: number; className?: string }) => {
       type: unknown
-      props: { kind?: string; className?: string }
+      props: { width?: number; className?: string; children: { props: { fill?: string } }[] }
     }
     const rendered = glyph({ size: 26, className: 'entryIcon' })
-    expect(rendered.type).toBe(FileTypeIcon)
-    expect(rendered.props.kind).toBe('folder')
-    // 保留宿主图标类与原色，不再添加插件装饰色。
+    expect(rendered.type).toBe('svg')
+    expect(rendered.props.width).toBe(26)
     expect(rendered.props.className).toBe('entryIcon')
+    expect(rendered.props.children.map(path => path.props.fill)).toEqual(['#94ddff', '#72d0fb'])
     expect(ctx.bodies.map(body => body.key)).toContain('dsh-workplace-pro/project')
     teardown(ctx)
   })

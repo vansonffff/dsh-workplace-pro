@@ -477,22 +477,8 @@ test('the cards match the platform settings cards, and the tab tabs are titled b
   assert.ok(SOURCE.includes('cardBodyGrow'), 'expected the growing card body variant');
 });
 
-test('the Skill switch is binary, and the store still accepts the third state', () => {
-  // The row control became a switch, so the UI can only ever write `enabled` or
-  // `disabled`. The store is deliberately NOT narrowed with it: `recommended` is a
-  // real stored value (set before this round, and by any other writer), and
-  // rejecting it would silently invalidate existing documents.
-  assert.ok(SOURCE.includes("onToggle(row.name, enabled ? 'disabled' : 'enabled')"),
-    'the switch must write exactly enabled/disabled');
-  assert.equal(
-    SOURCE.includes("onToggle(row.name, event.target.value)"),
-    false,
-    'the dropdown write path must be gone, not merely unused',
-  );
-  assert.equal(SOURCE.includes("value: 'recommended'"), false, 'the UI must no longer offer "recommended"');
-  // The third state still renders when it is stored.
-  assert.ok(SOURCE.includes("row.state === 'recommended'"), 'a stored "recommended" must still be shown');
-
+test('workspace skills have no switch write and are localized', () => {
+  assert.equal(SOURCE.includes('remote.setSkillState('), false);
   // Both locales must define every key the rows and the tabs read, or one language
   // renders `undefined` where a label belongs.
   const zhStart = SOURCE.indexOf("nav: '工作区'");
@@ -503,11 +489,8 @@ test('the Skill switch is binary, and the store still accepts the third state', 
   for (const key of [
     'stateEnabled',
     'stateDisabled',
-    'recommendedByProfile',
-    'recommendedByWorkspace',
-    'recommendedByProfileHint',
-    'recommendedByWorkspaceHint',
-    'skillStateLabel',
+    'workspaceSkillLocation',
+    'refreshSkills',
     'perspectiveHint',
     'perspectiveNone',
     'blockNormsHint',
@@ -517,8 +500,10 @@ test('the Skill switch is binary, and the store still accepts the third state', 
     'tabWorkspace',
     'tabSkills',
     'tabSubagents',
-    'shownOfTotal',
-    'totalOf',
+    'skillsEmpty',
+    'skillsNoMatch',
+    'skillsUnavailable',
+    'skillsIncomplete',
   ]) {
     assert.ok(zh.includes(`${key}:`), `zh locale is missing "${key}"`);
     assert.ok(en.includes(`${key}:`), `en locale is missing "${key}"`);
@@ -754,18 +739,15 @@ function walk(node, out = []) {
  *
  * @param {object} [options] - overrides.
  * @param {number} [options.skillCount] - how many Skill rows the catalog carries.
- * @param {object} [options.skillOverrides] - stored Skill states.
+ * @param {boolean} [options.legacySkillCatalog] - emulate the old host response.
  * @returns {Promise<{ elements: any[], classes: string, react: any, rerender: Function, tree: any }>}
  *   the rendered tree, flattened.
  */
 async function renderSection({
   skillCount = 0,
-  skillOverrides = {},
+  legacySkillCatalog = false,
   subagents = null,
   // The *stored policy's* onboarding status, which is the prompt-injection gate.
-  // Separate from `skillOverrides` above, which seeds the Skill catalog's rows:
-  // the whole point of these tests is that a Workspace can have stored Skill
-  // toggles and still inject nothing.
   policyOnboarding = 'configured',
   policySkillOverrides = {},
   // The Profile vocabulary, and the Profile the Workspace is stored with. The
@@ -778,9 +760,6 @@ async function renderSection({
   // The injection preview the Host would answer with. `null` means "not seeded";
   // an object is merged over the default fixture; a function receives the args.
   injection = null,
-  // The Matter read the Host would answer with. Default is "no matter.yaml here",
-  // which is what an ordinary project directory produces.
-  matter = null,
   // Replace the Subagent fixture wholesale. The default pair is the 0.5.0 shape
   // (a route, no `backend`), which is exactly what the projection of a pre-0.6.0
   // record looks like — so a test that wants a Codex card has to say so.
@@ -810,17 +789,14 @@ async function renderSection({
     rows.push({
       name,
       description: 'A skill that does something. ' + 'x'.repeat(40),
-      source: i % 3 === 0 ? 'bundled' : 'user-agents',
-      provider: 'workspace-profile',
-      modelInvocable: true,
-      userInvocable: true,
-      managed: i % 3 !== 0,
-      state: skillOverrides[name] || 'enabled',
-      overridden: name in skillOverrides,
-      recommended: false,
+      source: i % 2 === 0 ? 'project-dsh' : 'project-agents',
+      path: `${i % 2 === 0 ? '.dsh' : '.agents'}/skills/${name}/SKILL.md`,
     });
   }
 
+  if (legacySkillCatalog) {
+    rows.push({ name: 'global-skill', source: 'user-agents' }, { name: 'legacy-project-skill', source: 'project-dsh' });
+  }
   const snapshot = {
     ready: true, revision: 7, schemaVersion: 1, initializedAt: '', readError: null,
     capabilities: {
@@ -894,21 +870,15 @@ async function renderSection({
   };
   const remote = {
     snapshot: async () => ({ ok: true, value: snapshot }),
-    skills: async () => { calls.push({ skills: true }); return { ok: true, value: { available: true, rows, missing: [], complete: true } }; },
+    skills: async () => { calls.push({ skills: true }); return { ok: true, value: { available: true, rows, complete: true } }; },
     previewInjection: async (args) => {
       calls.push({ previewInjection: args });
       if (injection === null) return { ok: true, value: { ...defaultInjection } };
       const value = typeof injection === 'function' ? injection(args) : injection;
       return { ok: true, value };
     },
-    matter: async (args) => {
-      calls.push({ matter: args });
-      const value = typeof matter === 'function' ? matter(args) : matter;
-      return { ok: true, value: value ?? { available: true, discovered: false, matter: null, problem: null, match: null } };
-    },
     models: async () => ({ ok: true, value: { available: true, providers: [] } }),
     validateRoute: async () => ({ ok: true, value: { available: true } }),
-    setSkillState: async (args) => { calls.push(args); return { ok: true, value: { saved: true, revision: 8, snapshot } }; },
     putSubagent: async (args) => { calls.push({ putSubagent: args }); return { ok: true, value: { saved: true, revision: 9, snapshot } }; },
   };
 
@@ -977,10 +947,8 @@ test('the panel leads with the workspace picker, then three tabs', async () => {
   // The first tab holds the configuration cards and the save bar, and no longer a
   // workspace-selector block of its own. The list is exhaustive on purpose: a new
   // card is a change to what this page says, so it should have to be added here.
-  // `matterTitle` comes second — the Matter the directory declares is read before
-  // the settings that are supposed to agree with it.
   const titles = allByClass(tree, 'wsp7k_cardTitle').map((e) => e.props.children);
-  assert.deepEqual(titles, ['blockType', 'matterTitle', 'blockNorms']);
+  assert.deepEqual(titles, ['blockType', 'blockNorms']);
   assert.ok(classes.includes('wsp7k_footer'), 'the save bar belongs to this tab');
 });
 
@@ -1019,10 +987,7 @@ test('each field carries its own 查看 button, labelled 查看, and nothing res
   });
 
   const cards = allByClass(tree, 'wsp7k_card');
-  // Three now: the Matter card reports what the directory declares, and the two
-  // below it are the settings that are supposed to agree with it. `cards[0]` is
-  // still the editable Profile/默认视角 card this test then walks.
-  assert.equal(cards.length, 3, 'the workspace tab keeps its configuration cards');
+  assert.equal(cards.length, 2, 'the workspace tab keeps its own configuration and status cards');
 
   // Two controls, one after each field, in document order: Profile then 默认视角.
   const ordered = walk(cards[0]);
@@ -1259,7 +1224,7 @@ test('the tabs switch panels, and the workspace stays visible on every one', asy
   assert.ok(classList(subagents).includes('wsp7k_pickHead'), 'the picker must remain on the last tab');
 });
 
-test('the skills tab lays out as a two-column grid of switches', async () => {
+test('the skills tab shows a searchable two-column grid without switches', async () => {
   const { tree, classes } = await renderSection({ skillCount: 5 });
   const tabs = allByClass(tree, 'wsp7k_tab');
   tabs[1].props.onClick();
@@ -1303,52 +1268,7 @@ test('the skills tab lays out as a two-column grid of switches', async () => {
   assert.ok(String(byClass(skills, 'wsp7k_gridCell').props.title).includes('prc-legal-research'),
     'the truncated name must still be readable in the tooltip');
 
-  // Every row carries a switch, not a dropdown.
-  const switches = allByClass(skills, 'wsp7k_switch');
-  assert.ok(switches.length > 0, 'rows must carry switches');
-  assert.equal(classList(skills).includes('wsp7k_skillState'), false, 'the <select> must be gone');
-  for (const sw of switches) {
-    assert.equal(sw.type, 'button');
-    assert.ok(sw.props.className.split(/\s+/).includes('wsp7k_toggleSwitch'), '技能采用与子智能体相同的滑动开关');
-    assert.equal(sw.props.role, 'switch');
-    assert.equal(typeof sw.props['aria-checked'], 'boolean');
-    assert.ok(String(sw.props['aria-label']).length > 0, 'a bare circle needs an accessible name');
-  }
-  for (const row of allByClass(skills, 'wsp7k_gridCell')) {
-    assert.equal(row.props.children.at(-1).props.role, 'switch', '技能开关位于名称和状态之后');
-  }
-});
-
-test('the switch writes enabled/disabled through the Remote, never recommended', async () => {
-  const r = await renderSection({ skillCount: 3 });
-  allByClass(r.tree, 'wsp7k_tab')[1].props.onClick();
-  const skills = await r.rerender();
-
-  const switches = allByClass(skills, 'wsp7k_switch');
-  assert.ok(switches.length >= 2, 'expected at least two switchable rows');
-  const togglable = switches.filter((sw) => sw.props.disabled !== true);
-
-  // Enabled -> the write asks for `disabled`.
-  assert.equal(togglable[0].props['aria-checked'], true);
-  togglable[0].props.onClick();
-  await r.settle();
-  assert.deepEqual(r.calls.filter((c) => c.state !== undefined).map((c) => c.state), ['disabled']);
-
-  // Stored as `disabled` -> the write asks for `enabled`.
-  const r2 = await renderSection({ skillCount: 3, skillOverrides: { 'skill-001-research-helper': 'disabled' } });
-  allByClass(r2.tree, 'wsp7k_tab')[1].props.onClick();
-  const skills2 = await r2.rerender();
-  const off = allByClass(skills2, 'wsp7k_switch').filter((sw) => sw.props.disabled !== true)[0];
-  assert.equal(off.props['aria-checked'], false);
-  off.props.onClick();
-  await r2.settle();
-  assert.deepEqual(r2.calls.filter((c) => c.state !== undefined).map((c) => c.state), ['enabled']);
-
-  // `recommended` is a legal *stored* value the UI no longer offers; a write must
-  // never carry it.
-  for (const call of [...r.calls, ...r2.calls]) {
-    assert.notEqual(call.state, 'recommended', 'the switch must never write the third state');
-  }
+  assert.equal(allByClass(skills, 'wsp7k_switch').length, 0);
 });
 
 test('a variant rule is declared after the rule it overrides', () => {
@@ -1559,17 +1479,6 @@ test('editing the stylesheet updates the tag instead of leaving the old rules ap
   assert.equal(third.injected[0].textContent, original);
 });
 
-test('a bundled skill cannot be switched', async () => {
-  const r = await renderSection({ skillCount: 3 });
-  allByClass(r.tree, 'wsp7k_tab')[1].props.onClick();
-  const skills = await r.rerender();
-  const switches = allByClass(skills, 'wsp7k_switch');
-  // Every third row in the fixture is `bundled`, which Settings may not write.
-  const disabled = switches.filter((s) => s.props.disabled === true);
-  assert.ok(disabled.length > 0, 'bundled rows must be un-switchable');
-  assert.ok(switches.some((s) => s.props.disabled !== true), 'and the others must stay switchable');
-});
-
 test('the list renders in chunks and narrows with the search box', async () => {
   const r = await renderSection({ skillCount: 250 });
   allByClass(r.tree, 'wsp7k_tab')[1].props.onClick();
@@ -1594,52 +1503,17 @@ test('the list renders in chunks and narrows with the search box', async () => {
   assert.equal(countRows(skills) <= 60, true);
 });
 
-test('switching a skill does not blank or refetch the catalog', async () => {
-  // The old effect ran on every revision change and began with `setSkills(null)`,
-  // so toggling one Skill emptied the list and re-downloaded every row. With a few
-  // hundred skills that is a visible flash plus a large round trip.
-  const effect = /useEffect\(\(\) => \{[\s\S]*?remote\.skills\([\s\S]*?\}, \[([^\]]*)\]\);/.exec(SOURCE);
-  assert.ok(effect, 'expected the skills loader effect');
-  const deps = effect[1];
-  assert.equal(deps.includes('revision'), false, 'the catalog must not reload on every policy write');
-  // Blanking is still correct when the *Workspace* changes — the old rows belong to
-  // another Workspace. What must not happen is an unguarded blank, which is what
-  // made every toggle flash a loading state.
-  assert.ok(
-    /if \(loadedFor\.current !== selectedId\) setSkills\(null\);/.test(effect[0]),
-    'the list may only blank when the Workspace actually changed',
-  );
-  assert.equal(
-    /^\s*setSkills\(null\);\s*$/.test(effect[0].split('\n').map((l) => l.trim()).join('\n')),
-    false,
-    'no unconditional clear may remain in the effect',
-  );
-});
-
-test('toggling a skill updates its row in place, without refetching the catalog', async () => {
-  const r = await renderSection({ skillCount: 4 });
+test('refresh asks the host for the workspace catalog without writing settings', async () => {
+  const r = await renderSection({ skillCount: 4, legacySkillCatalog: true });
   allByClass(r.tree, 'wsp7k_tab')[1].props.onClick();
-  let skills = await r.rerender();
-
-  const fetches = () => r.calls.filter((c) => c.skills === true).length;
-  const before = fetches();
-  const switchEl = allByClass(skills, 'wsp7k_switch').filter((sw) => sw.props.disabled !== true)[0];
-  assert.equal(switchEl.props['aria-checked'], true);
-
-  switchEl.props.onClick();
-  await r.settle();
-  skills = await r.rerender();
-
-  // The write landed…
-  assert.deepEqual(r.calls.filter((c) => c.state !== undefined).map((c) => c.state), ['disabled']);
-  // …the row reflects it without a reload…
-  const rows = walk(skills).filter((e) => e.props.className === 'wsp7k_gridCell');
-  const after = allByClass({ type: 'x', props: { children: rows } }, 'wsp7k_switch')
-    .filter((sw) => sw.props.disabled !== true)[0];
-  assert.equal(after.props['aria-checked'], false, 'the toggled row must show its new state');
-  // …and nothing was re-downloaded. This is the whole point: with several hundred
-  // Skills a refetch per click is both a stall and a large round trip.
-  assert.equal(fetches(), before, 'toggling must not refetch the catalog');
+  const tree = await r.rerender();
+  assert.equal(allByClass(tree, 'wsp7k_gridCell').length, 4);
+  const refresh = byClass(tree, 'wsp7k_searchRow').props.children[1];
+  const before = r.calls.filter(call => call.skills).length;
+  refresh.props.onClick();
+  await r.rerender();
+  assert.equal(r.calls.filter(call => call.skills).length, before + 1);
+  assert.equal(r.calls.some(call => call.state !== undefined), false);
 });
 
 test('the first tab marks itself when a draft is staged', async () => {
@@ -1790,112 +1664,6 @@ test('no generated rule is followed by a stray comma', async () => {
   assert.ok(css.startsWith('.wsp7k_'), 'and the stylesheet still builds');
 });
 
-test('the Matter card reports what the directory declares, and whether we agree', async () => {
-  const { tree } = await renderSection({
-    vocabularyProfiles: [{ id: 'litigation', label: '诉讼 (Litigation)', perspectives: [{ id: 'none', label: '不设定' }, { id: 'plaintiff', label: '原告代理人' }] }],
-    policyProfile: 'litigation',
-    policyPerspective: 'plaintiff',
-    matter: {
-      available: true,
-      discovered: true,
-      problem: null,
-      matter: { id: '11111111-2222-3333-4444-555555555555', name: '示例系列案件', type: 'litigation', role: 'plaintiff', stage: 'unknown', modules: ['litigation.series'], root: '/cases/示例系列案件' },
-      match: {
-        profile: { expected: 'litigation', actual: 'litigation', verdict: 'match' },
-        perspective: { expected: 'plaintiff', workspaceDefault: 'plaintiff', sessionOverride: null, effective: 'plaintiff', verdict: 'match' },
-        problems: [],
-      },
-    },
-  });
-  const text = strings(tree).join('\u0000');
-  // Every field the Host read is shown, including the ones the page cannot derive.
-  assert.ok(text.includes('matterName') && text.includes('matterId') && text.includes('matterType'), 'the identity fields render');
-  assert.ok(text.includes('matterRole') && text.includes('matterStage') && text.includes('matterModules'), 'the classification fields render');
-  assert.ok(text.includes('11111111-2222-3333-4444-555555555555'), 'the Matter id is shown verbatim');
-  assert.ok(text.includes('litigation.series'), 'modules are shown');
-  // Which directory it came from. With a declared set this is the only place the
-  // page says where the Matter lives, and it is the difference between "the
-  // Workspace is the case" and "one of the Workspace's directories is".
-  assert.ok(text.includes('matterRoot'), 'the directory it was read from has its own row');
-  assert.ok(text.includes('/cases/示例系列案件'), 'and the path is shown verbatim');
-  // The two verdicts, each its own row.
-  assert.ok(text.includes('matterProfileMatch') && text.includes('matterPerspectiveMatch'), 'both comparisons are shown');
-  assert.ok(text.includes('matterMatch'), 'an agreeing pair reads as a match');
-  // Nothing offers to apply it: v1 reports, it does not re-point the Workspace.
-  assert.ok(!text.includes('matterApply'), 'no apply affordance exists');
-});
-
-test('a workspace directory with no matter.yaml is not presented as an error', async () => {
-  const { tree } = await renderSection({ matter: { available: true, discovered: false, matter: null, problem: null, match: null } });
-  const text = strings(tree).join('\u0000');
-  assert.ok(text.includes('matterNone'), 'the ordinary case is stated plainly');
-  assert.ok(!text.includes('matterUnreadable'), 'absence is not an unreadable file');
-});
-
-test('a workspace with several directories names the ones that were searched', async () => {
-  // The report that produced this card: a Workspace declaring a team drive and a
-  // product directory told the user "这个目录下没有 matter.yaml" about a directory
-  // it had not looked in. The page has to say what it looked at.
-  const { tree } = await renderSection({
-    matter: {
-      available: true,
-      discovered: false,
-      matter: null,
-      problem: null,
-      match: null,
-      searched: ['/team/案件_1', '/product/案件'],
-    },
-  });
-  const rendered = strings(tree);
-  // `includes` on the *list*, not on a joined blob: `matterNone` is a prefix of
-  // `matterNoneMulti`, so a substring check could not tell the two apart.
-  assert.ok(rendered.includes('matterNoneMulti'), 'the several-directory wording is used');
-  assert.ok(!rendered.includes('matterNone'), 'and not the single-directory sentence');
-  assert.ok(rendered.includes('/team/案件_1'), 'every directory that was searched is listed');
-  assert.ok(rendered.includes('/product/案件'), 'including the one added to the workspace');
-});
-
-test('one declared directory keeps the plain sentence, with no list to read', async () => {
-  const { tree } = await renderSection({
-    matter: { available: true, discovered: false, matter: null, problem: null, match: null, searched: ['/only/one'] },
-  });
-  const rendered = strings(tree);
-  assert.ok(rendered.includes('matterNone'), 'one directory is the ordinary case');
-  assert.ok(!rendered.includes('matterNoneMulti'), 'no list is printed when there is nothing to disambiguate');
-  assert.ok(!rendered.includes('/only/one'), 'and the one directory is not repeated back');
-});
-
-test('an unreadable matter.yaml says why, rather than claiming there is none', async () => {
-  const { tree } = await renderSection({
-    matter: { available: true, discovered: false, matter: null, problem: 'line 2: anchors and aliases are not supported', match: null },
-  });
-  const text = strings(tree).join('\u0000');
-  assert.ok(text.includes('matterUnreadable'), 'the failure is named');
-  assert.ok(text.includes('anchors and aliases'), 'and the reason reaches the page');
-  assert.ok(!text.includes('matterNone'), 'a broken file must not read as "no matter here"');
-});
-
-test('a mismatch is reported as a mismatch, and changes nothing', async () => {
-  const { tree, calls } = await renderSection({
-    matter: {
-      available: true,
-      discovered: true,
-      problem: null,
-      matter: { id: 'x', name: '某案', type: 'bankruptcy', role: 'administrator', stage: 'unknown', modules: [] },
-      match: {
-        profile: { expected: 'bankruptcy', actual: 'general', verdict: 'mismatch' },
-        perspective: { expected: 'administrator', workspaceDefault: 'none', sessionOverride: null, effective: 'none', verdict: 'mismatch' },
-        problems: [],
-      },
-    },
-  });
-  const text = strings(tree).join('\u0000');
-  assert.ok(text.includes('matterMismatch'), 'the disagreement is shown');
-  // The read is a read: no savePolicy call was made on its behalf.
-  assert.deepEqual(calls.filter((call) => call.savePolicy !== undefined), []);
-  assert.ok(calls.some((call) => call.matter !== undefined), 'and it did ask the Host');
-});
-
 /* -------------------------------------------------------------------------- */
 /* Subagent templates                                                          */
 /* -------------------------------------------------------------------------- */
@@ -2023,7 +1791,7 @@ test('the configured templates keep the routes they were given', () => {
 
   assert.deepEqual(
     { key: reviewer.key, name: reviewer.name, backend: reviewer.backend, provider: reviewer.provider, model: reviewer.model, effort: reviewer.reasoningEffort },
-    { key: 'reviewer', name: '独立评审员', backend: 'spawn', provider: 'kimi-coding', model: 'k3', effort: 'max' },
+    { key: 'reviewer', name: '诉讼合伙人', backend: 'spawn', provider: 'kimi-coding', model: 'k3', effort: 'max' },
   );
   // `deepseek-flash` is the model id; "DeepSeek-V41-Flash" is only its display
   // name. Writing the display name in a template is the mistake this pins down:
@@ -2034,31 +1802,22 @@ test('the configured templates keep the routes they were given', () => {
   );
   assert.deepEqual(
     { key: coding.key, name: coding.name, backend: coding.backend, provider: coding.provider, model: coding.model, effort: coding.reasoningEffort },
-    { key: 'coding', name: '码农', backend: 'spawn', provider: 'deepseek-official', model: 'deepseek-flash', effort: 'max' },
+    { key: 'coding', name: '主力码农', backend: 'spawn', provider: 'deepseek-official', model: 'deepseek-flash', effort: 'max' },
   );
-  // The coding template's description is the owner's enumerated list of duties,
-  // and that list is what the model reads when choosing an agent. Checked as
-  // tokens rather than as one exact string so a punctuation fix does not fail
-  // the suite, while dropping a duty still does.
-  for (const duty of ['代码仓库', 'Bug', '脚本', '工程配置', '测试', '重构', '依赖', 'DSH 插件']) {
-    assert.ok(coding.description.includes(duty), `the coding template still covers ${duty}`);
-  }
-  // 代码专家 moved to spawn + kimi-coding/k3 · max for 0.6.1, by the owner's
-  // decision: the role and its description stay, the Codex entry goes. The route
-  // is the same family the 独立评审员 runs on, which is the one verified here.
   assert.deepEqual(
     { key: expert.key, name: expert.name, backend: expert.backend, provider: expert.provider, model: expert.model, effort: expert.reasoningEffort },
-    { key: 'code-expert', name: '代码专家', backend: 'spawn', provider: 'kimi-coding', model: 'k3', effort: 'max' },
+    { key: 'code-expert', name: '复合校验', backend: 'spawn', provider: 'kimi-coding', model: 'k3', effort: 'max' },
   );
-  // What the change was *not* allowed to touch: the key, the name, the description
-  // the dispatcher reads, and the empty guidance.
-  assert.equal(expert.instructions, '', 'the preset still adds no guidance of its own');
-  assert.ok(expert.description.includes('真实代码仓库'), 'the expert says it works in a real repository');
-  assert.ok(expert.description.includes('DSH 插件'), 'and still claims the DSH-plugin work');
   assert.equal(expert.modelSpec, undefined, 'a fixed route, not a spec to resolve');
-  // 代码架构师 stays on spawn, and its model is a **spec**, never an id: the
+  // The planner stays on spawn, and its model is a **spec**, never an id: the
   // real provider/model of "GPT-6.1 Sol" is not knowable from source, so writing
   // one here would be the hard-coding the plan forbids.
+  assert.equal(architect.name, '规划师');
+  assert.match(architect.description, /拆解任务、依赖与风险/);
+  assert.match(coding.description, /主要工程实现/);
+  assert.match(expert.instructions, /正常与反例/);
+  assert.match(assist.description, /搜索、整理.*OCR/);
+  assert.match(reviewer.description, /最终专业复核/);
   assert.equal(architect.backend, 'spawn');
   assert.equal(architect.model, undefined, 'the architect template must not hard-code a model id');
   assert.equal(architect.provider, undefined, 'the architect template must not hard-code a provider id');
@@ -2091,7 +1850,7 @@ test('applying a template overwrites the fields it owns and nothing else', () =>
     provider: 'deepseek-official',
     model: 'deepseek-flash',
     reasoningEffort: 'max',
-    instructions: '',
+    instructions: assist.instructions,
   });
   // The two fields a preset must never carry. `id` would turn a create into an
   // edit of whichever definition already holds it; `enabled` would overrule the
@@ -2100,7 +1859,7 @@ test('applying a template overwrites the fields it owns and nothing else', () =>
   assert.equal('enabled' in result, false, 'a template cannot choose whether the agent starts enabled');
   // Empty is a value, not "leave it alone": a template that adds no extra
   // guidance has to be able to say so.
-  assert.equal(result.instructions, '', 'an empty template field clears the field');
+  assert.equal(patch({ ...assist, instructions: '' }).instructions, '', 'an empty template field clears the field');
 });
 
 test('the create dialog offers the templates and the edit dialog does not', () => {
@@ -2362,8 +2121,8 @@ test('the architect template resolves its model from the live catalog, or fills 
     ok: true, provider: 'openai-codex', model: 'gpt-6.1-sol', reasoningEffort: 'high',
   });
   assert.deepEqual(JSON.parse(JSON.stringify(patch(architect, catalog))), {
-    backend: 'spawn', key: 'code-architect', name: '代码架构师', description: architect.description,
-    provider: 'openai-codex', model: 'gpt-6.1-sol', reasoningEffort: 'high', instructions: '',
+    backend: 'spawn', key: 'code-architect', name: '规划师', description: architect.description,
+    provider: 'openai-codex', model: 'gpt-6.1-sol', reasoningEffort: 'high', instructions: architect.instructions,
   });
 
   // No catalog: nothing filled, and the reason names the missing service.
@@ -2474,15 +2233,13 @@ test('a model spec that does not resolve leaves the route empty and says nothing
   assert.match(notice, /t\('templateModelResolved'\)/);
 });
 
-test('the 代码专家 template fills a plain spawn route', () => {
-  // The owner's decision for 0.6.1: the role and its description stay, the Codex
-  // entry goes, and the preset moves to the route family the 独立评审员 already uses.
+test('the 复合校验 template fills a plain spawn route', () => {
   const entry = loadBundle();
   const expert = templates().find((template) => template.id === 'code-expert');
   const patch = entry.exports.templateFormPatch(expert, { available: true, providers: [] });
   assert.deepEqual(JSON.parse(JSON.stringify(patch)), {
-    backend: 'spawn', key: 'code-expert', name: '代码专家', description: expert.description,
-    provider: 'kimi-coding', model: 'k3', reasoningEffort: 'max', instructions: '',
+    backend: 'spawn', key: 'code-expert', name: '复合校验', description: expert.description,
+    provider: 'kimi-coding', model: 'k3', reasoningEffort: 'max', instructions: expert.instructions,
   });
   // The catalog is not consulted: this route is written down, not looked up. A
   // `modelSpec` here would be the architect's mechanism, which this preset does not use.

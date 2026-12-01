@@ -38,7 +38,6 @@ import {
   enabledSubagents,
   isValidSubagentKey,
   perspectivesFor,
-  recommendedSkills,
   resolveWorkspacePolicy,
   subagentBackend,
   subagentRouteLabel,
@@ -48,7 +47,6 @@ import { createDefinition, updateDefinition } from '../subagent-registry.js';
 import { buildSkillCatalog } from '../skill-policy.js';
 import { probeInstructions } from '../instructions-probe.js';
 import { sessionIdOf } from '../session-perspective.js';
-import { matchMatter } from '../matter-match.js';
 import {
   AGENTS_SECTION_NAME,
   AGENTS_SECTION_ORDER,
@@ -71,10 +69,6 @@ import {
  * @param {object} deps - dependencies.
  * @param {() => any} deps.getStore - the composition store, or `undefined`.
  * @param {() => any} deps.getResolver - the Workspace resolver.
- * @param {() => any} deps.getMatterResolver - the Matter resolver.
- * @param {(workspaceId: string) => string[]} [deps.getWorkspaceRoots] - every
- *   directory one Workspace covers: its own path first, then the ones added to
- *   it. The same function the Agent path uses, so the two readers agree.
  * @param {() => any} deps.getCatalog - the model catalog.
  * @param {() => any} deps.getSkills - the `skills` service, or `undefined`.
  * @param {() => any} deps.getAgents - the `agents` registry, or `undefined`.
@@ -92,13 +86,10 @@ import {
 export function createOperations({
   getStore,
   getResolver,
-  getMatterResolver,
-  getWorkspaceRoots,
   getCatalog,
   getSkills,
   getAgents,
   getAgentPresets,
-  getScopeParent,
   getDispatcher,
   getDshHome,
   getProfileTexts,
@@ -367,79 +358,22 @@ export function createOperations({
       }
     },
 
-    /**
-     * Skill catalog rows for one Workspace.
-     *
-     * @param {{ workspaceId?: unknown }} args - the Workspace to inspect.
-     * @param {AbortSignal} [signal] - caller cancellation.
-     * @returns {Promise<any>} `{ available, rows, missing, complete, message? }`.
-     */
+    /** Read the native catalog for files under this Workspace's Skill roots. */
     async skills(args, signal) {
       const workspaceId = String(args?.workspaceId ?? '');
-      const skills = getSkills();
-      if (skills === undefined) {
-        return { available: false, rows: [], missing: [], complete: false, message: 'the `skills` service is not mounted in this deployment' };
-      }
       const workspace = getResolver().describe(workspaceId);
       if (workspace === undefined) {
-        return { available: false, rows: [], missing: [], complete: false, message: `workspace "${workspaceId}" is not registered` };
+        return { available: false, rows: [], complete: false, message: `workspace "${workspaceId}" is not registered` };
       }
-      const { document } = readDocument();
-      const { policy } = resolveWorkspacePolicy(document, workspaceId, now());
-      // Both sources, and never a disabled name: the same list the prompt section
-      // renders, from one function, so the page and the model cannot disagree
-      // about what this Workspace recommends.
-      const recommendations = recommendedSkills(policy);
-      const recommended = recommendations.map((entry) => entry.name);
-      // The preset layers a session in this Workspace would read. See
-      // `buildSkillCatalog` for why the preset layer and not the agent's own,
-      // and `resolveCatalogScopes` for why the 0.1.7 `agentPresets` registry is
-      // asked first: its standing scopes exist without a live Agent, and their
-      // keys stay inside the platform's dsh-scope instance.
+      const skills = getSkills();
+      if (skills === undefined) return { available: false, rows: [], complete: false };
+
       const { scopes, leases } = await resolveCatalogScopes({ getAgents, getAgentPresets });
-      let result;
       try {
-        result = await buildSkillCatalog({ skills, workspace, policy, recommended, scopes, signal });
+        return { available: true, ...await buildSkillCatalog({ skills, workspace, scopes, signal }) };
       } finally {
-        for (const lease of leases) {
-          try {
-            await lease[Symbol.asyncDispose]();
-          } catch {
-            // A lease that will not release must not fail the read it served.
-          }
-        }
+        await Promise.allSettled(leases.map(async (lease) => lease[Symbol.asyncDispose]()));
       }
-      return {
-        available: true,
-        ...result,
-        /**
-         * Where each recommendation came from, keyed by Skill name.
-         *
-         * Sent alongside the rows rather than folded into them because
-         * `buildSkillCatalog` answers "is this row recommended", which is a fact
-         * about one Skill, while the source is a fact about the *configuration*
-         * and stays meaningful for a recommended Skill that is not installed
-         * (it has no row at all, but the page still lists it under `missing`).
-         */
-        recommendationSources: Object.fromEntries(recommendations.map((entry) => [entry.name, entry.source])),
-        /**
-         * How many layers the answer was merged from, and whether any of them was
-         * an agent preset's.
-         *
-         * Reported rather than hidden because it changes what the list *means*. In
-         * a Web deployment the local filesystem provider is mounted by an agent
-         * preset, not the deployment. On 0.1.7 the preset registry hands out a
-         * **standing** scope for the default preset, so the full catalog is
-         * visible without a live session; the note below is reserved for
-         * compositions where no preset scope could be obtained at all (a 0.1.5
-         * Host with no live session, or a broken preset).
-         */
-        scoped: scopes.length > 0,
-        note:
-          scopes.length > 0
-            ? null
-            : '拿不到任何 Agent 预设的技能层，因此这里只列出了部署级 Skill。项目与用户目录下的 Skill 由会话的 Agent 预设提供；在该工作区打开一个会话后刷新，或检查默认 Agent 预设是否可用。',
-      };
     },
 
     /**
@@ -474,70 +408,6 @@ export function createOperations({
      *   the Workspace, and optionally a draft Profile/Perspective pair.
      * @returns {Promise<any>} the composed sections, or why they cannot be shown.
      */
-    /**
-     * Read the Matter a Workspace's directory sits inside, and compare it against
-     * this Workspace's configuration.
-     *
-     * Read-only by construction: it returns a comparison, and nothing here writes a
-     * Profile, a Perspective or a Matter. Applying a recommendation stays a user
-     * action in the Settings form — a plugin that silently re-pointed a Workspace
-     * because a file on disk changed would be making a professional judgement on
-     * the user's behalf.
-     *
-     * A Workspace whose directories hold no `matter.yaml` is not a failure. It
-     * answers `discovered: false`, which is what an ordinary project directory is.
-     *
-     * @param {any} args - `{ workspaceId }`.
-     * @returns {Promise<object>} the Matter facts, the comparison, and any problem.
-     */
-    async matter(args) {
-      const workspaceId = String(args?.workspaceId ?? '');
-      const workspace = getResolver().describe(workspaceId);
-      if (workspace === undefined) {
-        return { available: false, workspaceId, message: `workspace "${workspaceId}" is not registered` };
-      }
-
-      const matterResolver = getMatterResolver?.();
-      if (matterResolver === undefined) {
-        return { available: false, workspaceId, message: 'the Matter resolver is not mounted' };
-      }
-
-      // The Workspace's own directory is the start, and the whole declared set is
-      // what the search covers. It is the same set the Agent walk uses, so the two
-      // reads of one Workspace cannot disagree: without a boundary this walked to
-      // the filesystem root and reported an enclosing Matter the Agent did not
-      // have, and without the *set* it reported "no Matter" for a Workspace whose
-      // Matter lives in a directory added to it.
-      //
-      // A set that cannot be read propagates rather than narrowing to one
-      // directory: "we could not list your directories" and "there is no Matter"
-      // must not look the same on the page.
-      const declared = getWorkspaceRoots?.(workspaceId);
-      const roots = Array.isArray(declared) && declared.length > 0 ? declared : [workspace.path];
-      const { facts, problem } = await matterResolver.resolvePath(workspace.path, roots);
-      const { document } = readDocument();
-      const { policy } = resolveWorkspacePolicy(document, workspaceId, now());
-
-      return {
-        available: true,
-        workspaceId,
-        // `discovered` separates "these directories have no Matter" from "the read
-        // failed": both leave `matter` null, and the page must not call the first
-        // one an error.
-        discovered: facts !== null,
-        matter: facts,
-        problem,
-        // Which directories were actually searched. The page names them when there
-        // is no Matter: "这个目录下没有 matter.yaml" is false for a Workspace that
-        // declared several directories, and it reads as a statement about a
-        // configuration the user never made.
-        searched: roots,
-        match: matchMatter({ matter: { facts, problem }, policy }),
-        // Named so the page never has to guess what the stored values were.
-        policy: { profile: policy.profile, defaultPerspective: policy.defaultPerspective },
-      };
-    },
-
     async previewInjection(args) {
       const workspaceId = String(args?.workspaceId ?? '');
       const workspace = getResolver().describe(workspaceId);
@@ -827,43 +697,14 @@ export function createOperations({
       return write({ ops, expectedRevision });
     },
 
-    /**
-     * Set one Skill's state for one Workspace.
-     *
-     * `enabled` is stored as the **absence** of an override rather than an
-     * explicit `'enabled'` value: the map records deliberate departures from the
-     * catalog, so returning a Skill to the ordinary state clears the field
-     * instead of pinning a value that would survive a change of default.
-     * `disabled` and `recommended` are both real departures and are stored.
-     *
-     * @param {any} args - `{ workspaceId, expectedRevision, skill, state }`.
-     * @returns {Promise<any>} the write outcome.
-     */
-    async setSkillState(args) {
-      const workspaceId = requireWorkspaceId(args);
-      const expectedRevision = args?.expectedRevision;
-      const skill = String(args?.skill ?? '');
-      const state = String(args?.state ?? '');
-      if (skill === '') {
-        return { saved: false, code: 'invalid-skill', message: 'no Skill name was supplied', revision: getStore().revision() ?? null };
-      }
-      if (!SKILL_STATES.includes(state)) {
-        return {
-          saved: false,
-          code: 'invalid-skill',
-          message: `unknown Skill state "${state}"; expected one of ${SKILL_STATES.join(', ')}`,
-          revision: getStore().revision() ?? null,
-        };
-      }
-      const { document } = readDocument();
-      const ops = [
-        ...versionOps(document),
-        ...ensurePolicy(document, workspaceId),
-        state === 'enabled'
-          ? unset(['workspaces', workspaceId, 'skillOverrides', skill])
-          : set(['workspaces', workspaceId, 'skillOverrides', skill], state),
-      ];
-      return write({ ops, expectedRevision });
+    /** Older clients can still connect, but cannot change global Skill policy. */
+    async setSkillState() {
+      return {
+        saved: false,
+        code: 'skill-policy-retired',
+        message: '工作区技能由目录中的 Skill 文件提供。',
+        revision: getStore()?.revision() ?? null,
+      };
     },
 
     /**
@@ -990,8 +831,7 @@ function liveAgents(agents) {
  * The preset-layer scope keys of the live Agents — the pre-0.1.7 path.
  *
  * `scopeParentOf(agent)` is the standing mount the Agent joined — an agent
- * preset's scope. The Agent's own layer is deliberately excluded: it is where
- * this plugin's disable-shadows live, and a shadow wins the name. Only valid
+ * preset's scope. This is only valid
  * when this package and the Host share one physical dsh-scope instance; see
  * {@link resolveCatalogScopes} for where that assumption breaks.
  *

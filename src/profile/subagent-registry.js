@@ -17,7 +17,7 @@
  *   capability, and a request carrying one is refused at `start` rather than
  *   accepted and ignored.
  * - {@link compileBaseTask} builds the part every backend needs: which Workspace
- *   (and Matter) this is, the caller's verbatim task, and the standing
+ *   this is, the caller's verbatim task, and the standing
  *   requirements. The `spawn` backend inherits zero parent context, so the
  *   assignment has to stand alone. The compiler supplies the parts the model
  *   cannot be trusted to remember (the effective Perspective, the workspace
@@ -100,6 +100,7 @@ export function sanitizeTemplateText(value) {
  * @param {string} [input.provider] - LLM route provider; required for `spawn`.
  * @param {string} [input.model] - LLM route model; required for `spawn`.
  * @param {string} [input.reasoningEffort] - adapter-owned effort id.
+ * @param {string} [input.agentPreset] - native DSH child preset id.
  * @param {string} [input.instructions] - supplementary working guidance.
  * @param {boolean} [input.enabled] - defaults to enabled.
  * @param {Record<string, any>} existing - the Workspace's current definitions by id.
@@ -130,6 +131,9 @@ export function createDefinition(input, existing, now) {
   };
   if (typeof input.reasoningEffort === 'string' && input.reasoningEffort.trim() !== '') {
     candidate.reasoningEffort = input.reasoningEffort.trim();
+  }
+  if (input.agentPreset !== undefined && input.agentPreset !== '') {
+    candidate.agentPreset = typeof input.agentPreset === 'string' ? input.agentPreset.trim() : input.agentPreset;
   }
   if (typeof input.instructions === 'string' && input.instructions.trim() !== '') {
     candidate.instructions = input.instructions;
@@ -219,6 +223,10 @@ export function updateDefinition(previous, patch, existing, now) {
       candidate.reasoningEffort = value.trim();
     }
   }
+  if ('agentPreset' in patch) {
+    if (patch.agentPreset === undefined || patch.agentPreset === '') delete candidate.agentPreset;
+    else candidate.agentPreset = typeof patch.agentPreset === 'string' ? patch.agentPreset.trim() : patch.agentPreset;
+  }
   if ('enabled' in patch) {
     candidate.enabled = patch.enabled === true;
   }
@@ -296,8 +304,8 @@ export function compilePersona(definition, context) {
     }。`,
   );
   lines.push(
-    '你受到当前 Workspace 的 AGENTS、Profile、Perspective、Skill、工具与权限规则的约束；' +
-      '这些规则优先于本段人设，本段人设不扩大任何权限，也不豁免任何审批。',
+    '当前工作区适用的 AGENTS.md、项目规则和工具权限优先于本段人设。工作区类型、立场和角色职责提供一般工作原则。' +
+      '具体事实、项目决定和进展以原始材料与经核实的项目记忆为准。',
   );
   lines.push('你没有父会话的历史记录，只能依据本次任务说明和你自己读到的材料工作。');
   return lines.join('\n');
@@ -390,15 +398,15 @@ export function requirementLines(domain) {
  *
  * Split out so {@link compileBaseTask} and {@link compileCodexTask} cannot drift
  * on the part that must be identical in both: the Perspective the child works
- * from, the Matter it sits inside, and the task text itself.
+ * from and the task text itself.
  *
  * @param {object} input - the framing inputs (see {@link compileBaseTask}).
  * @returns {string[]} the lines, in order.
  */
-function taskBlockLines({ task, workspaceTitle, profileLabel, perspectiveLabel, perspectiveOverridden, matter }) {
+function taskBlockLines({ task, workspaceTitle, profileLabel, perspectiveLabel, perspectiveOverridden }) {
   const body = typeof task === 'string' ? task.trim() : '';
   return [
-    '下列任务由同一工作区中的主 Agent 派遣，你没有父会话的历史，请仅依据本说明与自行读取的材料完成。',
+    '下列任务由同一工作区的主 Agent 派遣。你没有父会话的历史。请读工作区适用的 AGENTS.md，依据任务说明、原始材料与经核实的项目记忆完成。',
     '',
     `工作区：${sanitizeTemplateText(workspaceTitle)}`,
     `工作区类型：${sanitizeTemplateText(profileLabel)}`,
@@ -406,7 +414,6 @@ function taskBlockLines({ task, workspaceTitle, profileLabel, perspectiveLabel, 
       ? '工作立场：未指定'
       : `工作立场：${sanitizeTemplateText(perspectiveLabel)}`
         + (perspectiveOverridden === true ? '（本次会话指定）' : '（工作区默认）'),
-    ...matterContextLines(matter),
     '',
     '任务：',
     '"""',
@@ -433,11 +440,6 @@ function taskBlockLines({ task, workspaceTitle, profileLabel, perspectiveLabel, 
  *   session rather than the Workspace. The parent's own section states its source,
  *   so the child is told the same thing rather than being left to assume the stance
  *   is the permanent one.
- * @param {object|null} [input.matter] - the CaseBench Matter the Workspace sits
- *   inside, when one was discovered. Its fields come off a file in the user's own
- *   workspace, so every one of them is sanitized like any other user-authored text.
- * @param {'legal'|'engineering'|'general'} [input.domain] - which requirement set
- *   to append. Defaults to `legal`, the pre-0.6.0 behaviour for every definition.
  * @returns {string} the complete prompt for the child.
  */
 export function compileBaseTask(input) {
@@ -494,7 +496,6 @@ const CODEX_ENGINEERING_PRINCIPLES = Object.freeze([
  * @param {string} input.profileLabel - the Profile's display label.
  * @param {string} input.perspectiveLabel - the effective Perspective's label, or `''`.
  * @param {boolean} [input.perspectiveOverridden] - whether the stance came from the session.
- * @param {object|null} [input.matter] - the resolved Matter facts, if any.
  * @returns {string} the complete prompt for the child.
  */
 export function compileCodexTask({ definition, ...input }) {
@@ -532,36 +533,6 @@ export function compileTaskFor({ definition, ...input }) {
   return subagentBackend(definition) === 'codex'
     ? compileCodexTask({ definition, ...input, domain: 'engineering' })
     : compileSpawnTask({ ...input, domain: subagentDomain(definition) });
-}
-
-/**
- * The Matter context a child cannot recover on its own.
- *
- * A dispatched child gets no parent history, so without this it would not know
- * which matter it is working on. The **effective** stance is already the 工作立场
- * line immediately above; the Matter's **formal** role is printed here so the two
- * are adjacent and a disagreement between them is visible rather than hidden —
- * the stance in force is the one to work from, and this records what the matter
- * itself says.
- *
- * @param {object|null|undefined} matter - the resolved Matter facts, or nothing.
- * @returns {string[]} the lines to append, or `[]` when there is no Matter.
- */
-function matterContextLines(matter) {
-  if (matter === null || matter === undefined || typeof matter !== 'object') return [];
-  const field = (label, value) => {
-    const text = typeof value === 'string' ? value.trim() : '';
-    return text === '' ? null : `  ${label}：${sanitizeTemplateText(text)}`;
-  };
-  const fields = [
-    field('名称', matter.name),
-    field('Matter ID', matter.id),
-    field('类型', matter.type),
-    field('正式角色', matter.role),
-    field('程序阶段', matter.stage),
-  ].filter((line) => line !== null);
-  if (fields.length === 0) return [];
-  return ['', '案件 (Matter)：', ...fields];
 }
 
 /**

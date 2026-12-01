@@ -3,7 +3,7 @@
  * One workspace owns a record `{ path, dirs }` — `path` is the canonical main
  * workspace directory (the matching anchor the runner also uses), `dirs` are
  * the additional writable directories the workspace's sessions may read/write.
- * The record set is the plugin's ONLY persisted state; sessions whose cwd is
+ * The directory records determine grants; sessions whose cwd is
  * outside every record, or whose owning record has no dirs, keep the core
  * single-workspace behavior.
  *
@@ -11,7 +11,7 @@
  * else `~/.dsh-codex-project/dirs.db`. SQLite commits a config update in one
  * transactional write — it never depends on the temp-file + rename swap that
  * Windows can fail with EPERM when the target is briefly locked. A single
- * `workspaces` table holds one row per record; `dirs` is stored as JSON text
+ * `workspaces` table holds one row per directory record; `dirs` is stored as JSON text
  * in `dirs_json`.
  *
  * The driver is Node's built-in `node:sqlite` (`DatabaseSync`): no native
@@ -31,7 +31,7 @@
  * @module dsh-workplace-pro/dirs-config
  */
 
-import { mkdirSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -67,6 +67,21 @@ const SCHEMA = `
     workspace_id TEXT PRIMARY KEY,
     path         TEXT NOT NULL,
     dirs_json    TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS folder_sessions (
+    workspace_id TEXT NOT NULL,
+    folder       TEXT NOT NULL,
+    session_id   TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, session_id)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS folder_sessions_by_folder ON folder_sessions(workspace_id, folder);
+  CREATE TABLE IF NOT EXISTS project_leads (
+    workspace_id TEXT NOT NULL, folder TEXT NOT NULL, session_id TEXT NOT NULL,
+    strict_roles INTEGER NOT NULL, PRIMARY KEY (workspace_id, folder)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS project_work (
+    workspace_id TEXT NOT NULL, folder TEXT NOT NULL, id TEXT NOT NULL,
+    data TEXT NOT NULL, PRIMARY KEY (workspace_id, folder, id)
   ) STRICT;
 `
 
@@ -168,6 +183,92 @@ export function writeWorkspaceDirs(records: Record<string, WorkspaceDirs>): void
     }
     throw error
   }
+}
+
+/** Read Session IDs in their original binding order. */
+export function listFolderSessions(workspaceId: string, folder: string): string[] {
+  const rows = getConnection().prepare(
+    'SELECT session_id FROM folder_sessions WHERE workspace_id = ? AND folder = ? ORDER BY rowid',
+  ).all(workspaceId, folder) as Array<{ session_id: string }>
+  return rows.map(row => row.session_id)
+}
+
+/** Each Session belongs to at most one folder within this Workspace. */
+export function bindFolderSession(workspaceId: string, folder: string, sessionId: string): boolean {
+  const db = getConnection()
+  db.prepare(
+    'INSERT INTO folder_sessions (workspace_id, folder, session_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+  ).run(workspaceId, folder, sessionId)
+  const row = db.prepare('SELECT folder FROM folder_sessions WHERE workspace_id = ? AND session_id = ?')
+    .get(workspaceId, sessionId) as { folder: string } | undefined
+  return row?.folder === folder
+}
+
+export function unbindFolderSession(workspaceId: string, folder: string, sessionId: string): void {
+  getConnection().prepare('DELETE FROM folder_sessions WHERE workspace_id = ? AND folder = ? AND session_id = ?')
+    .run(workspaceId, folder, sessionId)
+}
+
+export function projectFoldersWithRecords(workspaceId: string): string[] {
+  const rows = getConnection().prepare(`
+    SELECT folder FROM folder_sessions WHERE workspace_id = ?
+    UNION SELECT folder FROM project_work WHERE workspace_id = ?
+    UNION SELECT folder FROM project_leads WHERE workspace_id = ?
+  `).all(workspaceId, workspaceId, workspaceId) as { folder: string }[]
+  return rows.map(row => row.folder)
+}
+
+export function readProjectLead(workspaceId: string, folder: string): { sessionId: string; strictRoles: boolean } | undefined {
+  const row = getConnection().prepare('SELECT session_id, strict_roles FROM project_leads WHERE workspace_id = ? AND folder = ?')
+    .get(workspaceId, folder) as { session_id: string; strict_roles: number } | undefined
+  return row === undefined ? undefined : { sessionId: row.session_id, strictRoles: row.strict_roles === 1 }
+}
+
+export function findProjectLead(sessionId: string): { workspaceId: string; folder: string; strictRoles: boolean; roleKeys?: string[] } | undefined {
+  if (!existsSync(dirsConfigPath())) return undefined
+  const row = getConnection().prepare(`
+    SELECT leads.workspace_id, leads.folder, strict_roles FROM project_leads AS leads
+    JOIN folder_sessions AS bindings USING (workspace_id, folder, session_id)
+    WHERE leads.session_id = ?
+  `).get(sessionId) as { workspace_id: string; folder: string; strict_roles: number } | undefined
+  return row === undefined ? undefined : { workspaceId: row.workspace_id, folder: row.folder, strictRoles: row.strict_roles === 1,
+    roleKeys: readProjectRoleKeys(row.workspace_id, row.folder) }
+}
+
+export function saveProjectLead(workspaceId: string, folder: string, sessionId: string, strictRoles: boolean, roleKeys?: string[]): void {
+  const db = getConnection()
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    db.prepare(`
+      INSERT INTO project_leads VALUES (?, ?, ?, ?)
+      ON CONFLICT (workspace_id, folder) DO UPDATE SET session_id = excluded.session_id, strict_roles = excluded.strict_roles
+    `).run(workspaceId, folder, sessionId, Number(strictRoles))
+    saveProjectWork(workspaceId, folder, { id: `root:${sessionId}`, kind: 'root', sessionId })
+    if (roleKeys !== undefined || !strictRoles) saveProjectWork(workspaceId, folder, { id: 'roles', kind: 'roles', keys: roleKeys })
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+export function readProjectWork<T>(workspaceId: string, folder: string): T[] {
+  const rows = getConnection().prepare('SELECT data FROM project_work WHERE workspace_id = ? AND folder = ? ORDER BY rowid')
+    .all(workspaceId, folder) as { data: string }[]
+  return rows.map(row => JSON.parse(row.data) as T)
+}
+
+export function readProjectRoleKeys(workspaceId: string, folder: string): string[] | undefined {
+  const row = getConnection().prepare("SELECT data FROM project_work WHERE workspace_id = ? AND folder = ? AND id = 'roles'")
+    .get(workspaceId, folder) as { data: string } | undefined
+  return row === undefined ? undefined : (JSON.parse(row.data) as { keys?: string[] }).keys
+}
+
+export function saveProjectWork<T extends { id: string }>(workspaceId: string, folder: string, record: T): void {
+  getConnection().prepare(`
+    INSERT INTO project_work VALUES (?, ?, ?, ?)
+    ON CONFLICT (workspace_id, folder, id) DO UPDATE SET data = excluded.data
+  `).run(workspaceId, folder, record.id, JSON.stringify(record))
 }
 
 /** A local existence probe so the match helpers never touch the DB handle. */

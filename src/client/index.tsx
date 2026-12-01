@@ -1,3 +1,8 @@
+import type { FolderSessionNavigation } from './folder-sessions.tsx'
+import { mountFolderSplit, type SplitLayout, type SplitSessionService } from './folder-session-split.tsx'
+import { mountProjectBoard } from './project-board.tsx'
+import { createProjectBoardApi } from './api.ts'
+import type { ProjectTask } from '../project-board-types.ts'
 /**
  * dsh-workplace-pro client half (merged 2026-10).
  *
@@ -6,7 +11,7 @@
  *   locale dictionaries) — the manage dialog reads feature flags and stored
  *   configuration through it even with a feature off;
  * - the 管理工作区 / 打开本地目录 entries in the native workspace 「…」 menu
- *   (DOM-level injection, self-healing) — the ONE configuration entry point;
+ *   (DOM-level injection, self-healing) — also available from 工作区总览;
  * - the manage dialog itself: four tabs (目录 | 配置 | 技能 | 子智能体) plus
  *   module switches live on the native plugin settings page.
  *
@@ -27,13 +32,7 @@
  * @module dsh-workplace-pro/client
  */
 
-import { createElement, type ReactNode } from 'react'
-import { FileTypeIcon } from '@deepseek-ai/dsh-client-ui-primitives'
-
-/** 胶囊沿用宿主文件夹图标和颜色，避免另设装饰色。 */
-function ProjectFolderGlyph({ size, className }: { size?: number; className?: string }): ReactNode {
-  return createElement(FileTypeIcon, { kind: 'folder' as const, size, className })
-}
+import { createElement } from 'react'
 
 import type {
   ClientSlotsService,
@@ -49,6 +48,7 @@ import { runtimeContextFor } from './runtime-context.ts'
 import { PROJECT_KIND_PROJECT, productFileAddress } from './resource-address.ts'
 import { samePath } from './paths.ts'
 import { ProjectTab } from './project-tab.tsx'
+import { ProjectFolderIcon } from './project-folder-icon.tsx'
 import { injectStyles } from './styles.ts'
 import { ModuleSettings } from './module-settings.tsx'
 import { mountProfileMentions, mountProfileRuntime, unwrap } from './profile/index.js'
@@ -116,14 +116,15 @@ export function apply(ctx: Context): void {
   // The unified configuration entry: 打开本地目录 + 管理工作区 in the native
   // workspace 「…」 menu, and the four-tab manage dialog. Always mounted —
   // with both modules off it still shows the preserved workspace and disabled notices.
-  mount('workspace … menu entry', () => mountWorkspaceMenuManageEntry({
-    workspaces: ctx.workspaces,
-    api,
-    profile: {
-      getRemote: () => profileRemote,
-      locale: (ctx as any).locale,
-    },
-  }))
+  let management: ReturnType<typeof mountWorkspaceMenuManageEntry> | undefined
+  mount('workspace … menu entry', () => {
+    management = mountWorkspaceMenuManageEntry({
+      workspaces: ctx.workspaces,
+      api,
+      profile: { getRemote: () => profileRemote, locale: (ctx as any).locale },
+    })
+    return management.dispose
+  })
 
   // ── feature-gated surfaces ────────────────────────────────────────────────
   //
@@ -141,7 +142,7 @@ export function apply(ctx: Context): void {
     let reading = false
     const refresh = async (): Promise<void> => {
       // 慢通道也保持单次读取，避免轮询不断使尚未返回的响应失效。
-      if (!alive || reading) return
+      if (!alive || reading || document.visibilityState === 'hidden') return
       reading = true
       const ticket = ++request
       let flags: any
@@ -185,10 +186,36 @@ export function apply(ctx: Context): void {
       const tabs = ctx.sidebarRightTabs
       const sidebar = ctx.sidebarRight
       const slots: ClientSlotsService | undefined = ctx.slots
+      let overview: ReturnType<typeof mountProjectBoard> | undefined
+      if (slots !== undefined) mount('工作区总览', () => {
+        const layout = probeService(ctx, 'layout') as SplitLayout | undefined
+        const uiWorkspace = probeService(ctx, 'uiWorkspace') as {
+          openSession(target: string | NonNullable<ProjectTask['child']>): void
+        } | undefined
+        const sessions = probeService(ctx, 'sessions') as { list?: Parameters<typeof mountProjectBoard>[2]['sessions'] } | undefined
+        const uiSession = probeService(ctx, 'uiSession') as { sessionStatus?: FolderSessionNavigation['status'] } | undefined
+        if (typeof layout?.selectPanel !== 'function' || typeof uiWorkspace?.openSession !== 'function') return
+        overview = mountProjectBoard(slots, layout, {
+          api: createProjectBoardApi(), workspaces: ctx.workspaces.list, sessions: sessions?.list, status: uiSession?.sessionStatus,
+          openSession: id => uiWorkspace.openSession(id),
+          openChild: child => uiWorkspace.openSession(child),
+          manageWorkspace: management?.openDialog,
+        })
+        return () => { overview?.dispose(); overview = undefined }
+      })
       if (tabs === undefined || sidebar === undefined || slots === undefined) {
         console.warn('[dsh-workplace-pro] right sidebar services unavailable; 项目文件夹 tab not registered')
         return
       }
+
+      let split: ReturnType<typeof mountFolderSplit> | undefined
+      mount('文件夹会话双窗', () => {
+        const layout = probeService(ctx, 'layout') as SplitLayout | undefined
+        const sessions = probeService(ctx, 'sessions') as SplitSessionService | undefined
+        if (typeof layout?.selectPanel !== 'function' || typeof sessions?.retain !== 'function') return
+        split = mountFolderSplit(slots, layout, sessions)
+        return () => { split?.dispose(); split = undefined }
+      })
 
       // --- the project tree page -------------------------------------------
       // A page type: no `patterns`, so it is opened by kind alone.
@@ -202,7 +229,7 @@ export function apply(ctx: Context): void {
           order: 20,
           title: () => '项目文件夹',
           description: () => '主工作区与共享目录的文件树',
-          icon: ProjectFolderGlyph,
+          icon: ProjectFolderIcon,
         }],
       }))
       mount('项目文件夹 tab body', () => slots.register(
@@ -210,6 +237,41 @@ export function apply(ctx: Context): void {
         (props: SidebarTabStandardProps) => {
           const { useSessions, sessionId } = props
           const cwd = useSessions(sessions => sessions.byId[sessionId]?.cwd)
+          const uiWorkspace = probeService(ctx, 'uiWorkspace') as { openSession(id: string): void } | undefined
+          const uiSession = probeService(ctx, 'uiSession') as { sessionStatus?: FolderSessionNavigation['status'] } | undefined
+          const sessions = probeService(ctx, 'sessions') as SplitSessionService | undefined
+          const conversation = probeService(ctx, 'conversation') as {
+            input?: { requestDraftInitialization(binding: unknown, options: {
+              prompt: string; whenDraftExists: 'keep'
+            }): 'applied' | 'preserved' | 'blocked' }
+          } | undefined
+          const draftInput = conversation?.input
+          const sessionNavigation: FolderSessionNavigation | undefined = typeof uiWorkspace?.openSession !== 'function'
+            ? undefined
+            : {
+              openSession: id => uiWorkspace.openSession(id),
+              workspaceList: ctx.workspaces.list,
+              useSessions,
+              openSplit: split?.show,
+              openHandoff: typeof sessions?.retain === 'function' && typeof draftInput?.requestDraftInitialization === 'function'
+                ? (id, file) => {
+                  const reference = sessions.retain(id, { source: 'workplaceFolderHandoff' })
+                  try {
+                    void reference.ready.catch(() => {})
+                    const result = draftInput.requestDraftInitialization(reference.binding, {
+                      prompt: `请先阅读当前目录下的交接文件 ${JSON.stringify(file)}，据此继续任务。遇到事实、决定或下一步不明确的地方，请先核对文件或向我确认。`,
+                      whenDraftExists: 'keep',
+                    })
+                    if (result !== 'applied') throw new Error('原生会话已创建，但未能填入交接草稿。可从列表打开该会话。')
+                    uiWorkspace.openSession(id)
+                  } finally {
+                    reference.release()
+                  }
+                }
+                : undefined,
+              status: uiSession?.sessionStatus,
+            }
+
           return guarded('项目文件夹', createElement(ProjectTab, {
             // The tree's 引用到对话 inserts into the composer, so it needs the
             // RUNTIME context — not this plugin's service context. See
@@ -218,6 +280,8 @@ export function apply(ctx: Context): void {
             api,
             sessionId,
             cwd,
+            sessionNavigation,
+            openOverview: overview?.show,
             // The first-time 添加目录 has no record to read an id from, so the id
             // comes from the client workspace registry by path — the same
             // resolution the host does for `/adddir`.
@@ -239,12 +303,14 @@ export function apply(ctx: Context): void {
     }
     void refresh()
     const onFeatures = (): void => { void refresh() }
+    document.addEventListener('visibilitychange', onFeatures)
     window.addEventListener('dsh-workplace-pro:features', onFeatures)
     // Also observes writes made in other windows and reconnects, using the
     // always-on public Remote read rather than assuming a broadcast contract.
     const timer = window.setInterval(onFeatures, 2000)
     permanentMount('feature observer', () => () => {
       window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onFeatures)
       window.removeEventListener('dsh-workplace-pro:features', onFeatures)
     })
   })

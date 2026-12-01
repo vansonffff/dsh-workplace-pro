@@ -85,7 +85,6 @@ function build({ policy = {}, agents = [], registrySessions = [] } = {}) {
       describe: (id) => (id === workspace.id ? workspace : undefined),
       workspaceIdForAgent: (agent) => (agents.includes(agent) ? workspace.id : undefined),
     }),
-    getMatterResolver: () => undefined,
     getCatalog: () => undefined,
     getSkills: () => undefined,
     getAgents: () => ({ list: () => agents }),

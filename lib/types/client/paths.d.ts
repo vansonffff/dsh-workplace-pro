@@ -12,6 +12,8 @@ export declare function basename(path: string): string;
  * platform's case convention (Windows paths compare case-insensitively).
  */
 export declare function samePath(a: string, b: string): boolean;
+/** Whether an absolute path is a descendant of the given directory. */
+export declare function isPathInside(root: string, path: string): boolean;
 /**
  * A slash-joined, `..`-normalized path from `from` to `target` (no node:path).
  * Cross-drive (no common prefix, e.g. `C:\…` vs `D:\…`) or unrelated paths

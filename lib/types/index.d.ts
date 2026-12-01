@@ -32,12 +32,12 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
     enabled: Schema<boolean, boolean, "defined">;
     /** Per-half runtime switches (volatile: applied live, no remount). */
     features: Schema<Schemastery.ObjectS<NoInfer<{
-        /** Workspace Composition: prompt sections, skill policy, subagent tool/commands, dialog tabs 2-4. */
+        /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
         profile: Schema<boolean, boolean, "volatile-defined">;
         /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
-        /** Workspace Composition: prompt sections, skill policy, subagent tool/commands, dialog tabs 2-4. */
+        /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
         profile: Schema<boolean, boolean, "volatile-defined">;
         /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
@@ -49,12 +49,12 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
     enabled: Schema<boolean, boolean, "defined">;
     /** Per-half runtime switches (volatile: applied live, no remount). */
     features: Schema<Schemastery.ObjectS<NoInfer<{
-        /** Workspace Composition: prompt sections, skill policy, subagent tool/commands, dialog tabs 2-4. */
+        /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
         profile: Schema<boolean, boolean, "volatile-defined">;
         /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
-        /** Workspace Composition: prompt sections, skill policy, subagent tool/commands, dialog tabs 2-4. */
+        /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
         profile: Schema<boolean, boolean, "volatile-defined">;
         /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;

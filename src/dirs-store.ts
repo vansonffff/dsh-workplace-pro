@@ -20,7 +20,7 @@ import type { WorkspaceDirs } from './dirs-config.ts'
 export class DirsStoreError extends Error {
   constructor(
     /** `not-found` (unknown workspace), `invalid` (bad shape/missing dir), or `forbidden` (fence). */
-    public readonly code: 'not-found' | 'invalid' | 'forbidden',
+    public readonly code: 'not-found' | 'invalid' | 'forbidden' | 'conflict',
     message: string,
   ) {
     super(message)
@@ -31,7 +31,7 @@ export class DirsStoreError extends Error {
 /** The host workspace registry face (structural; see @deepseek-ai/dsh-workspace). */
 export interface WorkspaceRegistryFace {
   /** Fresh ordered workspace projection (canonical paths). */
-  list(): Array<{ id: string; path: string }>
+  list(): Array<{ id: string; path: string; sessionIds?: readonly string[] }>
 }
 
 // The npm cordis instance in this plugin's dependency graph does not see the

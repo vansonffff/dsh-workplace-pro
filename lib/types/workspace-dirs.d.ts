@@ -27,6 +27,7 @@
  * @module dsh-workplace-pro/workspace-dirs
  */
 import type { Context } from '@deepseek-ai/cordis';
+import { findProjectLead } from './dirs-config.ts';
 import type { AdditionalDirs } from './dirs-config.ts';
 /** The service name consumers read (`ctx.workspaceDirs`). */
 export declare const WORKSPACE_DIRS_SERVICE = "workspaceDirs";
@@ -43,6 +44,7 @@ export interface WorkspaceDirsFace {
      * @returns the additional dirs, or undefined when no record exists.
      */
     dirsFor(workspaceId: string): AdditionalDirs | undefined;
+    projectLeadFor?(sessionId: string): ReturnType<typeof findProjectLead>;
 }
 declare module '@deepseek-ai/cordis' {
     interface Context {

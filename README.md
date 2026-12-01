@@ -6,12 +6,12 @@ DeepSeek Harness 的工作区插件：**一个包、两个可开关的半边、�
 
 | 来源 | 现在是什么 |
 |---|---|
-| `dsh-workspace-profile` | **profile 半边** — 工作区组合：Profile / 默认立场 / Skill 策略 / 可复用子代理定义 |
+| `dsh-workspace-profile` | **profile 半边** — 工作区组合：Profile / 默认立场 / 工作区技能 / 可复用子代理定义 |
 | `dsh-multi-project` | **multiProject 半边** — 多根共享：附加可写目录、`add_dir`、沙箱 seam、fs 写入授权、上下文提醒 |
 
 ## 入口与开关
 
-- **唯一的配置入口**：左侧栏工作区行的 `…` → **管理工作区**（对话框）。设置页不再有「工作区」分区。
+- **管理工作区**：左侧栏工作区行的 `…` 和工作区总览的 `…` 都打开同一个配置对话框。
 - **对话框**：横向四个 tab —— `目录`（multiProject 半边）｜`配置`｜`技能`｜`子智能体`（profile 半边）。
 - **模块开关**：**插件 → dsh-workplace-pro → 配置**中的两个开关（`多目录` / `工作区配置`），使用宿主 `configForms` 配置服务和原生 Switch 控件。开关是**行配置的 volatile 字段**：保存成功后 Host 同步挂卸对应注册，无需重启；当前窗口保存后重读状态，其他窗口按约 2 秒轮询同步（另计请求耗时）。关闭动作不取消已在执行的请求/任务，**已保存的配置不动**。
 
@@ -38,9 +38,14 @@ pnpm check:generated    # 构建后与 HEAD 比较：lib/ 与 Remote 无漂移
 
 - **产物入库**：`lib/` 是 profile 用 `link:` 加载的东西本身，不是"发布时再生成"的中间物。
 - 门禁要看退出码，别用 `| tail` 把失败洗掉。
+- 发布检查 `RELEASE_CHECK=1` 使用 `DSH_WORKPLACE_CLIENT_DATA_DENYLIST` 指定仓库外的本地 JSON 字符串数组，逐项排查敏感标识。
 - 开发/CI 固定 Node 24.14.0 与 pnpm 11.21.0；CI 在 Linux 与 macOS 运行类型检查、两套测试、构建和 committed 产物漂移门禁。临时目录夹具按真实路径规范化，macOS 不再豁免路径失败。
 
 ## 架构
+
+工作区类型和立场由 Workplace Pro 的工作区配置提供，适用的 `AGENTS.md` 和项目规则决定具体做法，原始材料与经核实的项目记忆提供事实、决定和进展依据。CaseBench 的案件资料可由用户按需引用，工作区配置和派遣独立运行。
+
+「添加子 Agent」提供五种内置模板：规划师、主力码农、复合校验、律师助理和诉讼合伙人。模板预填新建表单，用户可在保存前调整。已有子代理继续使用各自已保存的角色配置。
 
 ### Profile 法律文书语体
 
@@ -53,11 +58,21 @@ pnpm check:generated    # 构建后与 HEAD 比较：lib/ 与 Remote 无漂移
 文件缺失或读取失败时告警并省略该块，继续使用原有 Profile；AGENTS.md、项目规则、工具权限、审批与沙箱仍优先。
 **修改规则或更新插件后，需要重启 DSH Host 才能生效**（本地源码安装须先构建）。
 配置方式、`/perspective`、Subagent、Skill 推荐及注入状态显示保持原有契约。
+
+「工作区技能」显示宿主在工作区根目录的 `.dsh/skills` 与 `.agents/skills` 中发现的技能。例如 `.agents/skills/my-workflow/SKILL.md`。DSH 将技能摘要加入会话目录，在任务需要时通过原生 `skill` 工具加载正文。会话预设需要提供 DSH 的文件系统技能与技能工具。会话进入独立 Git 仓库时，技能发现使用宿主识别的项目根目录。
+
+旧开关记录保留在配置文档中，启用和禁用值停止生效。宿主统一处理全局技能与工作区技能的发现和同名优先级。
+
+在「项目文件夹」右键主工作区根目录或其子目录，选择「文件夹会话」。可以关联当前或已有会话、打开已关联的原生会话、解除关联，或在该目录新建会话。每个目录可关联多个会话，一个会话在同一工作区对应一个目录。关联已有会话只保存目录关系。新建会话通过宿主设定实际工作目录，同时保留原生工作区归属。解除关联只删除目录关系，会话仍可通过 DSH 打开。关联至少两个会话后可选「双窗查看」，两侧使用宿主原生聊天，各自处理历史、草稿和发送。每个文件夹上次选择的会话组合保存在本机，重新打开双窗时恢复。「从交接文件新建」接受该文件夹内已有文件的相对路径，在全新会话中填入引用该文件的草稿，由用户确认发送。
+
+从左栏「工作区总览」查看项目任务，列表第一行「根目录」管理明确归属到根目录的会话与任务。也可在右栏「项目文件夹」右键根目录或其子目录，选「在总览中查看」，打开目录所属的项目。可直接新建、关联、指定项目主会话和选用工作区子代理角色。启用官方 Team 后，主会话可通过 `workspace_subagent` 的 `team_task_id` 派遣已就绪的任务。官方 Team 完成的任务进入「待验收」。`workspace_project_delegate` 用于主会话交办到独立的普通项目会话，首次可新建，之后可通过会话 ID 续派。开发与验收范围见 [工作区项目总览开发计划](docs/project-overview-plan.md)。
+
+
 加载与预览契约、人工验收用例见 [Profile 语体契约](docs/profile-writing-style.md)。
 
 - 两个独立旧包 `dsh-multi-project` 与 `dsh-workspace-profile` 已弃用，暂不维护。本仓库中的模块是当前实现的维护入口；保留旧服务名、Remote 命名空间和 URL 是为了维持对外契约，不代表依赖或继续维护旧包。
 - **host 半边**（`src/index.ts`）：按 `config.features` 挂载两个半边；`loader/volatile-update` 上重读开关并做 diff；监听使用 `global`，以配置对象身份筛选所属实例，兼容静态 inject 产生的依赖子 fiber。
-  - `mountProfileHost`（`src/profile/`，原 dsh-workspace-profile 的 ESM JS 模块）：settings 文档与 Remote 服务**常驻**（关掉半边也要能读配置）；提示词 section、`workspace_subagent`、`/agent` `/perspective`、Skill 策略、会话立场存储随开关挂/卸。
+  - `mountProfileHost`（`src/profile/`，原 dsh-workspace-profile 的 ESM JS 模块）：settings 文档与 Remote 服务**常驻**（关掉半边也要能读配置）；提示词 section、`workspace_subagent`、`/agent` `/perspective`、会话立场存储随开关挂/卸。
   - `mountMultiProjectHost`（`src/multi-project-host.ts`）：`/codex-project/api` 路由、`add_dir`、`/adddir`、沙箱 seam、fs 写入授权、上下文提醒、`workspaceDirs` 服务随开关挂/卸。
 - **client 半边**（`src/client/`）：`index.tsx` 常驻注册「管理工作区」菜单注入与对话框，并通过常驻 Remote 读取和定时同步开关状态，动态挂卸客户端入口（右栏「项目文件夹」tab/胶囊、Files 头 `⋯`、两个 `@` 源）；`workspace-dialog.tsx` 是四 tab 对话框；`profile/index.js` 仅导出公共入口。实现按 tokens/styles、copy、helpers/select、templates、mentions、section/skills/subagents/injection 和 runtime 物理分模块，组件逻辑保持。
 - **Remote**：命名空间 `workspaceProfile`；唯一契约源是 `src/profile/remote/invocations.js`。Host 直接派生，构建生成 `typert.remote-client.js`，浏览器打包同一生成产物，禁止手工复制清单。`features`（读）与 `setFeature`（volatile 写、带 revision 围栏）是合并新增的两个方法。

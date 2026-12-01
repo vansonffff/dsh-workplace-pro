@@ -1,7 +1,8 @@
 /** 项目文件接口的真实路径围栏；未创建的文件按最近现存祖先解析。 */
 import { lstat, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { isPathUnder } from './containment.ts'
+import { WORKSPACE_ROOT_FOLDER } from './project-board-types.ts'
 
 /** 解析真实目标；拒绝相对路径、悬空链接和无法遍历的祖先。 */
 export async function canonicalProjectTarget(path: string): Promise<string | undefined> {
@@ -38,4 +39,15 @@ export async function fencedProjectTarget(path: string, roots: readonly string[]
     if (canonicalRoot !== undefined && await isPathUnder(target, canonicalRoot)) return target
   }
   return undefined
+}
+
+/** Resolve an existing directory and its binding key within the primary workspace. */
+export async function resolveWorkspaceFolder(root: string, path: string): Promise<{ path: string; folder: string } | undefined> {
+  const canonicalRoot = await realpath(root).catch(() => undefined)
+  if (canonicalRoot === undefined) return undefined
+  const target = await fencedProjectTarget(path, [canonicalRoot])
+  if (target === undefined || !(await stat(target).catch(() => undefined))?.isDirectory()) return undefined
+  const folder = relative(canonicalRoot, target)
+  if (folder === '..' || folder.startsWith('..' + sep) || isAbsolute(folder)) return undefined
+  return { path: target, folder: folder || WORKSPACE_ROOT_FOLDER }
 }

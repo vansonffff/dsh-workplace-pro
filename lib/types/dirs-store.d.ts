@@ -14,10 +14,10 @@ import type { WorkspaceDirs } from './dirs-config.ts';
 /** A mutation/query failure: invalid request, unknown workspace, or a fenced path. */
 export declare class DirsStoreError extends Error {
     /** `not-found` (unknown workspace), `invalid` (bad shape/missing dir), or `forbidden` (fence). */
-    readonly code: 'not-found' | 'invalid' | 'forbidden';
+    readonly code: 'not-found' | 'invalid' | 'forbidden' | 'conflict';
     constructor(
     /** `not-found` (unknown workspace), `invalid` (bad shape/missing dir), or `forbidden` (fence). */
-    code: 'not-found' | 'invalid' | 'forbidden', message: string);
+    code: 'not-found' | 'invalid' | 'forbidden' | 'conflict', message: string);
 }
 /** The host workspace registry face (structural; see @deepseek-ai/dsh-workspace). */
 export interface WorkspaceRegistryFace {
@@ -25,6 +25,7 @@ export interface WorkspaceRegistryFace {
     list(): Array<{
         id: string;
         path: string;
+        sessionIds?: readonly string[];
     }>;
 }
 declare module '@deepseek-ai/cordis' {

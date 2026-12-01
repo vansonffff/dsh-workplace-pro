@@ -5,6 +5,7 @@
  * on a non-2xx response.
  * @module dsh-workplace-pro/client/api
  */
+import type { ProjectBoardChange, ProjectBoardSnapshot } from '../project-board-types.ts';
 /** A failed dirs call: HTTP status plus the host's error message. */
 export declare class SpacesApiError extends Error {
     readonly status: number;
@@ -62,8 +63,24 @@ export interface UploadFile {
     /** Base64-encoded file bytes. */
     contentBase64: string;
 }
+export type FolderSessionChange = {
+    action: 'create';
+    handoffFile?: string;
+} | {
+    action: 'bind' | 'unbind';
+    sessionId: string;
+};
 /** The dirs API surface. */
 export interface SpacesApi {
+    folderSessions(workspaceId: string, path: string): Promise<{
+        ids: string[];
+        canCreate: boolean;
+    }>;
+    changeFolderSession(workspaceId: string, path: string, change: FolderSessionChange): Promise<{
+        ids: string[];
+        sessionId?: string;
+        handoffFile?: string;
+    }>;
     /** One workspace's additional dirs. */
     getDirs(workspaceId: string): Promise<string[]>;
     /** Replace one workspace's additional dirs. */
@@ -112,5 +129,11 @@ export interface SpacesApi {
     /** Raw media URL that forces a download disposition. */
     downloadUrl(cwd: string, path: string): string;
 }
+export declare function createProjectBoardApi(base?: string): {
+    read(workspaceId: string, folder: string, models: boolean): Promise<ProjectBoardSnapshot>;
+    change(workspaceId: string, projectPath: string, action: ProjectBoardChange): Promise<{
+        sessionId?: string;
+    }>;
+};
 /** Create the dirs API client against one base path. */
 export declare function createSpacesApi(base?: string): SpacesApi;

@@ -37,6 +37,7 @@
 import { type ReactNode } from 'react';
 import type { SpacesApi } from './api.ts';
 import type { ClientRuntimeContext } from './context.ts';
+import { type FolderSessionNavigation } from './folder-sessions.tsx';
 /** The tab's render props: the client ctx, the dirs API, the Session it belongs
  *  to, and how to open a file's preview (into a separate sidebar tab). */
 export interface ProjectTabProps {
@@ -50,6 +51,8 @@ export interface ProjectTabProps {
     openPreview: (path: string) => void;
     /** This Session's workspace id, for the first-time 添加目录 (before any record exists). */
     resolveWorkspaceId: (cwd: string) => string | undefined;
+    sessionNavigation?: FolderSessionNavigation;
+    openOverview?: (workspaceId: string, path: string) => void;
 }
 /**
  * The 项目文件夹 tree-only tab body.

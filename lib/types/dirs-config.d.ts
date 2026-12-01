@@ -3,7 +3,7 @@
  * One workspace owns a record `{ path, dirs }` — `path` is the canonical main
  * workspace directory (the matching anchor the runner also uses), `dirs` are
  * the additional writable directories the workspace's sessions may read/write.
- * The record set is the plugin's ONLY persisted state; sessions whose cwd is
+ * The directory records determine grants; sessions whose cwd is
  * outside every record, or whose owning record has no dirs, keep the core
  * single-workspace behavior.
  *
@@ -11,7 +11,7 @@
  * else `~/.dsh-codex-project/dirs.db`. SQLite commits a config update in one
  * transactional write — it never depends on the temp-file + rename swap that
  * Windows can fail with EPERM when the target is briefly locked. A single
- * `workspaces` table holds one row per record; `dirs` is stored as JSON text
+ * `workspaces` table holds one row per directory record; `dirs` is stored as JSON text
  * in `dirs_json`.
  *
  * The driver is Node's built-in `node:sqlite` (`DatabaseSync`): no native
@@ -68,6 +68,28 @@ export declare function loadWorkspaceDirs(): Record<string, WorkspaceDirs>;
  * @param records - the full record map to persist.
  */
 export declare function writeWorkspaceDirs(records: Record<string, WorkspaceDirs>): void;
+/** Read Session IDs in their original binding order. */
+export declare function listFolderSessions(workspaceId: string, folder: string): string[];
+/** Each Session belongs to at most one folder within this Workspace. */
+export declare function bindFolderSession(workspaceId: string, folder: string, sessionId: string): boolean;
+export declare function unbindFolderSession(workspaceId: string, folder: string, sessionId: string): void;
+export declare function projectFoldersWithRecords(workspaceId: string): string[];
+export declare function readProjectLead(workspaceId: string, folder: string): {
+    sessionId: string;
+    strictRoles: boolean;
+} | undefined;
+export declare function findProjectLead(sessionId: string): {
+    workspaceId: string;
+    folder: string;
+    strictRoles: boolean;
+    roleKeys?: string[];
+} | undefined;
+export declare function saveProjectLead(workspaceId: string, folder: string, sessionId: string, strictRoles: boolean, roleKeys?: string[]): void;
+export declare function readProjectWork<T>(workspaceId: string, folder: string): T[];
+export declare function readProjectRoleKeys(workspaceId: string, folder: string): string[] | undefined;
+export declare function saveProjectWork<T extends {
+    id: string;
+}>(workspaceId: string, folder: string, record: T): void;
 /**
  * Canonicalize one directory, failing loud when it does not exist.
  * @param label - what the directory is, for the error.

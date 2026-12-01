@@ -22,6 +22,8 @@ import { defineAddDirTool } from './add-dir.ts'
 import type { AddDirToolDeps } from './add-dir.ts'
 import { defineAdddirCommand } from './adddir-command.ts'
 import type { CommandsServiceFace, DirectoryPickerServiceFace } from './adddir-command.ts'
+import { ProjectBoardHost } from './project-board-host.ts'
+import { registerProjectBoardTools } from './project-board-tools.ts'
 
 /** Canonicalize a registry path (vanished → undefined). */
 function canonicalOf(path: string): string | undefined {
@@ -61,13 +63,14 @@ export function mountMultiProjectHost(ctx: Context): FeatureGate {
 
   const mount = (): void => {
     const store = new DirsStore()
+    const projectBoard = new ProjectBoardHost(ctx, ctx.workspaceRegistry)
 
     // Publish the additional-dir model to sibling plugins (read-only). The
     // record set is this plugin's private store, so the derivation of roots
     // from it is offered here rather than duplicated in every consumer that
-    // needs to know which directories a workspace covers — the profile half
-    // reads it to find a CaseBench `matter.yaml` that may live in an added
-    // directory. Provided on a dedicated sub-fiber so withdrawal unpublishes
+    // needs to know which directories a workspace covers. The profile half also
+    // checks the current project lead and its role restrictions here.
+    // Provided on a dedicated sub-fiber so withdrawal unpublishes
     // the service (ctx.provide ties the registration to the owning fiber).
     handles.push(ctx.inject([], (scoped) => {
       provideWorkspaceDirs(scoped)
@@ -80,7 +83,7 @@ export function mountMultiProjectHost(ctx: Context): FeatureGate {
       ctx.logger.warn('dsh-workplace-pro: legacy migration failed: %o', error)
     }
 
-    handles.push(mountDirsHttp(ctx, store, ctx.workspaceRegistry))
+    handles.push(mountDirsHttp(ctx, store, ctx.workspaceRegistry, projectBoard))
 
     // Seed/refresh model-facing context: fold a <system-reminder> only when
     // the directory set changed since the last injection (dedup via the real
@@ -122,6 +125,7 @@ export function mountMultiProjectHost(ctx: Context): FeatureGate {
     const tool = defineAddDirTool(deps)
     handles.push(ctx.inject(['tools'], (scoped) => {
       scoped.effect(() => scoped.tools.register(tool), 'dsh-workplace-pro: add_dir tool')
+      scoped.effect(() => registerProjectBoardTools(scoped, projectBoard), 'dsh-workplace-pro: project delegation tools')
     }))
 
     // Register the /adddir human command (the add_dir tool's operator-facing

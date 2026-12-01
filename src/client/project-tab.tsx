@@ -35,13 +35,12 @@
  * @module dsh-workplace-pro/client/project-tab
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import {
   classifyFileType,
   FileTypeIcon,
   IconCopyOutlineRegular,
   IconDownloadOutlineRegular,
-  IconFolderCloseRegular,
   IconFolderOpenRegular,
   IconFolderOpenOutlineRegular,
   IconLinkOutlineRegular,
@@ -50,6 +49,7 @@ import {
   IconRightUpOutlineRegular,
   IconSearchOutlineRegular,
   IconWarningOutlineRegular,
+  IconWorkspaceTreeOutlineRegular,
   Menu,
   writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -58,8 +58,10 @@ import type { ProjectEntry, ProjectListing, ProjectSearchResult, ProjectView, Sp
 import type { ClientRuntimeContext, SidebarTabScope } from './context.ts'
 import { insertFileReference } from './file-reference.ts'
 import { injectStyles } from './styles.ts'
+import { FolderSessions, type FolderSessionNavigation } from './folder-sessions.tsx'
 import { FolderPicker } from './folder-picker.tsx'
-import { basename, relativePath, resolvePath, samePath } from './paths.ts'
+import { basename, isPathInside, relativePath, resolvePath, samePath } from './paths.ts'
+import { ProjectFolderIcon } from './project-folder-icon.tsx'
 
 /** The tab's render props: the client ctx, the dirs API, the Session it belongs
  *  to, and how to open a file's preview (into a separate sidebar tab). */
@@ -74,6 +76,8 @@ export interface ProjectTabProps {
   openPreview: (path: string) => void
   /** This Session's workspace id, for the first-time 添加目录 (before any record exists). */
   resolveWorkspaceId: (cwd: string) => string | undefined
+  sessionNavigation?: FolderSessionNavigation
+  openOverview?: (workspaceId: string, path: string) => void
 }
 
 /** One top-level project root. */
@@ -90,7 +94,7 @@ type RowMenuState = { path: string; isFile: boolean; x: number; y: number } | nu
  * @param props - the client ctx, the dirs API, the Session identity, and openPreview.
  */
 export function ProjectTab(props: ProjectTabProps): ReactNode {
-  const { ctx, api, sessionId, cwd, openPreview, resolveWorkspaceId } = props
+  const { ctx, api, sessionId, cwd, openPreview, resolveWorkspaceId, sessionNavigation, openOverview } = props
   // The reference insert works in the (session, cwd) pair; memoized so the
   // right-click callback keeps a stable identity across renders.
   const scope: SidebarTabScope = useMemo(() => ({ sessionId, cwd }), [sessionId, cwd])
@@ -107,6 +111,24 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
   const [copiedPath, setCopiedPath] = useState<string | null>(null)
   /** The open context menu: the target row path plus the cursor position. */
   const [rowMenu, setRowMenu] = useState<RowMenuState>(null)
+  const folderKey = JSON.stringify([sessionId, cwd])
+  const [sessionFolder, setSessionFolder] = useState<string | null>(() => sessionFolders.get(folderKey) ?? null)
+  useEffect(() => { setSessionFolder(sessionFolders.get(folderKey) ?? null) }, [folderKey])
+  const selectSessionFolder = (path: string | null): void => {
+    if (path === null) sessionFolders.delete(folderKey)
+    else sessionFolders.set(folderKey, path)
+    setSessionFolder(path)
+  }
+  const workspaceList = sessionNavigation?.workspaceList
+  const subscribeWorkspaces = useCallback((listener: () => void) => workspaceList?.subscribe(listener) ?? (() => {}), [workspaceList])
+  const workspaceSnapshot = useCallback(() => workspaceList?.getSnapshot(), [workspaceList])
+  const workspaces = useSyncExternalStore(subscribeWorkspaces, workspaceSnapshot)
+  // A folder Session can have a working directory below its native workspace root.
+  const workspace = workspaces?.items.find(item => item.sessionIds?.includes(sessionId))
+  const workspaceId = workspace?.workspaceId ?? project?.workspaceId ?? (cwd === undefined ? undefined : resolveWorkspaceId(cwd))
+  const workspaceRoot = workspace?.path ?? project?.path ?? cwd
+  const menuWorkspaceFolder = rowMenu !== null && !rowMenu.isFile && workspaceId !== undefined && workspaceRoot !== undefined
+    && (samePath(workspaceRoot, rowMenu.path) || isPathInside(workspaceRoot, rowMenu.path)) ? workspaceId : undefined
   /** The in-page folder picker is replacing the tree body (添加目录). */
   const [picking, setPicking] = useState(false)
   /** A failed 添加目录, shown like a failed fetch. */
@@ -367,7 +389,18 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
   )
 
   let body: ReactNode
-  if (picking) {
+  if (sessionFolder !== null && workspaceId !== undefined && sessionNavigation !== undefined) {
+    body = <FolderSessions
+      key={JSON.stringify([workspaceId, sessionFolder])}
+      api={api}
+      workspaceId={workspaceId}
+      path={sessionFolder}
+      isWorkspaceRoot={workspaceRoot !== undefined && samePath(workspaceRoot, sessionFolder)}
+      currentSessionId={sessionId}
+      navigation={sessionNavigation}
+      onBack={() => { selectSessionFolder(null) }}
+    />
+  } else if (picking) {
     body = (
       <FolderPicker
         api={api}
@@ -452,7 +485,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
 
   return (
     <div className="dsh-cxp-tab" data-dsh-codex-project-tab>
-      {toolbar}
+      {sessionFolder === null && toolbar}
       {pickError !== null && (
         <div role="alert" className="dsh-cxp-files-status dsh-cxp-files-status-fail" title={pickError}>目录添加失败：
           {pickError}
@@ -472,6 +505,12 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
         items={[
           // 行级操作一律在这里（2.0 §3.3 行内规则）：文件交给默认程序，目录交给
           // 文件管理器 / 接收上传。
+          ...(menuWorkspaceFolder !== undefined && sessionNavigation !== undefined
+            ? [{ id: 'folder-sessions', label: '文件夹会话', icon: <IconLinkOutlineRegular size={14} /> }]
+            : []),
+          ...(menuWorkspaceFolder !== undefined && openOverview !== undefined
+            ? [{ id: 'project-overview', label: '在总览中查看', icon: <IconWorkspaceTreeOutlineRegular size={14} /> }]
+            : []),
           ...(rowMenu !== null && rowMenu.isFile
             ? [{ id: 'open-file', label: '用默认程序打开', icon: <IconRightUpOutlineRegular size={14} /> }]
             : []),
@@ -497,6 +536,11 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
           const target = rowMenu
           if (target === null) return
           setRowMenu(null)
+          if (id === 'folder-sessions') { selectSessionFolder(target.path); return }
+          if (id === 'project-overview') {
+            if (menuWorkspaceFolder !== undefined) openOverview?.(menuWorkspaceFolder, target.path)
+            return
+          }
           if (id === 'open-file' || id === 'open-dir') { openWithSystem(target.path); return }
           if (id === 'reference') { reference(target.path, !target.isFile); return }
           if (id === 'download') { downloadFile(target.path); return }
@@ -508,7 +552,9 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
           )
         }}
         portal
-        align="start"
+        align="end"
+        // Desktop 0.2.2 uses a point anchor. Keep the rect for older UI runtimes.
+        {...(rowMenu === null ? {} : { anchorPoint: { x: rowMenu.x, y: rowMenu.y } })}
         getAnchorRect={() => (rowMenu === null ? null : new DOMRect(rowMenu.x, rowMenu.y, 0, 0))}
         anchor={<span />}
       />
@@ -544,6 +590,7 @@ function MissingRow(props: { path: string }): ReactNode {
 const openDirs = new Map<string, Set<string>>()
 /** 按会话记住最近打开的文件，返回树时保留 Selected 状态。 */
 const selectedFiles = new Map<string, string>()
+const sessionFolders = new Map<string, string>()
 
 /** Whether this Session has this directory open. */
 function isDirOpen(sessionId: string, path: string): boolean {
@@ -637,7 +684,7 @@ function DirNode(props: {
         }}
         onContextMenu={(event) => { openRowMenu(event, path, false) }}
       >
-        <span className="dsh-cxp-tree-icon">{expanded ? <IconFolderOpenRegular /> : <IconFolderCloseRegular />}</span>
+        <span className="dsh-cxp-tree-icon"><ProjectFolderIcon expanded={expanded} /></span>
         <span className="dsh-cxp-tree-name">{name}</span>
         {rowAction(path)}
       </div>

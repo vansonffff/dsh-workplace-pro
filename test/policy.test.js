@@ -16,12 +16,10 @@ import {
   SCHEMA_VERSION,
   defaultKeyFor,
   defaultWorkspacePolicy,
-  disabledSkills,
   emptyDocument,
   enabledSubagents,
   findDuplicateKey,
   findSubagent,
-  isSkillEnabled,
   isValidSubagentBackend,
   isValidSubagentKey,
   normalizeDocument,
@@ -258,20 +256,7 @@ test('duplicate keys are found within a workspace and only there', () => {
   assert.equal(findDuplicateKey({ a: makeDefinition({ id: 'a' }) }), null);
 });
 
-test('Skill overrides default to enabled, and only "disabled" disables', () => {
-  const policy = defaultWorkspacePolicy(NOW);
-  assert.equal(isSkillEnabled(policy, 'anything'), true);
-  policy.skillOverrides = { 'legal-case-bench': 'disabled', other: 'enabled' };
-  assert.equal(isSkillEnabled(policy, 'legal-case-bench'), false);
-  assert.equal(isSkillEnabled(policy, 'other'), true);
-  assert.deepEqual(disabledSkills(policy), ['legal-case-bench']);
-  // `recommended` is a hint, not a gate: a recommended Skill must remain usable,
-  // which is what makes it a third state rather than a form of disabling.
-  policy.skillOverrides = { flagged: 'recommended' };
-  assert.equal(isSkillEnabled(policy, 'flagged'), true);
-});
-
-test('recommendations merge the Profile and the Workspace, and disabled wins', () => {
+test('recommendations merge the Profile and the Workspace, and ignore old switches', () => {
   const policy = defaultWorkspacePolicy(NOW);
   policy.profile = 'litigation';
   policy.skillOverrides = {};
@@ -299,11 +284,10 @@ test('recommendations merge the Profile and the Workspace, and disabled wins', (
   assert.equal(merged.filter((entry) => entry.name === shared).length, 1);
   assert.equal(merged.find((entry) => entry.name === shared).source, 'profile');
 
-  // Disabling beats both: recommending a Skill the user turned off would tell the
-  // model to use something it cannot load.
+  // Old switches do not change the work methods recommended by the Profile.
   policy.skillOverrides = { [shared]: 'disabled', 'contract-review': 'recommended' };
   const afterDisable = recommendedSkills(policy);
-  assert.equal(afterDisable.some((entry) => entry.name === shared), false);
+  assert.equal(afterDisable.some((entry) => entry.name === shared), true);
 
   // `enabled` is not a recommendation; it is the absence of one.
   policy.skillOverrides = { plain: 'enabled' };

@@ -230,7 +230,7 @@ export function composeProfileSection({ policy, configured, workspace, texts }) 
     parts.push(
       '## 本工作区推荐的 Skill\n\n'
         + '下列 Skill 是这个工作区类型对应的常用工作方法，**在可用时优先使用**'
-        + '（若未安装或已被停用，则不在你的 Skill 目录中，按现有方法处理即可）：\n\n'
+        + '（以当前会话的 Skill 目录为准）：\n\n'
         + recommended.map((entry) => `- \`${entry.name}\``).join('\n'),
     );
   }
@@ -240,8 +240,8 @@ export function composeProfileSection({ policy, configured, workspace, texts }) 
   // is precisely the rule it must be able to apply when the two disagree.
   parts.push(
     '## 约束优先级\n\n' +
-      '本节的 Profile 只提供领域背景与工作要求。**AGENTS.md、项目规则文件、工具权限、审批策略与沙箱策略优先于本节全部内容。**' +
-      '当本节与它们冲突时，以它们为准，并在回答中指出该冲突。本节不扩大任何权限，也不豁免任何审批。',
+      '工作区类型提供一般工作原则。**工作区适用的 AGENTS.md、项目规则、工具权限、审批与沙箱策略优先于本节全部内容。**' +
+      '具体事实、项目决定和当前进展以原始材料与经核实的项目记忆为准。有差异时回到来源核对并说明待确认事项。',
   );
 
   return parts.join('\n\n');
@@ -303,7 +303,8 @@ export function composePerspectiveSection({ policy, configured, override, texts 
   parts.push(
     '> 立场是**本次工作的观察位置**，不是已核实的事实，也不改变任何事实认定要求。' +
       '用户在当前会话中的明确指示优先于本立场；' +
-      'AGENTS.md、项目规则、工具权限、审批策略与沙箱策略同样优先于本立场。',
+      'AGENTS.md、项目规则、工具权限、审批策略与沙箱策略同样优先于本立场。' +
+      '身份、事实、程序阶段和项目决定以原始材料及经核实的项目记忆为准。',
   );
 
   return parts.join('\n\n');

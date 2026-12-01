@@ -24,6 +24,7 @@ const NOW = '2026-09-24T00:00:00.000Z';
 function skill(name, source) {
   return {
     name,
+    path: source === 'project-dsh' ? `/tmp/ws-1/.dsh/skills/${name}/SKILL.md` : '/tmp/global/SKILL.md',
     description: `${name} description`,
     source,
     provider: 'test',
@@ -90,7 +91,7 @@ function build({ seen, agentPresets, agents = [] }) {
       seen.snapshots.push(scope);
       return {
         complete: true,
-        skills: scope === undefined ? [skill('deployment-skill', 'deployment')] : [skill('user-skill', 'user')],
+        skills: scope === undefined ? [skill('deployment-skill', 'bundled')] : [skill('user-skill', 'user-dsh'), skill('workspace-skill', 'project-dsh')],
       };
     },
   };
@@ -98,7 +99,6 @@ function build({ seen, agentPresets, agents = [] }) {
   const operations = createOperations({
     getStore: () => store,
     getResolver: () => ({ list: () => [workspace], describe: (id) => (id === workspace.id ? workspace : undefined) }),
-    getMatterResolver: () => undefined,
     getCatalog: () => undefined,
     getSkills: () => skills,
     getAgents: () => ({ list: () => agents }),
@@ -116,7 +116,7 @@ function build({ seen, agentPresets, agents = [] }) {
 
 // ── the desktop bug ──────────────────────────────────────────────────────────
 
-test('with agentPresets and no live Agent the default preset standing scope is read — no note', async () => {
+test('with agentPresets and no live Agent the default preset standing scope yields only project skills', async () => {
   // This is the desktop case: zero live sessions, and the old scopeParentOf
   // path could never answer there. On the pre-fix code this test fails twice:
   // `scoped` was false and the page carried the "no live session" note.
@@ -127,15 +127,13 @@ test('with agentPresets and no live Agent the default preset standing scope is r
   const result = await operations.skills({ workspaceId: 'ws-1' });
 
   assert.equal(result.available, true);
-  assert.equal(result.scoped, true, 'a standing preset scope counts as a layer');
-  assert.equal(result.note, null, 'the "no live session" note is obsolete once a preset scope answers');
   assert.deepEqual(seen.acquired, [undefined], 'the default preset is acquired');
   assert.ok(
     seen.snapshots.includes(defaultKey),
     'the catalog is read through the standing scope, not only unscoped',
   );
   const names = result.rows.map((row) => row.name).sort();
-  assert.deepEqual(names, ['deployment-skill', 'user-skill']);
+  assert.deepEqual(names, ['workspace-skill']);
   assert.equal(seen.disposed, 1, 'every lease is released after the read');
 });
 
@@ -148,7 +146,7 @@ test('a live Agent on a non-default preset contributes its layer alongside the d
 
   assert.deepEqual(new Set(seen.acquired), new Set([undefined, 'legal-team']));
   assert.equal(seen.disposed, 2);
-  assert.equal(result.layersRead, 3, 'global + default + live preset');
+  assert.deepEqual(result.rows.map(row => row.name), ['workspace-skill']);
 });
 
 test('a broken preset is skipped and the surviving scopes still answer', async () => {
@@ -158,8 +156,7 @@ test('a broken preset is skipped and the surviving scopes still answer', async (
 
   const result = await operations.skills({ workspaceId: 'ws-1' });
 
-  assert.equal(result.scoped, true, 'the default preset still answers');
-  assert.equal(result.note, null);
+  assert.deepEqual(result.rows.map(row => row.name), ['workspace-skill']);
   assert.equal(seen.disposed, 1, 'only the acquired lease is disposed');
 });
 
@@ -176,16 +173,19 @@ test('a lease that refuses disposal does not fail the read it served', async () 
 
 // ── the pre-0.1.7 fallback ───────────────────────────────────────────────────
 
-test('without agentPresets and without a live Agent the note still explains the list', async () => {
-  // The 0.1.5 shape: no registry, no session — only the deployment's own
-  // Skills are visible, and the page must say so rather than let
-  // "recommended but not installed" read as a fact.
+test('without a preset the deployment catalog still excludes global skills', async () => {
   const seen = recorder();
   const { operations } = build({ seen, agentPresets: undefined, agents: [] });
 
   const result = await operations.skills({ workspaceId: 'ws-1' });
 
-  assert.equal(result.scoped, false);
-  assert.ok(typeof result.note === 'string' && result.note.length > 0);
+  assert.deepEqual(result.rows, []);
   assert.deepEqual(seen.snapshots, [undefined], 'only the unscoped read happened');
+});
+
+test('legacy skill switch writes are refused', async () => {
+  const { operations } = build({ seen: recorder() });
+  const result = await operations.setSkillState({ workspaceId: 'ws-1', skill: 'user-skill', state: 'disabled' });
+  assert.equal(result.saved, false);
+  assert.equal(result.code, 'skill-policy-retired');
 });

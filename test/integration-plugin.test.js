@@ -146,7 +146,7 @@ function makeAgent(ctx, cwd = CWD) {
   return agent;
 }
 
-test('真实 Host 关闭配置后恢复已有 Agent 技能，重开清除 readiness 并重新限制', async () => {
+test('旧技能开关不改变真实宿主 Agent 层或全局层的技能', async () => {
   const { ctx, skills } = makeComposition({ document: {
     [SETTINGS_NS]: { schemaVersion: 1, initializedAt: '2026-01-01T00:00:00.000Z', workspaces: {
       'ws-1': { onboardingStatus: 'configured', profile: 'general', defaultPerspective: 'none', skillOverrides: { 'legal-case-bench': 'disabled' }, subagents: {} },
@@ -158,7 +158,7 @@ test('真实 Host 关闭配置后恢复已有 Agent 技能，重开清除 readin
   ctx.emit('agent/created', { agent });
   await settle();
   const source = async () => (await skills.list({ scope: agent })).find(row => row.name === 'legal-case-bench').source;
-  assert.equal(await source(), 'workspace-profile');
+  assert.equal(await source(), 'user-dsh');
   gate.setActive(false);
   await settle();
   assert.equal(await source(), 'user-dsh');
@@ -166,7 +166,8 @@ test('真实 Host 关闭配置后恢复已有 Agent 技能，重开清除 readin
   await settle();
   ctx.emit('agent/created', { agent });
   await settle();
-  assert.equal(await source(), 'workspace-profile');
+  assert.equal(await source(), 'user-dsh');
+  assert.equal((await skills.list({})).find(row => row.name === 'legal-case-bench').source, 'user-dsh');
   gate.setActive(false);
   await settle();
 });

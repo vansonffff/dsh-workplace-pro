@@ -14,7 +14,7 @@
  * exec.agent → Workspace id → Workspace policy → definition lookup (enabled only)
  *           → backend selection → backend preflight
  *           → persona (spawn only) + assignment compilation
- *           → ctx.subagents.startActivation({ provider, request, delivery: 'caller' })
+ *           → ctx.subagents.startActivation({ provider, …task, delivery: 'parent' })
  *             (older hosts: ctx.subagents.start(provider, request))
  *           → await result → interpret stopReason → ALWAYS dispose → return
  * ```
@@ -76,7 +76,7 @@ import { compilePersona, compileTaskFor } from './subagent-registry.js';
  *
  * The UI never mentions it for a `spawn` definition: a user chooses a model, not
  * a transport, and a dropdown of `spawn`/`fork`/`acp` would be a question about
- * the harness's internals asked of someone who came to configure a matter.
+ * the harness's internals asked of someone configuring a role.
  */
 export const SUBAGENT_PROVIDER = 'spawn';
 
@@ -299,6 +299,7 @@ export function buildSpawnRequest({ definition, agent, prompt, persona, signal }
     parent: agent,
     ...(signal === undefined ? {} : { signal }),
     agentOptions,
+    ...(definition.agentPreset === undefined ? {} : { agentPreset: definition.agentPreset }),
     persona,
     maxDepth: SUBAGENT_MAX_DEPTH,
   };
@@ -348,8 +349,9 @@ export function buildCodexRequest({ definition, agent, prompt, signal }) {
 /**
  * Start a run on either the current managed-activation seam or the legacy seam.
  *
- * DSH 0.2.1 replaced `start(provider, request)` with
- * `startActivation({ provider, label, request, signal, delivery })`. Delivery is
+ * DSH 0.2.2 flattened the managed activation spec. The descendant catalog
+ * arrived with the flat interface and identifies it without attempting a run.
+ * Delivery is
  * `parent`: the child reports with `send_message` and the runtime notifies the
  * parent when it settles — the native shape, which is also what keeps the child
  * continuable. The current spawn provider no longer has a persona request
@@ -370,7 +372,7 @@ async function startSubagentRun(subagents, provider, request) {
     return subagents.startActivation({
       provider,
       label,
-      request: activationRequest,
+      ...(typeof subagents.listDescendants === 'function' ? activationRequest : { request: activationRequest }),
       ...(signal === undefined ? {} : { signal }),
       delivery: 'parent',
     });
@@ -394,10 +396,12 @@ export class SubagentDispatcher {
    * @param {() => string} [deps.now] - clock, injectable for tests.
    * @param {{ info: Function, warn: Function }} [deps.logger] - diagnostics sink.
    */
-  constructor({ getSubagents, getResolver, getMatterResolver, getSessionPerspective, getStore, getCatalog, now, logger }) {
+  constructor({ getSubagents, getAgentTeams, getProjectLead, getResolver, getSessionPerspective, getStore, getCatalog, now, logger }) {
     /** @private */ this.getSubagents = getSubagents;
+    /** @private */ this.getAgentTeams = getAgentTeams;
+    /** @private */ this.getProjectLead = getProjectLead;
+    /** @private */ this.pendingTeamDispatches = new Set();
     /** @private */ this.getResolver = getResolver;
-    /** @private */ this.getMatterResolver = getMatterResolver;
     /** @private */ this.getSessionPerspective = getSessionPerspective;
     /** @private */ this.getStore = getStore;
     /** @private */ this.getCatalog = getCatalog;
@@ -428,11 +432,7 @@ export class SubagentDispatcher {
     }
     const document = this.getStore().read().document;
     const { policy, configured } = resolveWorkspacePolicy(document, workspaceId, this.now());
-    // Synchronous by design: the Matter was resolved and memoised at the step
-    // boundary, so a delegation never blocks on the filesystem. A miss is simply
-    // "no Matter", and the child gets no Matter block rather than a wrong one.
-    const matter = this.getMatterResolver?.()?.matterForAgent(agent)?.facts ?? null;
-    return { workspaceId, workspace: this.getResolver().describe(workspaceId), policy, configured, matter };
+    return { workspaceId, workspace: this.getResolver().describe(workspaceId), policy, configured };
   }
 
   /**
@@ -475,8 +475,17 @@ export class SubagentDispatcher {
    *   the child id to report, plus the metadata a caller needs to name the run.
    * @throws {NoWorkspaceContextError|UnknownSubagentError|import('./errors.js').DelegationBriefError|import('./errors.js').UnresolvableRouteError}
    */
-  async dispatch({ agent, reference, task, signal }) {
-    const { workspaceId, workspace, policy, matter } = this.resolveContext(agent);
+  async dispatch({ agent, reference, task, signal, teamTaskId }) {
+    if (teamTaskId === undefined) return this.dispatchRole({ agent, reference, task, signal });
+    const key = JSON.stringify([agent?.session?.id, teamTaskId]);
+    if (this.pendingTeamDispatches.has(key)) throw new WorkspaceProfileError('team-task-busy', '该 Team 任务正在分派。');
+    this.pendingTeamDispatches.add(key);
+    try { return await this.dispatchRole({ agent, reference, task, signal, teamTaskId }); }
+    finally { this.pendingTeamDispatches.delete(key); }
+  }
+
+  async dispatchRole({ agent, reference, task, signal, teamTaskId }) {
+    const { workspaceId, workspace, policy } = this.resolveContext(agent);
 
     const definition = findSubagent(policy, reference);
     if (definition === undefined) {
@@ -502,6 +511,14 @@ export class SubagentDispatcher {
     // provider/model pair a Codex definition is deliberately not required to
     // have.
     const backend = subagentBackend(definition);
+    const configuredLead = this.getProjectLead?.(agent);
+    const lead = configuredLead?.workspaceId === workspaceId ? configuredLead : undefined;
+    if (lead?.strictRoles === true && Array.isArray(lead.roleKeys) && !lead.roleKeys.includes(definition.key)) {
+      throw new WorkspaceProfileError('team-role-required', '此角色未列入项目允许派遣的工作区角色。');
+    }
+    if (backend !== 'spawn' && (lead?.strictRoles === true || teamTaskId !== undefined)) {
+      throw new WorkspaceProfileError('team-role-required', '官方 Team 角色须使用可续做的 DSH 子代理。');
+    }
 
     const subagents = this.getSubagents();
     if (subagents === undefined) {
@@ -511,6 +528,18 @@ export class SubagentDispatcher {
     // incompatibility here, before the catalog preflight or any child exists,
     // rather than as a `TypeError` from the first property read below.
     assertSubagentSeam(subagents);
+
+    const teams = teamTaskId === undefined ? undefined : this.getAgentTeams?.();
+    if (teamTaskId !== undefined) {
+      if (!lead || lead.workspaceId !== workspaceId || !teams?.isEnabled?.(agent)
+          || typeof teams.getTask !== 'function' || typeof teams.updateTask !== 'function') {
+        throw new WorkspaceProfileError('team-role-required', '请在已启用官方 Team 的项目主会话上分派任务。');
+      }
+      const current = teams.getTask(agent, teamTaskId);
+      if (current?.status !== 'pending' || current.ownerId || current.ready !== true) {
+        throw new WorkspaceProfileError('team-task-unavailable', '请先核对 Team 任务。任务须未分派、且依赖已完成。');
+      }
+    }
 
     /** @type {string} */
     let provider;
@@ -573,8 +602,7 @@ export class SubagentDispatcher {
       profileLabel,
       perspectiveLabel,
       perspectiveOverridden: overridden,
-      matter,
-    });
+    }) + (teamTaskId === undefined ? '' : `\n\n官方 Team 任务 ID：${teamTaskId}。先核对任务归属。待分派时可认领；如已分配给其他会话，等待主会话进一步指示。完成后更新官方 Team 任务。`);
 
     const startedAt = this.now();
     // The native seam dereferences the cancellation signal while it resolves the
@@ -626,6 +654,24 @@ export class SubagentDispatcher {
     // an unhandled rejection in the host.
     Promise.resolve(run?.result).catch(() => {});
 
+    let teamAssignment;
+    if (teams !== undefined) {
+      try {
+        if (childId === 'unidentified') throw new Error('子会话身份缺失');
+        const current = teams.getTask(agent, teamTaskId);
+        if (current.ownerId !== childId) {
+          if (current.ownerId || current.status !== 'pending') throw new Error('任务已由另一会话处理');
+          await teams.updateTask(agent, { taskId: teamTaskId, expectedRevision: current.revision, action: 'reassign', owner: childId }, cancellation);
+        }
+        teamAssignment = { taskId: teamTaskId, assigned: true };
+      } catch (error) {
+        let alreadyAssigned = false;
+        try { alreadyAssigned = teams.getTask(agent, teamTaskId)?.ownerId === childId; } catch { /* retain the original reason */ }
+        teamAssignment = alreadyAssigned ? { taskId: teamTaskId, assigned: true }
+          : { taskId: teamTaskId, assigned: false, error: messageOf(error) };
+      }
+    }
+
     this.logger?.info?.(
       `workspace-profile: subagent "${definition.key}" (${subagentRouteLabel(definition)}) ` +
         `child=${childId} started ${startedAt}`,
@@ -635,6 +681,7 @@ export class SubagentDispatcher {
       childId,
       status: 'started',
       startedAt,
+      ...(teamAssignment === undefined ? {} : { teamAssignment }),
       subagent: {
         id: definition.id,
         key: definition.key,

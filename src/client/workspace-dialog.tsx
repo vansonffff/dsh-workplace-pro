@@ -22,7 +22,7 @@
  * @module dsh-workplace-pro/client/workspace-dialog
  */
 
-import { createElement, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IconCloseOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 import type { SpacesApi } from './api.ts'
@@ -42,7 +42,7 @@ type DialogTab = 'dirs' | 'workspace' | 'skills' | 'subagents'
 const TAB_DEFS: ReadonlyArray<{ id: DialogTab; label: string }> = [
   { id: 'dirs', label: '目录' },
   { id: 'workspace', label: '配置' },
-  { id: 'skills', label: '技能' },
+  { id: 'skills', label: '工作区技能' },
   { id: 'subagents', label: '子智能体' },
 ]
 
@@ -90,6 +90,8 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
   const [picking, setPicking] = useState(false)
   const [tab, setTab] = useState<DialogTab>('dirs')
   const [features, setFeatures] = useState<FeatureState | null>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => { closeButton.current?.focus({ preventScroll: true }) }, [])
 
   // Memoized: `getRemote()` may build a fresh face per call (test fakes do),
   // and an unstable `remote` identity would re-fire the features effect below
@@ -255,6 +257,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
           </div>
           <span style={{ flex: 1 }} />
           <Button
+            ref={closeButton}
             size="sm"
             variant="ghost"
             onClick={() => { if (picking) setPicking(false); else onClose() }}

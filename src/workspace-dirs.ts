@@ -31,7 +31,7 @@ import { existsSync } from 'node:fs'
 
 import type { Context } from '@deepseek-ai/cordis'
 
-import { additionalDirsOf, dirsConfigPath, loadWorkspaceDirs } from './dirs-config.ts'
+import { additionalDirsOf, dirsConfigPath, findProjectLead, loadWorkspaceDirs } from './dirs-config.ts'
 import type { AdditionalDirs } from './dirs-config.ts'
 
 /** The service name consumers read (`ctx.workspaceDirs`). */
@@ -50,6 +50,7 @@ export interface WorkspaceDirsFace {
    * @returns the additional dirs, or undefined when no record exists.
    */
   dirsFor(workspaceId: string): AdditionalDirs | undefined
+  projectLeadFor?(sessionId: string): ReturnType<typeof findProjectLead>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -69,6 +70,7 @@ declare module '@deepseek-ai/cordis' {
  */
 export function provideWorkspaceDirs(ctx: Context): void {
   ctx.provide(WORKSPACE_DIRS_SERVICE, {
+    projectLeadFor: findProjectLead,
     dirsFor(workspaceId: string): AdditionalDirs | undefined {
       if (typeof workspaceId !== 'string' || workspaceId === '') return undefined
       // A read must not bring a store into existence: with no data file there

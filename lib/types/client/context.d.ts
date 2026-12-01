@@ -11,6 +11,7 @@ import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives';
 /** One registered workspace row (subset of the wire WorkspaceView). */
 export interface ClientWorkspaceView {
     workspaceId: string;
+    sessionIds?: readonly string[];
     /** Canonical directory path (host-side realpath canon). */
     path: string;
     /** Display title (defaults to the path basename at create). */
@@ -113,6 +114,7 @@ export interface SidebarTabScope {
 }
 /** One session row of the client session projection (subset actually consumed). */
 export interface ClientSessionSummary {
+    displayTitle?: string;
     /** The session's working directory; absent while the projection is cold. */
     cwd?: string;
 }
@@ -203,6 +205,13 @@ export interface ClientSlotRegistration {
     name: string;
     /** The dispatch key — for a tab body, the tab type's `id`. */
     key?: string;
+    id?: string;
+    order?: number;
+    label?: () => string;
+    children?: Record<string, {
+        kind: 'single';
+        scope: 'session';
+    }>;
     /** Locale namespace handed to the body as `t`. */
     locale?: string;
     /** The business-share factory; its return value is spread into the body's props. */

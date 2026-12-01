@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { NS, WARN, SUCCESS, LABEL_TERTIARY, ERROR } from './tokens.js';
 import { unwrap, failureOf, Card, Pill, Field, Text, Button, Notice, SectionTabs, WorkspacePicker, labelOf } from './helpers.js';
 import { jsx, jsxs } from 'react/jsx-runtime';
@@ -36,8 +36,7 @@ import { InjectionDialog } from './injection.js';
       const [notice, setNotice] = useState(null);
       const [busy, setBusy] = useState(false);
       const [skills, setSkills] = useState(null);
-      /** Which Workspace the loaded catalog belongs to; null before any load. */
-      const loadedFor = useRef(null);
+      const [skillRefresh, setSkillRefresh] = useState(0);
       // Which section tab is showing in free mode. In dialog mode the strip
       // outside decides, and `controlledTab` is the whole answer.
       const [freeTab, setFreeTab] = useState('workspace');
@@ -53,12 +52,6 @@ import { InjectionDialog } from './injection.js';
        * open yet" and "open but empty" cannot be read as the same thing.
        */
       const [injection, setInjection] = useState(null);
-      /**
-       * The CaseBench Matter this Workspace's directory declares, and how it
-       * compares with the stored configuration. Read-only: the page reports, it
-       * does not re-point the Workspace.
-       */
-      const [matter, setMatter] = useState(null);
       const [injectionCopied, setInjectionCopied] = useState(false);
       const [, setLocaleRev] = useState(0);
 
@@ -136,108 +129,6 @@ import { InjectionDialog } from './injection.js';
       const policy = selected ? selected.policy : null;
       const revision = snapshot ? snapshot.revision : null;
 
-      // Read the Matter whenever the selection changes *or* the revision moves.
-      // The facts are a property of the directory, but the comparison is against
-      // the stored policy, so a save must recompute the verdict rather than leave
-      // a stale "mismatch" on screen. Declared after `revision` because the
-      // dependency array evaluates it; earlier would be a temporal dead zone.
-      useEffect(() => {
-        if (selectedId === null) {
-          setMatter(null);
-          return undefined;
-        }
-        let alive = true;
-        setMatter({ state: 'loading' });
-        void (async () => {
-          try {
-            const value = unwrap(await remote.matter({ workspaceId: selectedId }));
-            if (alive) setMatter({ state: 'ready', value });
-          } catch (error) {
-            if (alive) setMatter({ state: 'error', error: failureOf(error) });
-          }
-        })();
-        return () => { alive = false; };
-      }, [remote, selectedId, revision]);
-
-      /**
-       * The Matter card: what the directory declares, and whether this Workspace
-       * agrees with it.
-       *
-       * **It reports; it does not apply.** A mismatch is a fact to show, not a
-       * defect to fix silently — re-pointing a Workspace because a file on disk
-       * changed would make a professional judgement on the user's behalf, and the
-       * file can change without the user touching this page.
-       */
-      const renderMatterCard = () => {
-        if (selected === null) return null;
-        const title = t('matterTitle');
-        if (matter === null || matter.state === 'loading') {
-          return jsx(Card, { title, children: jsx('div', { style: s.hint, children: t('loading') }) });
-        }
-        if (matter.state === 'error') {
-          return jsx(Card, { title, children: jsx('div', { style: s.notice(WARN), children: t('loadFailed') + '：' + matter.error.message }) });
-        }
-        const value = matter.value;
-        if (value.available === false) {
-          return jsx(Card, { title, children: jsx('div', { style: s.hint, children: value.message }) });
-        }
-        if (!value.discovered) {
-          // Two different facts share `discovered: false`, and conflating them would
-          // put a false statement on the page: "there is no matter.yaml here" is
-          // wrong when one exists and could not be read. The problem, when present,
-          // is the whole answer.
-          if (value.problem) {
-            return jsx(Card, { title, children: jsx('div', { style: s.notice(WARN), children: t('matterUnreadable') + value.problem }) });
-          }
-          // A Workspace may declare several directories, so "这个目录下没有" is a
-          // statement about one directory that the user never made. Name the set
-          // that was actually searched — the page's job is to say what was looked
-          // at, not to imply the answer was obvious.
-          //
-          // One directory keeps the plain sentence: there is nothing to
-          // disambiguate, and a list of one reads as a machine talking.
-          const searched = Array.isArray(value.searched) ? value.searched : [];
-          if (searched.length <= 1) {
-            return jsx(Card, { title, children: jsx('div', { style: s.hint, children: t('matterNone') }) });
-          }
-          return jsx(Card, { title, children: jsxs('div', { style: s.hint, children: [
-            jsx('div', { children: t('matterNoneMulti') }),
-            // One element per directory, so each is a line of its own and a long
-            // path wraps inside the card instead of running out of it.
-            ...searched.map((directory) => jsx('div', { key: directory, style: s.fieldValue, children: directory })),
-          ] }) });
-        }
-        const facts = value.matter;
-        const verdict = (which) => {
-          const kind = value.match[which].verdict;
-          const label = kind === 'match' ? t('matterMatch')
-            : kind === 'override' ? t('matterOverride')
-            : kind === 'mismatch' ? t('matterMismatch')
-            : t('matterUnknown');
-          const colour = kind === 'match' ? SUCCESS : kind === 'mismatch' ? WARN : LABEL_TERTIARY;
-          return jsx(Pill, { colour, children: label });
-        };
-        return jsxs(Card, { title, children: [
-          value.problem
-            ? jsx('div', { style: s.notice(WARN), children: t('matterUnreadable') + value.problem })
-            : null,
-          jsx(Field, { label: t('matterName'), children: jsx(Text, { style: s.fieldValue, children: facts.name }) }),
-          // Which directory it was read from. With one directory that is the
-          // Workspace itself and says nothing new; with several it answers "where
-          // did this come from", which otherwise lives only in the log.
-          jsx(Field, { label: t('matterRoot'), children: jsx(Text, { style: s.fieldValue, children: facts.root }) }),
-          jsx(Field, { label: t('matterId'), children: jsx(Text, { style: s.fieldValue, children: facts.id }) }),
-          jsx(Field, { label: t('matterType'), children: jsx(Text, { style: s.fieldValue, children: facts.type }) }),
-          jsx(Field, { label: t('matterRole'), children: jsx(Text, { style: s.fieldValue, children: facts.role }) }),
-          jsx(Field, { label: t('matterStage'), children: jsx(Text, { style: s.fieldValue, children: facts.stage }) }),
-          facts.modules.length > 0
-            ? jsx(Field, { label: t('matterModules'), children: jsx(Text, { style: s.fieldValue, children: facts.modules.join('、') }) })
-            : null,
-          jsx(Field, { label: t('matterProfileMatch'), children: verdict('profile') }),
-          jsx(Field, { label: t('matterPerspectiveMatch'), children: verdict('perspective') }),
-          jsx('div', { style: s.hint, children: t('matterHint') }),
-        ] });
-      };
       /**
        * The stances the selected (or drafted) workspace type offers.
        *
@@ -272,34 +163,22 @@ import { InjectionDialog } from './injection.js';
         setNotice(null);
       }, [selectedId, revision, selected === null]);
 
-      // Load the skill catalog for the selected workspace.
-      // Keyed on the Workspace, not on `revision`.
-      //
-      // It used to depend on `revision`, which every write bumps — so toggling one
-      // Skill re-downloaded the whole catalog, and because the first statement was
-      // `setSkills(null)` it also emptied the list and flashed a loading state
-      // while that happened. At nine Skills that read as a refresh; at several
-      // hundred it is a stall and a large pointless round trip. The rows on screen
-      // are still the right rows after a toggle, so they stay, and the toggled row
-      // is patched in place (see `setSkillState`).
       useEffect(() => {
-        if (selected === null) { setSkills(null); loadedFor.current = null; return; }
-        // Blanking is right when the Workspace changed — the old rows belong to
-        // another Workspace and would be actively misleading. It is not right on a
-        // refresh.
-        if (loadedFor.current !== selectedId) setSkills(null);
-        loadedFor.current = selectedId;
+        if (selectedId === null || tab !== 'skills') return;
         let alive = true;
         void (async () => {
           try {
-            const value = unwrap(await remote.skills({ workspaceId: selected.workspaceId }));
-            if (alive) setSkills(value);
+            const value = unwrap(await remote.skills({ workspaceId: selectedId }));
+            if (alive) setSkills({ workspaceId: selectedId, ...value });
           } catch (error) {
-            if (alive) setSkills({ available: false, rows: [], missing: [], complete: false, message: failureOf(error).message });
+            if (alive) setSkills({
+              workspaceId: selectedId, available: false, rows: [], complete: false,
+              message: failureOf(error).message,
+            });
           }
         })();
         return () => { alive = false; };
-      }, [remote, selectedId, selected === null]);
+      }, [remote, selectedId, tab, skillRefresh]);
 
       const dirty = selected !== null && draft !== null && policy !== null
         && (draft.profile !== policy.profile || draft.defaultPerspective !== policy.defaultPerspective);
@@ -357,38 +236,6 @@ import { InjectionDialog } from './injection.js';
           },
         }));
       }, [runWrite, remote, selected, draft, revision]);
-
-      /**
-       * Set one Skill's state, and patch that row rather than reloading the list.
-       *
-       * The write still goes through the revision-fenced Remote call, so a
-       * concurrent edit elsewhere is refused exactly as before. What changed is
-       * only what happens on success: the row is updated in place. A refused write
-       * leaves the list untouched and reports itself, so the two paths stay
-       * distinguishable.
-       */
-      const setSkillState = useCallback((skill, state) => {
-        if (selected === null) return;
-        void runWrite(() => remote.setSkillState({
-          workspaceId: selected.workspaceId, expectedRevision: revision, skill, state,
-        })).then((ok) => {
-          if (ok !== true) return;
-          setSkills((current) => {
-            if (current === null || !Array.isArray(current.rows)) return current;
-            return Object.assign({}, current, {
-              rows: current.rows.map((row) => (row.name === skill
-                ? Object.assign({}, row, {
-                    // `enabled` is stored as the absence of an override, so the
-                    // patch mirrors the Host's own normalisation: anything that is
-                    // not `disabled` reads as available.
-                    state: state === 'disabled' ? 'disabled' : state === 'recommended' ? 'recommended' : 'enabled',
-                    overridden: state !== 'enabled',
-                  })
-                : row)),
-            });
-          });
-        });
-      }, [runWrite, remote, selected, revision]);
 
       const putSubagent = useCallback((subagent) => {
         if (selected === null) return Promise.resolve(false);
@@ -648,7 +495,6 @@ import { InjectionDialog } from './injection.js';
                 jsx('div', { style: s.hint, children: t('perspectiveHint') }),
               ] }),
 
-              renderMatterCard(),
 
               // This card reports what is *stored*, which is what the runtime
               // injects; the card above edits a draft. Before the note existed the
@@ -704,9 +550,8 @@ import { InjectionDialog } from './injection.js';
           : tab === 'skills'
           ? jsx('div', { ...panel('skills'), children: jsx(SkillsBlock, {
               t,
-              skills,
-              busy,
-              onToggle: setSkillState,
+              skills: skills?.workspaceId === selectedId ? skills : null,
+              onRefresh: () => setSkillRefresh((value) => value + 1),
             }) })
 
           : jsx('div', { ...panel('subagents'), children: jsxs(Card, { children: [

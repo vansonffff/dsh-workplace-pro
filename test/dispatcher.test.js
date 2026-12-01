@@ -103,7 +103,7 @@ function makeDispatcher(spec = {}) {
      */
     const identity = spec.receipt === 'no-id'
       ? {}
-      : spec.api === 'activation'
+      : spec.api === 'activation' || spec.api === 'flat'
         ? { childId: 'child-1' }
         : { id: 'child-1', localAgent: undefined };
     return {
@@ -124,13 +124,22 @@ function makeDispatcher(spec = {}) {
     }),
     ...(spec.api === 'activation'
       ? { startActivation: async (activation) => activate(activation.provider, activation.request, activation) }
-      : spec.api === 'none' || spec.api === 'no-get-provider'
+      : spec.api === 'flat' ? {
+        listDescendants: async () => [],
+        startActivation: async ({ provider, label, signal, delivery, ...request }) => {
+          assert.equal('request' in request, false);
+          assert.equal(request.parent, agent);
+          return activate(provider, request, { label, signal, delivery });
+        },
+      } : spec.api === 'none' || spec.api === 'no-get-provider'
         ? {}
         : { start: async (name, request) => activate(name, request) }),
   };
 
   const dispatcher = new SubagentDispatcher({
     getSubagents: () => subagents,
+    getAgentTeams: () => spec.teams,
+    getProjectLead: () => spec.lead,
     getResolver: () => resolver,
     // `undefined` means "this session has no override", which is not the same as
     // an override of `none`.
@@ -193,6 +202,35 @@ test('the current startActivation API preserves cancellation, identity and the c
   assert.equal(outcome.childId, 'child-1');
   assert.equal(outcome.status, 'started');
   assert.equal(calls.disposed, 0);
+});
+
+test('the flat Desktop activation assigns an official Team task to the configured native role', async () => {
+  const updates = [];
+  const teams = {
+    isEnabled: () => true,
+    getTask: () => ({ id: 'task-1', status: 'pending', ready: true, revision: 3 }),
+    async updateTask(_agent, update) { updates.push(update); },
+  };
+  const { dispatcher, agent, calls } = makeDispatcher({ api: 'flat', teams, lead: { workspaceId: 'ws-1', strictRoles: true },
+    subagents: { [DEFINITION.id]: { ...DEFINITION, agentPreset: 'read-only-review' } } });
+  const outcome = await dispatcher.dispatch({ agent, reference: DEFINITION.key, task: BRIEF, teamTaskId: 'task-1' });
+  assert.equal(calls.start[0].request.agentPreset, 'read-only-review');
+  assert.match(calls.start[0].request.prompt.at(-1).text, /官方 Team 任务 ID：task-1/);
+  assert.deepEqual(updates, [{ taskId: 'task-1', expectedRevision: 3, action: 'reassign', owner: 'child-1' }]);
+  assert.deepEqual(outcome.teamAssignment, { taskId: 'task-1', assigned: true });
+});
+
+test('a blocked Team task is refused before starting a child', async () => {
+  const teams = { isEnabled: () => true, getTask: () => ({ status: 'pending', ready: false }), updateTask: async () => {} };
+  const { dispatcher, agent, calls } = makeDispatcher({ api: 'flat', teams, lead: { workspaceId: 'ws-1' } });
+  await assert.rejects(dispatcher.dispatch({ agent, reference: DEFINITION.key, task: BRIEF, teamTaskId: 'task-1' }), { code: 'team-task-unavailable' });
+  assert.equal(calls.start.length, 0);
+});
+
+test('a project lead cannot dispatch an enabled workspace role excluded by that project', async () => {
+  const { dispatcher, agent, calls } = makeDispatcher({ api: 'flat', lead: { workspaceId: 'ws-1', strictRoles: true, roleKeys: ['another-role'] } });
+  await assert.rejects(dispatcher.dispatch({ agent, reference: DEFINITION.key, task: BRIEF }), { code: 'team-role-required' });
+  assert.equal(calls.start.length, 0);
 });
 
 test('a host with neither start seam is refused as an explained API drift, not a TypeError', async () => {

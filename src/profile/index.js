@@ -10,7 +10,7 @@
  *   │ settings namespace `workspace-profile`   ← the stored document     │
  *   │ ctx.workspaceRegistry                    ← WorkspaceId resolution  │
  *   │ ctx.systemPrompt                         ← two dynamic sections    │
- *   │ ctx.skills                               ← per-Agent shadows       │
+ *   │ ctx.skills                               ← workspace Skill catalog  │
  *   │ ctx.llm                                  ← route catalog + preflight│
  *   │ ctx.subagents + spawn provider           ← the child Agent          │
  *   │ ctx.tools + ctx.commands                 ← the two entry points     │
@@ -47,19 +47,15 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 
 import { CompositionStore, SETTINGS_NS } from './settings.js';
 import { WorkspaceResolver } from './workspace-resolution.js';
-import { composeWorkspaceRoots } from './workspace-roots.js';
-import { recordSkillPolicy } from './diagnostics.js';
-import { MatterResolver } from './matter-resolution.js';
 import { ModelCatalog } from './model-catalog.js';
 import { ProfileRuntime, loadProfileTexts } from './profile-runtime.js';
-import { SkillPolicy, disabledSkillNames } from './skill-policy.js';
 import { SubagentDispatcher, resolveCodexProvider } from './subagent-dispatch.js';
 import { createOperations } from './remote/operations.js';
 import { WorkspaceProfileService } from './service.js';
 import { registerWorkspaceSubagentTool } from './tools.js';
 import { registerAgentCommand, registerPerspectiveCommand } from './commands.js';
 import { SessionPerspectiveStore } from './session-perspective.js';
-import { emptyDocument, resolveWorkspacePolicy } from './policy.js';
+import { emptyDocument, enabledSubagents, resolveWorkspacePolicy, subagentBackend } from './policy.js';
 
 /** Cordis plugin name. Distinct from the package name, which is the loader row's `name`. */
 export const name = 'workspace-profile';
@@ -108,8 +104,7 @@ function disposeHandle(handle) {
  *   the Typert remote service (the manage dialog reads feature flags through
  *   it).
  * - **Gated**: everything an Agent can feel — the prompt sections, the
- *   `workspace_subagent` tool, the `/agent` `/perspective` commands, the
- *   per-Agent Skill policy hooks, and the session Perspective store. These
+ *   `workspace_subagent` tool, the `/agent` `/perspective` commands, and the session Perspective store. These
  *   come and go with `setActive`.
  *
  * @param {any} ctx - the plugin's context.
@@ -143,14 +138,8 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
   /** @type {CompositionStore|undefined} */ let store;
   /** @type {WorkspaceProfileService|undefined} */ let service;
   /**
-   * The additional writable directories a Workspace declares, published by
-   * `dsh-multi-project` as the `workspaceDirs` service.
-   *
-   * Optional on purpose: a composition without that plugin has single-directory
-   * Workspaces, which is exactly what this plugin assumed before it could read
-   * the set — so its absence degrades to the previous behavior rather than to a
-   * wrong answer.
-   * @type {{ dirsFor?: (workspaceId: string) => { dirs: string[], missingDirs: string[] }|undefined }|undefined}
+   * The multi-project half supplies the assigned project lead and role policy.
+   * @type {import('../workspace-dirs.ts').WorkspaceDirsFace | undefined}
    */
   let workspaceDirs;
 
@@ -163,46 +152,6 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
 
   const resolver = new WorkspaceResolver({ getRegistry, logger });
 
-  /**
-   * Every directory one Workspace covers: its own path first, then the ones added
-   * to it.
-   *
-   * One function for both readers of the question — the Agent path and the
-   * Settings read — because they disagreeing is the failure this plugin has
-   * already had once (the Settings card reported an enclosing Matter that no
-   * session had). The composition itself is `composeWorkspaceRoots`, so the rule
-   * is a tested function rather than six lines inside a composition root.
-   *
-   * @param {string} workspaceId - the Workspace.
-   * @returns {string[]} the declared directories, the Workspace's own first.
-   */
-  const rootsFor = (workspaceId) => {
-    const dirs = getWorkspaceDirs();
-    // A store that cannot be read is *not* narrowed to one directory here:
-    // answering "no Matter" for a Workspace whose Matter is in an added directory
-    // is the failure this seam exists to remove. The throw travels to whichever
-    // reader asked — the page shows it as a load failure, and the Agent path
-    // bounds itself to the cwd (see `MatterResolver.resolveAgent`).
-    const extra = dirs !== undefined && typeof dirs.dirsFor === 'function'
-      ? dirs.dirsFor(workspaceId)
-      : undefined;
-    return composeWorkspaceRoots({ path: resolver.describe(workspaceId)?.path, extra: extra?.dirs });
-  };
-
-  // Resolves the CaseBench Matter a session sits inside. Its synchronous half is
-  // what the Settings read uses; nothing in the prompt sections depends on it, so a
-  // composition that never resolves one degrades to "no Matter" rather than failing.
-  const matterResolver = new MatterResolver({
-    logger,
-    // The Workspace's directories bound the upward walk, so a Matter above the
-    // Workspace is never adopted — and they are searched, so a Matter in a
-    // directory added to the Workspace is found. `ensureReady` resolves the
-    // Workspace first, so this is a lookup by the time a Matter is asked for.
-    workspaceRootsFor: (agent) => {
-      const workspaceId = resolver.workspaceIdForAgent(agent);
-      return workspaceId === undefined ? [] : rootsFor(workspaceId);
-    },
-  });
   const catalog = new ModelCatalog({ getLlm, logger });
 
   /**
@@ -213,33 +162,12 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
    * that the old map will not keep alive.
    */
   let readiness = new WeakMap();
-  let activationGeneration = 0;
 
-  const skillPolicy = new SkillPolicy({
-    ctx,
-    getSkills,
-    disabledForWorkspace: (workspaceId) => {
-      const document = store?.read().document ?? emptyDocument(now());
-      const { policy } = resolveWorkspacePolicy(document, workspaceId, now());
-      return disabledSkillNames(policy);
-    },
-    logger,
-  });
-
-  /** Resolve one Agent's Workspace and apply its Skill policy, once per policy revision. */
+  /** Resolve the Workspace before the first Agent step. */
   const ensureReady = (agent) => {
     let pending = readiness.get(agent);
     if (pending === undefined) {
-      pending = (async () => {
-        const generation = activationGeneration;
-        const workspaceId = await resolver.resolveAgent(agent);
-        if (!active || generation !== activationGeneration) return;
-        await skillPolicy.applyFor(agent, workspaceId);
-        // Resolved at the same boundary as the Workspace, for the same reason: by
-        // the first step the synchronous answer is already memoised, and a
-        // delegation can read it without touching the filesystem.
-        await matterResolver.resolveAgent(agent);
-      })().catch((error) => {
+      pending = resolver.resolveAgent(agent).catch((error) => {
         logger?.warn?.(`workspace-profile: could not prepare the workspace context for an agent: ${messageOf(error)}`);
       });
       readiness.set(agent, pending);
@@ -248,40 +176,12 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
   };
 
   /**
-   * Reconcile one Agent's Skill layer at a step boundary.
-   *
-   * `ensureReady` memoises its promise per Agent, which is right for the prompt
-   * context it prepares and wrong for the Skill layer: a memo written before the
-   * Settings document was readable — or before the Workspace resolved — stays
-   * "ready" for the rest of the Agent's life, so the Agent keeps the catalog it
-   * started with and the disabled Skills keep loading. That failure is silent:
-   * the Settings page still reads the policy back, because it reads the same
-   * document the Agent's layer never consulted.
-   *
-   * So the layer is reconciled on every step instead. `applyFor` is a map lookup
-   * and a name-set comparison when nothing changed, and it re-reads the policy
-   * document on every call, so a Settings write needs no event to take effect.
-   *
-   * @param {any} agent - the Agent whose step is starting.
-   * @returns {Promise<void>} resolution after the layer matches the policy.
-   */
-  const refreshSkillPolicy = async (agent) => {
-    try {
-      const workspaceId = await resolver.resolveAgent(agent);
-      await skillPolicy.applyFor(agent, workspaceId);
-    } catch (error) {
-      logger?.warn?.(`workspace-profile: could not reconcile the Workspace Skill policy: ${messageOf(error)}`);
-      recordSkillPolicy({ event: 'refresh-failed', message: messageOf(error) });
-    }
-  };
-
-  /**
    * The synchronous policy lookup the prompt sections use.
    *
    * `systemPrompt.section` accepts a *synchronous* text function, so this may
    * not await anything. {@link WorkspaceResolver.workspaceIdForAgent} answers
    * from its index, and {@link ensureReady} — awaited at every step boundary —
-   * is what keeps that index and the Skill layer current.
+   * is what keeps that index current.
    */
   const resolveFor = (agent) => {
     const workspaceId = resolver.workspaceIdForAgent(agent);
@@ -311,8 +211,9 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
 
   const dispatcher = new SubagentDispatcher({
     getSubagents,
+    getAgentTeams: () => ctx.get('agentTeams'),
+    getProjectLead: (agent) => getWorkspaceDirs()?.projectLeadFor?.(agent.session.id),
     getResolver: () => resolver,
-    getMatterResolver: () => matterResolver,
     // The same source the prompt section reads, so a dispatched child inherits
     // the session's stance rather than the Workspace's default.
     getSessionPerspective: (agent) => sessionPerspectives.overrideFor(agent),
@@ -325,10 +226,6 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
   const operations = createOperations({
     getStore,
     getResolver: () => resolver,
-    getMatterResolver: () => matterResolver,
-    // The same declared set the Agent path uses, so the Settings card and the
-    // session cannot disagree about which directories this Workspace covers.
-    getWorkspaceRoots: rootsFor,
     getCatalog: () => catalog,
     getSkills,
     getAgents: () => ctx.get('agents'),
@@ -394,25 +291,17 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
       spawnProvider: subagents?.getProvider('spawn') !== undefined,
       ...codexBackendCapability(),
       remote: service !== undefined,
-      // Reported even though nothing renders it today: "the Workspace covers more
-      // than one directory and this composition cannot see that" is the difference
-      // between a Matter that is absent and a Matter that is unlooked-for.
       workspaceDirs: getWorkspaceDirs() !== undefined,
     };
   }
 
-  // ── the Workspace's additional directories ────────────────────────────────
-  //
-  // `dsh-multi-project` owns the record of directories added to a Workspace and
-  // publishes it read-only. Taken as a seam like every other: a composition
-  // without that plugin keeps single-directory Workspaces and this callback
-  // simply never runs.
+  // The multi-project half supplies the project lead and role restrictions.
   ctx.inject(['workspaceDirs'], (dirsCtx) => {
     workspaceDirs = dirsCtx.workspaceDirs;
     dirsCtx.effect(() => () => {
       workspaceDirs = undefined;
     });
-    logger?.info?.('workspace-profile: reading the Workspace directory set from ctx.workspaceDirs');
+    logger?.info?.('workspace-profile: reading project lead configuration from ctx.workspaceDirs');
   });
 
   // ── Profile texts ─────────────────────────────────────────────────────────
@@ -497,18 +386,10 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
       void ensureReady(agent);
     }));
     activeHandles.push(ctx.on('agent/disposed', ({ agent }) => {
-      // Not awaited: the event is a notification, and the Agent's own teardown
-      // already owns its ordering. The layer is withdrawn as soon as the
-      // disposal settles, and the Agent object is gone either way.
-      void skillPolicy.releaseFor(agent);
       readiness.delete(agent);
     }));
     activeHandles.push(ctx.on('agent/pre-step', async (_payload, next) => {
       await ensureReady(_payload.agent);
-      // After `ensureReady`, and never instead of it: the memo it keeps is what
-      // the prompt sections read, while this call is what keeps the Skill layer
-      // in step with the policy document.
-      await refreshSkillPolicy(_payload.agent);
       return next();
     }));
 
@@ -537,6 +418,13 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
     }));
 
     // ── entry points ────────────────────────────────────────────────────────
+    activeHandles.push(ctx.inject([], (roleCtx) => {
+      roleCtx.provide('workplaceSubagentRoles', {
+        list: (workspaceId) => enabledSubagents(resolveWorkspacePolicy(getStore().read().document, workspaceId, now()).policy)
+          .filter(definition => subagentBackend(definition) === 'spawn')
+          .map(({ key, name }) => ({ key, name })),
+      });
+    }));
     activeHandles.push(ctx.inject(['tools'], (toolCtx) => {
       registerWorkspaceSubagentTool(toolCtx, { getDispatcher: () => dispatcher });
     }));
@@ -553,9 +441,7 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
     const want = Boolean(next);
     if (want === active) return;
     active = want;
-    activationGeneration += 1;
     readiness = new WeakMap();
-    void skillPolicy.setEnabled(active).catch(error => logger?.warn?.(messageOf(error)));
     if (!active) {
       for (const handle of activeHandles.splice(0)) {
         try {
@@ -571,7 +457,6 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
     logger?.info?.('workspace-profile: feature seams mounted');
   };
 
-  ctx.effect(() => () => skillPolicy.setEnabled(false), 'workplace-pro: skill policy cleanup');
   logger?.info?.('workspace-profile: host mounted (feature seams await setActive)');
 
   return { setActive, isActive: () => active };
@@ -603,7 +488,6 @@ function messageOf(error) {
 
 export { SETTINGS_NS, WorkspaceProfileService };
 export { WorkspaceResolver } from './workspace-resolution.js';
-export { MatterResolver } from './matter-resolution.js';
 export { ModelCatalog } from './model-catalog.js';
 export { SubagentDispatcher } from './subagent-dispatch.js';
 export { CompositionStore } from './settings.js';

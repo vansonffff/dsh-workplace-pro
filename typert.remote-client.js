@@ -44,16 +44,6 @@ export const INVOCATIONS = [
     "cancellable": true
   },
   {
-    "method": "matter",
-    "implementation": "remoteMatter",
-    "parameters": [
-      {
-        "name": "args"
-      }
-    ],
-    "cancellable": true
-  },
-  {
     "method": "models",
     "implementation": "remoteModels",
     "parameters": [],

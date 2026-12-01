@@ -46,7 +46,6 @@ const SOURCES = [
   'src/model-catalog.js', 'src/workspace-resolution.js', 'src/profile-runtime.js',
   'src/skill-policy.js', 'src/subagent-registry.js', 'src/subagent-dispatch.js',
   'src/tools.js', 'src/commands.js', 'src/service.js', 'src/instructions-probe.js',
-  'src/matter-yaml.js', 'src/matter-resolution.js', 'src/matter-match.js',
   'src/remote/invocations.js', 'src/remote/operations.js', 'src/remote/schemas.js',
   'typert.host.js', 'typert.remote-client.js',
 ];

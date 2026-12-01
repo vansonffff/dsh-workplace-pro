@@ -89,7 +89,7 @@ test('the persona binds identity, stance and the precedence rule', () => {
   assert.ok(persona.includes('华北地产重整'));
   assert.ok(persona.includes('管理人 (Administrator)'));
   assert.ok(persona.includes('优先于本段人设'));
-  assert.ok(persona.includes('不扩大任何权限'));
+  assert.ok(persona.includes('工具权限'));
   // The child has no history; the persona has to say so, because the model will
   // otherwise assume the parent's context is available to it.
   assert.ok(persona.includes('没有父会话的历史记录'));
@@ -178,6 +178,9 @@ test('the Profile section carries domain framing and the precedence rule', () =>
   assert.ok(section.includes('华北地产重整'));
   assert.ok(section.includes('# 破产重整工作区'));
   assert.ok(section.includes('优先于本节全部内容'));
+  assert.match(section, /AGENTS\.md/);
+  assert.match(section, /经核实的项目记忆/);
+  assert.doesNotMatch(section, /legal-case-bench/);
   // The stance is a separate contribution; it must not leak in here, or a
   // consumer rendering this section alone gets a stance with no explanation.
   assert.equal(section.includes('立场'), false, section);
@@ -253,46 +256,16 @@ function policyWith(subagents) {
   };
 }
 
-test('the dispatch task carries the Matter a child could not otherwise recover', () => {
+test('dispatch uses the selected type and stance and leaves project facts to their sources', () => {
+  const input = { task: '核对项目材料', workspaceTitle: '示例工作区', profileLabel: '诉讼', perspectiveLabel: '原告代理人' };
   const task = compileBaseTask({
-    task: 't',
-    workspaceTitle: '示例系列案件',
-    profileLabel: '诉讼 (Litigation)',
-    perspectiveLabel: '原告代理人 (Plaintiff)',
-    matter: {
-      id: '11111111-2222-3333-4444-555555555555',
-      name: '示例系列案件',
-      type: 'litigation',
-      role: 'plaintiff',
-      stage: 'unknown',
-    },
+    ...input,
+    matter: { name: '哨兵案件名称', id: 'casebench-only-id', role: 'defendant', stage: 'fixture-stage' },
   });
-  assert.ok(task.includes('案件 (Matter)：'));
-  assert.ok(task.includes('11111111-2222-3333-4444-555555555555'));
-  assert.ok(task.includes('类型：litigation'));
-  assert.ok(task.includes('正式角色：plaintiff'));
-  // The effective stance is the line above; the Matter's formal role is printed
-  // next to it so a disagreement between the two is visible rather than hidden.
-  assert.ok(task.indexOf('工作立场：') < task.indexOf('正式角色：'));
-});
-
-test('a Matter name is user-authored text and is sanitized like any other', () => {
-  const task = compileBaseTask({
-    task: 't',
-    workspaceTitle: 'W',
-    profileLabel: 'P',
-    perspectiveLabel: '',
-    matter: { id: 'i', name: '案件{{danger}}', type: 'litigation', role: 'plaintiff', stage: 'unknown' },
-  });
-  assert.ok(!task.includes('{{danger}}'));
-  assert.ok(task.includes('{ {danger} }'));
-});
-
-test('no Matter adds nothing at all, rather than an empty heading', () => {
-  for (const matter of [undefined, null, {}]) {
-    const task = compileBaseTask({ task: 't', workspaceTitle: 'W', profileLabel: 'P', perspectiveLabel: '', matter });
-    assert.ok(!task.includes('案件 (Matter)：'), `matter=${JSON.stringify(matter)} must add no block`);
-  }
+  assert.equal(task, compileBaseTask(input));
+  assert.match(task, /工作立场：原告代理人/);
+  assert.match(task, /AGENTS\.md/);
+  assert.match(task, /经核实的项目记忆/);
 });
 
 /* -------------------------------------------------------------------------- */

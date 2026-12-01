@@ -1,13 +1,15 @@
 /** 多目录模块的 HTTP 适配器：复用宿主认证，精确注册既有路径。 */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
+import { folderSessionCreator } from './folder-session-host.ts'
 import { dirsApi } from './dirs-api.ts'
 import type { DirsStore, WorkspaceRegistryFace } from './dirs-store.ts'
 import { localhostRequestRejection } from './localhost-trust.ts'
+import type { ProjectBoardHost } from './project-board-host.ts'
 
 export const DIRS_HTTP_PATHS = [
   'ping', 'dirs', 'project', 'list', 'search', 'read', 'write', 'upload', 'file',
-  'pick-roots', 'pick-list', 'open-directory',
+  'pick-roots', 'pick-list', 'open-directory', 'folder-sessions', 'project-board',
 ].map(name => `/codex-project/api/${name}`)
 
 /** 宿主 connection 的公开请求认证面；不读取或另存其凭据。 */
@@ -35,7 +37,7 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
 }
 
 /** connection 缺席时不发布接口；注销该 fiber 会撤销全部精确路由。 */
-export function mountDirsHttp(ctx: Context, store: DirsStore, registry: WorkspaceRegistryFace): { dispose(): void } {
+export function mountDirsHttp(ctx: Context, store: DirsStore, registry: WorkspaceRegistryFace, projectBoard: ProjectBoardHost): { dispose(): void } {
   return ctx.inject(['connection'] as never, (scoped: Context) => {
     const connection = (scoped as unknown as { connection: ConnectionRequestGate }).connection
     const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
@@ -51,6 +53,8 @@ export function mountDirsHttp(ctx: Context, store: DirsStore, registry: Workspac
         return
       }
       const result = await dirsApi(store, registry, request.method ?? 'GET', `${url.pathname}${url.search}`, body, {
+        projectBoard,
+        createFolderSession: folderSessionCreator(ctx),
         // cwd 来源是宿主已加载的会话，不接受客户端自行声明权限根。
         sessionCwds: () => ctx.sessions.list().map(session => session.header.cwd).filter((cwd): cwd is string => typeof cwd === 'string'),
       })

@@ -1,3 +1,4 @@
+import { touchesControl } from './relevant-mutation'
 /**
  * The project entry in the native Files tab's header — a `⋯` control beside
  * 刷新 whose dropdown opens the project file tree.
@@ -123,7 +124,9 @@ export function mountFilesHeaderEntry(deps: { openProjectTab: () => void }): () 
     observer.observe(document.body, { childList: true, subtree: true })
     ensure()
   }
-  const observer = new MutationObserver(() => { ensure() })
+  const observer = new MutationObserver(changes => {
+    if (changes.some(change => touchesControl(change, `[data-files-reload], ${FILES_ENTRY_SELECTOR}`))) ensure()
+  })
   startWaitObserver()
 
   return () => {

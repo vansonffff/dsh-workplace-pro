@@ -237,7 +237,7 @@ const profileAssembly = await ctx.systemPrompt.assemble({ agent, scope: agent })
 const profileSection = profileAssembly.sections.find((entry) => entry.name === PROFILE_SECTION);
 const profileText = profileSection === undefined ? '' : profileSection.text;
 check('the Profile section carries the Litigation body', profileText.includes('诉讼'));
-check('the Profile section names a recommended Skill', profileText.includes('legal-case-bench'), profileText.includes('本工作区推荐的 Skill') ? 'the recommendation block is present' : 'NO recommendation block');
+check('the Profile section names a recommended Skill', profileText.includes('prc-legal-research-law-search'), profileText.includes('本工作区推荐的 Skill') ? 'the recommendation block is present' : 'NO recommendation block');
 check('the Profile section no longer states a stance', profileText.includes('当前立场') === false);
 
 process.stdout.write('\n=== 5. /perspective switches the stance for this session ===\n');

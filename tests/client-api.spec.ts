@@ -62,6 +62,22 @@ describe('createSpacesApi', () => {
     })
   })
 
+  it('explains a missing folder sessions route when only the client has reloaded', async () => {
+    fetchMock.mockResolvedValue(new Response('Not Found', { status: 404 }))
+    await expect(api.folderSessions('w1', '/workspace/child')).rejects.toMatchObject({
+      status: 404,
+      message: '文件夹会话服务尚未加载。请完全退出并重新打开 DSH 后再试。',
+    })
+  })
+
+  it('preserves an explicit folder sessions error from a running host', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(404, { ok: false, error: '找不到工作区' }))
+    await expect(api.folderSessions('w1', '/workspace/child')).rejects.toMatchObject({
+      status: 404,
+      message: '找不到工作区',
+    })
+  })
+
   it('wraps network failures', async () => {
     fetchMock.mockRejectedValue(new TypeError('fetch failed'))
     await expect(api.getDirs('w1')).rejects.toBeInstanceOf(SpacesApiError)

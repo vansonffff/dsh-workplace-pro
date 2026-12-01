@@ -29,6 +29,15 @@ export function samePath(a: string, b: string): boolean {
   return caseInsensitive ? x.toLowerCase() === y.toLowerCase() : x === y
 }
 
+/** Whether an absolute path is a descendant of the given directory. */
+export function isPathInside(root: string, path: string): boolean {
+  const windows = /^[a-z]:[\\/]|^\\\\/i.test(root)
+  const normalize = (value: string) => (windows ? value.replace(/\\/g, '/') : value).replace(/\/+$/, '')
+  const parent = normalize(root)
+  const child = normalize(path)
+  return child[parent.length] === '/' && samePath(parent, child.slice(0, parent.length))
+}
+
 /**
  * A slash-joined, `..`-normalized path from `from` to `target` (no node:path).
  * Cross-drive (no common prefix, e.g. `C:\…` vs `D:\…`) or unrelated paths

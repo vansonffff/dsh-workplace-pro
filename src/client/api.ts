@@ -6,6 +6,8 @@
  * @module dsh-workplace-pro/client/api
  */
 
+import type { ProjectBoardChange, ProjectBoardSnapshot } from '../project-board-types.ts'
+
 /** A failed dirs call: HTTP status plus the host's error message. */
 export class SpacesApiError extends Error {
   constructor(
@@ -76,8 +78,15 @@ export interface UploadFile {
   contentBase64: string
 }
 
+export type FolderSessionChange =
+  | { action: 'create'; handoffFile?: string }
+  | { action: 'bind' | 'unbind'; sessionId: string }
+
 /** The dirs API surface. */
 export interface SpacesApi {
+  folderSessions(workspaceId: string, path: string): Promise<{ ids: string[]; canCreate: boolean }>
+  changeFolderSession(workspaceId: string, path: string, change: FolderSessionChange): Promise<{ ids: string[]; sessionId?: string; handoffFile?: string }>
+
   /** One workspace's additional dirs. */
   getDirs(workspaceId: string): Promise<string[]>
   /** Replace one workspace's additional dirs. */
@@ -127,7 +136,7 @@ export interface SpacesApi {
   downloadUrl(cwd: string, path: string): string
 }
 
-async function request<T>(base: string, method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(base: string, method: string, path: string, body?: unknown, missingRouteMessage?: string): Promise<T> {
   let response: Response
   try {
     response = await fetch(`${base}${path}`, {
@@ -140,7 +149,7 @@ async function request<T>(base: string, method: string, path: string, body?: unk
     throw new SpacesApiError(0, `网络请求失败：${error instanceof Error ? error.message : String(error)}`)
   }
   if (!response.ok) {
-    let message = `HTTP ${response.status}`
+    let message = (response.status === 404 ? missingRouteMessage : undefined) ?? `HTTP ${response.status}`
     try {
       const parsed = await response.json() as { error?: unknown }
       if (typeof parsed.error === 'string') message = parsed.error
@@ -152,10 +161,28 @@ async function request<T>(base: string, method: string, path: string, body?: unk
   return (await response.json()) as T
 }
 
+export function createProjectBoardApi(base = '/codex-project/api') {
+  const path = '/project-board'
+  return {
+    read(workspaceId: string, folder: string, models: boolean): Promise<ProjectBoardSnapshot> {
+      const query = new URLSearchParams({ workspaceId, folder, models: models ? '1' : '0' })
+      return request(base, 'GET', `${path}?${query}`)
+    },
+    change(workspaceId: string, projectPath: string, action: ProjectBoardChange): Promise<{ sessionId?: string }> {
+      return request(base, 'POST', path, { workspaceId, path: projectPath, ...action })
+    },
+  }
+}
+
 /** Create the dirs API client against one base path. */
 export function createSpacesApi(base = '/codex-project/api'): SpacesApi {
   const enc = encodeURIComponent
+  const folderRouteMissing = '文件夹会话服务尚未加载。请完全退出并重新打开 DSH 后再试。'
   return {
+    folderSessions: (workspaceId, path) =>
+      request(base, 'GET', `/folder-sessions?workspaceId=${enc(workspaceId)}&path=${enc(path)}`, undefined, folderRouteMissing),
+    changeFolderSession: (workspaceId, path, change) =>
+      request(base, 'POST', '/folder-sessions', { workspaceId, path, ...change }, folderRouteMissing),
     getDirs: async (workspaceId) => {
       const parsed = await request<{ dirs: string[] }>(base, 'GET', `/dirs?workspaceId=${enc(workspaceId)}`)
       return parsed.dirs

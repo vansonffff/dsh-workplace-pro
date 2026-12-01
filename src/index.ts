@@ -7,7 +7,7 @@
  * their seams on the diff):
  *
  * - **profile** (the former dsh-workspace-profile): Workspace Composition —
- *   Profile/Perspective prompt sections, per-Workspace Skill policy, the
+ *   Profile/Perspective prompt sections, native Workspace Skill catalog, the
  *   `workspace_subagent` tool, `/agent` `/perspective` commands, and the
  *   Typert remote the manage dialog reads. Its settings store and remote
  *   service are ALWAYS-ON so the stored configuration survives the switch.
@@ -63,7 +63,7 @@ export const Config = Schema.object({
   enabled: Schema.boolean().default(true),
   /** Per-half runtime switches (volatile: applied live, no remount). */
   features: Schema.object({
-    /** Workspace Composition: prompt sections, skill policy, subagent tool/commands, dialog tabs 2-4. */
+    /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
     profile: Schema.boolean().default(true).description('工作区配置：启用 Profile、视角、技能策略与子智能体。停用后保留已保存的配置。').volatile(),
     /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
     multiProject: Schema.boolean().default(true).description('多目录：启用附加目录、项目文件夹与多根目录授权。停用后保留目录配置。').volatile(),

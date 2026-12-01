@@ -161,18 +161,15 @@ export const SKILL_STATES = Object.freeze(['recommended', 'enabled', 'disabled']
 export const PROFILE_RECOMMENDED_SKILLS = Object.freeze({
   general: Object.freeze([]),
   litigation: Object.freeze([
-    'legal-case-bench',
     'prc-legal-research-case-search',
     'prc-legal-research-law-search',
   ]),
   bankruptcy: Object.freeze([
-    'legal-case-bench',
     'prc-legal-research-case-search',
     'prc-legal-research-law-search',
     'prc-legal-research-company-search',
   ]),
   'non-litigation': Object.freeze([
-    'legal-case-bench',
     'prc-legal-research-law-search',
     'prc-legal-research-company-search',
     'prc-legal-research-case-search',
@@ -490,6 +487,9 @@ export function validateSubagentDefinition(candidate) {
   if (candidate.reasoningEffort !== undefined && typeof candidate.reasoningEffort !== 'string') {
     problems.push('reasoningEffort, when present, must be a string');
   }
+  if (candidate.agentPreset !== undefined && (typeof candidate.agentPreset !== 'string' || !candidate.agentPreset.trim() || candidate.agentPreset.length > 200)) {
+    problems.push('agentPreset must be a non-empty DSH preset id');
+  }
   if (candidate.instructions !== undefined && typeof candidate.instructions !== 'string') {
     problems.push('instructions, when present, must be a string');
   }
@@ -725,61 +725,12 @@ export function resolveWorkspacePolicy(document, workspaceId, now) {
   return { policy, configured: policy.onboardingStatus === 'configured' };
 }
 
-/**
- * Whether a Skill is enabled for a Workspace.
- *
- * Absence of an override means enabled: the catalog is the source of truth for
- * what exists, and this map only records deliberate departures from it.
- *
- * @param {any} policy - a resolved Workspace policy.
- * @param {string} skillName - the Skill to test.
- * @returns {boolean} whether the Skill is enabled.
- */
-export function isSkillEnabled(policy, skillName) {
-  return policy?.skillOverrides?.[skillName] !== 'disabled';
-}
-
-/**
- * The Skill names this Workspace disables.
- *
- * @param {any} policy - a resolved Workspace policy.
- * @returns {string[]} disabled Skill names, sorted.
- */
-export function disabledSkills(policy) {
-  return Object.entries(policy?.skillOverrides ?? {})
-    .filter(([, state]) => state === 'disabled')
-    .map(([name]) => name)
-    .sort();
-}
-
-/**
- * The Skill names this Workspace recommends, and where each came from.
- *
- * Two things can recommend a Skill, and the UI has to tell them apart: the
- * **Profile**, which recommends methods for its domain and applies to every
- * Workspace using that Profile, and the **Workspace**, which recommends something
- * specific to this matter. A name recommended by both is reported once, as coming
- * from the Profile: the broader source is the one worth showing, and listing it
- * twice would make one Skill look like two entries.
- *
- * A disabled Skill is never recommended. A Skill the user turned off is not a
- * method to reach for, and naming it in the prompt would tell the model to use
- * something it cannot load — one field contradicting the other in the same breath.
- *
- * @param {any} policy - a resolved Workspace policy.
- * @returns {{ name: string, source: 'profile'|'workspace' }[]} recommendations, sorted by name.
- */
+/** Skill method recommendations are distinct from native discovery and invocation. */
 export function recommendedSkills(policy) {
-  const overrides = policy?.skillOverrides ?? {};
   const fromProfile = PROFILE_RECOMMENDED_SKILLS[policy?.profile] ?? [];
-  /** @type {Map<string, 'profile'|'workspace'>} */
-  const byName = new Map();
-  for (const name of fromProfile) {
-    if (overrides[name] !== 'disabled') byName.set(name, 'profile');
-  }
-  for (const [name, state] of Object.entries(overrides)) {
-    if (state !== 'recommended' || byName.has(name)) continue;
-    byName.set(name, 'workspace');
+  const byName = new Map(fromProfile.map((name) => [name, 'profile']));
+  for (const [name, state] of Object.entries(policy?.skillOverrides ?? {})) {
+    if (state === 'recommended' && !byName.has(name)) byName.set(name, 'workspace');
   }
   return [...byName]
     .map(([name, source]) => ({ name, source }))

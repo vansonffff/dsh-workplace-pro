@@ -12,10 +12,6 @@
      * is preflighted live in the dialog, so a model that has gone away reports
      * itself instead of being silently substituted.
      *
-     * `description` is copied from the owner's own wording, never paraphrased:
-     * it is the line the model reads when choosing an agent, so a rewrite here
-     * would quietly change whom the dispatcher picks.
-     *
      * ## Two shapes of route, and why `model` is not always a model id
      *
      * - a **fixed route** (`provider` + `model`) is written down, for the agents
@@ -47,16 +43,39 @@
      */
     const SUBAGENT_TEMPLATES = [
       {
-        id: 'reviewer',
-        label: '独立评审员',
-        key: 'reviewer',
-        name: '独立评审员',
+        id: 'code-architect',
+        label: '规划师',
+        key: 'code-architect',
+        name: '规划师',
         backend: 'spawn',
-        description: '以外部身份独立评审法律观点或法律文书：不预设原结论正确，主动寻找反例与漏洞，指出依据不足之处，并区分「已查明事实／主张／推断／未知」。',
+        description: '走读项目现状和约束，澄清目标与非目标，比较方案，拆解任务、依赖与风险，给出实施顺序和可验证的验收标准。',
+        modelSpec: 'GPT-6.1 Sol',
+        reasoningEffort: 'high',
+        instructions: '先从工作区规则、项目记忆和实际代码核对关键假设。交付可交办的计划，写明改动范围、验证方式和待决事项。实施另有授权时再动代码。',
+      },
+      {
+        id: 'coding',
+        label: '主力码农',
+        key: 'coding',
+        name: '主力码农',
+        backend: 'spawn',
+        description: '负责主要工程实现。阅读代码、复现与定位问题、沿用现有实现修改代码和配置，并运行相关测试、构建或实机验证。',
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+        reasoningEffort: 'max',
+        instructions: '按已经明确的目标和项目规则完成改动。报告改了什么、实际跑过哪些验证、结果如何，以及还需要什么验证或交接。',
+      },
+      {
+        id: 'code-expert',
+        label: '复合校验',
+        key: 'code-expert',
+        name: '复合校验',
+        backend: 'spawn',
+        description: '独立验收工程交付，交叉核查需求覆盖、代码、测试及真实运行。根据改动复核边界、旧数据、失败恢复、兼容性和潜在回归。',
         provider: 'kimi-coding',
         model: 'k3',
         reasoningEffort: 'max',
-        instructions: '',
+        instructions: '优先复跑关键路径，用正常与反例输入核对结果。按影响报告发现，附复现条件、定位和实际证据，区分通过、需修正及未覆盖项。',
       },
       {
         id: 'assist',
@@ -64,58 +83,23 @@
         key: 'assist',
         name: '律师助理',
         backend: 'spawn',
-        description: '承担整理文件、摘要、时间线、当事人信息整理、初步问题识别，以及格式、表格、数据转换与普通检索等大批量重复任务。',
+        description: '负责诉讼材料的搜索、整理、去重、编目、OCR、摘录、时间线和表格整理，为律师交付可追溯的材料底稿。',
         provider: 'deepseek-official',
         model: 'deepseek-flash',
         reasoningEffort: 'max',
-        instructions: '',
+        instructions: '保留原件和来源定位，逐项标明文件、页码或其他可复查位置。用可用工具处理扫描件，核对识别质量并标记疑文、缺件和冲突，留待律师作实体判断。',
       },
       {
-        id: 'coding',
-        label: '码农',
-        key: 'coding',
-        name: '码农',
+        id: 'reviewer',
+        label: '诉讼合伙人',
+        key: 'reviewer',
+        name: '诉讼合伙人',
         backend: 'spawn',
-        // The duties are the owner's own list, enumerated rather than collapsed
-        // into "write code": this line is read when deciding whether a request
-        // belongs to this agent, and a summary would hide repository analysis
-        // and DSH-plugin work behind the same two words.
-        description: '阅读并分析代码仓库；定位、复现并修复 Bug；编写或修改代码；编写脚本；修改工程配置；编写、运行并修复测试；重构；分析依赖、接口与实现机制；承接 DSH 插件及其他工程开发任务。',
-        provider: 'deepseek-official',
-        model: 'deepseek-flash',
-        reasoningEffort: 'max',
-        instructions: '',
-      },
-      {
-        id: 'code-expert',
-        label: '代码专家',
-        key: 'code-expert',
-        name: '代码专家',
-        // `codex` through 0.6.0, `spawn` from 0.6.1 — the owner's decision, taken
-        // with the Codex package uninstalled: the preset now names the same route
-        // family the 独立评审员 uses, which is the route verified in this
-        // deployment. name, key, description and instructions are unchanged.
-        backend: 'spawn',
-        description: '在真实代码仓库中完成工程任务：多文件实现、复杂 Bug 定位与修复、DSH 插件开发、CLI/MCP/Skill 开发、测试编写与执行、重构、构建错误处理、依赖与接口实现。',
+        description: '对诉讼方案、意见和文书作最终专业复核，检查请求与立场、事实证据、适用依据、程序风险及对方最有力的反驳。',
         provider: 'kimi-coding',
         model: 'k3',
         reasoningEffort: 'max',
-        instructions: '',
-      },
-      {
-        id: 'code-architect',
-        label: '代码架构师',
-        key: 'code-architect',
-        name: '代码架构师',
-        backend: 'spawn',
-        description: '以分析、设计和审查为主：系统架构设计、模块边界判断、复杂技术方案比较、根因分析、跨模块问题、大规模重构前设计、Codex 实现结果复核、技术债与兼容性分析、疑难问题的第二意见。',
-        // The plan names this model in prose ("GPT-6.1 Sol", high effort). Its
-        // real `provider/model` ids are resolved from the live catalog when the
-        // template is applied — see `resolveTemplateRoute`. Nothing here guesses
-        // them, and nothing falls back to a different GPT.
-        modelSpec: 'GPT-6.1 Sol',
-        reasoningEffort: 'high',
-        instructions: '',
+        instructions: '按项目目标和已核实材料独立判断。先指出影响结论或提交的缺口，写明核对来源和修改位置，给出可定稿、需修改或待补证的意见，供负责人决定。',
       },
     ];
 
@@ -299,6 +283,7 @@
               provider: form.provider,
               model: form.model,
               reasoningEffort: form.reasoningEffort === '' ? undefined : form.reasoningEffort,
+              ...(form.agentPreset === undefined ? {} : { agentPreset: form.agentPreset.trim() }),
             }),
         instructions: form.instructions,
         enabled: form.enabled,

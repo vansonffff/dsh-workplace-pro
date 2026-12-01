@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { closeDirsDb } from '../src/dirs-config.ts'
 import { dirsApi } from '../src/dirs-api.ts'
 import { DirsStore } from '../src/dirs-store.ts'
 import { apply } from '../src/index.ts'
@@ -98,6 +99,88 @@ describe('项目文件权限围栏', () => {
   })
 })
 
+describe('文件夹会话绑定', () => {
+  it('根目录复用同一绑定与新建接口，并与子目录互斥', async () => {
+    const { root, store } = fixture()
+    const child = join(root, 'child')
+    const file = join(root, 'document.txt')
+    mkdirSync(child)
+    writeFileSync(file, 'fixture')
+    const members = ['existing']
+    const registry = { list: () => [{ id: 'workspace', path: root, sessionIds: members }] }
+    const endpoint = '/codex-project/api/folder-sessions'
+    const createFolderSession = vi.fn(async () => { members.push('new'); return 'new' })
+    const post = (path: string, action: string, sessionId?: string) => dirsApi(store, registry, 'POST', endpoint,
+      { workspaceId: 'workspace', path, action, sessionId }, { createFolderSession })
+    const list = (path: string) => dirsApi(store, registry, 'GET', endpoint + '?' + new URLSearchParams({ workspaceId: 'workspace', path }),
+      undefined, { createFolderSession })
+
+    expect((await post(file, 'create')).status).toBe(403)
+    expect(createFolderSession).not.toHaveBeenCalled()
+    expect((await post(child, 'bind', 'existing')).status).toBe(200)
+    expect((await post(root, 'bind', 'existing')).status).toBe(409)
+    expect((await post(child, 'unbind', 'existing')).status).toBe(200)
+    expect((await post(root, 'bind', 'existing')).status).toBe(200)
+    expect((await post(child, 'bind', 'existing')).status).toBe(409)
+    expect((await post(root, 'create')).body).toEqual({ ids: ['existing', 'new'], sessionId: 'new' })
+    expect(createFolderSession).toHaveBeenCalledExactlyOnceWith('workspace', realpathSync(root))
+    closeDirsDb()
+    expect((await list(root)).body).toEqual({ ids: ['existing', 'new'], canCreate: true })
+    expect((await list(child)).body).toEqual({ ids: [], canCreate: true })
+  })
+
+  it('存储同一目录的多个原生会话，拒绝跨工作区和静默改绑', async () => {
+    const { root, store, outside } = fixture()
+    const a = join(root, 'a'), b = join(root, 'b')
+    mkdirSync(a); mkdirSync(b)
+    const members = ['session-a', 'session-b']
+    const registry = { list: () => [{ id: 'workspace', path: root, sessionIds: members }] }
+    const endpoint = '/codex-project/api/folder-sessions'
+    const post = (path: string, action: string, sessionId?: string) =>
+      dirsApi(store, registry, 'POST', endpoint, { workspaceId: 'workspace', path, action, sessionId })
+    const list = (path: string) => dirsApi(store, registry, 'GET',
+      endpoint + '?' + new URLSearchParams({ workspaceId: 'workspace', path }), undefined)
+
+    expect((await post(a, 'bind', 'external-session')).status).toBe(403)
+    expect((await post(outside, 'bind', 'session-a')).status).toBe(403)
+    expect((await post(join(root, 'escape'), 'bind', 'session-a')).status).toBe(403)
+    expect((await post(a, 'bind', 'session-a')).status).toBe(200)
+    expect((await post(a, 'bind', 'session-b')).status).toBe(200)
+    expect((await post(a, 'bind', 'session-a')).status).toBe(200)
+    expect((await post(b, 'bind', 'session-a')).status).toBe(409)
+    closeDirsDb()
+    expect((await list(a)).body).toEqual({ ids: members, canCreate: false })
+    expect((await list(b)).body).toEqual({ ids: [], canCreate: false })
+    expect((await post(a, 'unbind', 'session-a')).body).toEqual({ ids: ['session-b'] })
+    expect((await post(b, 'bind', 'session-a')).status).toBe(200)
+  })
+
+  it('新建调用只接收经过验证的文件夹，失败不产生绑定', async () => {
+    const { root, store } = fixture()
+    const path = join(root, 'child')
+    mkdirSync(path)
+    const members: string[] = []
+    const registry = { list: () => [{ id: 'workspace', path: root, sessionIds: members }] }
+    const endpoint = '/codex-project/api/folder-sessions'
+    const call = (createFolderSession: (workspaceId: string, directory: string) => Promise<string>, directory = path, handoffFile?: string) =>
+      dirsApi(store, registry, 'POST', endpoint, { workspaceId: 'workspace', path: directory, action: 'create', handoffFile }, { createFolderSession })
+    const failing = vi.fn(async () => { throw new Error('工作目录设置失败') })
+    expect((await call(failing, join(root, 'escape'))).status).toBe(403)
+    expect(failing).not.toHaveBeenCalled()
+    expect((await call(failing)).status).toBe(409)
+    const create = vi.fn(async () => { members.push('session-new'); return 'session-new' })
+    writeFileSync(join(root, 'outside-handoff.md'), 'Outside fixture')
+    expect((await call(create, path, '../outside-handoff.md')).status).toBe(400)
+    expect((await call(create, path, 'missing.md')).status).toBe(400)
+    expect(create).not.toHaveBeenCalled()
+    writeFileSync(join(path, 'handoff.md'), 'Synthetic handoff')
+    expect((await call(create, path, 'handoff.md')).body).toEqual({
+      ids: ['session-new'], sessionId: 'session-new', handoffFile: 'handoff.md',
+    })
+    expect(create).toHaveBeenCalledWith('workspace', realpathSync(path))
+  })
+})
+
 describe('宿主 HTTP 认证', () => {
   function mount(withConnection = true) {
     const f = fixture()
@@ -150,7 +233,7 @@ describe('宿主 HTTP 认证', () => {
   it('宿主认证服务缺席时不发布接口', () => {
     expect(mount(false).routes).toHaveLength(0)
   })
-  it.each(['ping', 'dirs', 'project', 'list', 'search', 'read', 'write', 'upload', 'file', 'pick-roots', 'pick-list', 'open-directory'])('匿名请求 %s 均先经过认证拒绝', async (operation) => {
+  it.each(['ping', 'dirs', 'project', 'list', 'search', 'read', 'write', 'upload', 'file', 'pick-roots', 'pick-list', 'open-directory', 'folder-sessions', 'project-board'])('匿名请求 %s 均先经过认证拒绝', async (operation) => {
     const f = mount()
     expect((await f.call({}, operation)).status).toBe(401)
     expect(f.rejection).toHaveBeenCalledOnce()

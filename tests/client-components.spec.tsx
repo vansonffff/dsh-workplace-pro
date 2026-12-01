@@ -13,7 +13,9 @@ import { act } from 'react-dom/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { PickLevel, PickRoot, SpacesApi } from '../src/client/api.ts'
-import type { ClientWorkspacesService, ClientWorkspaceView } from '../src/client/context.ts'
+import { WORKSPACE_ROOT_FOLDER } from '../src/project-board-types.ts'
+import type { ClientSlotsService, ClientWorkspacesService, ClientWorkspaceView } from '../src/client/context.ts'
+import { mountProjectBoard } from '../src/client/project-board.tsx'
 import { WorkspaceDialog, type ProfileBridge } from '../src/client/workspace-dialog.tsx'
 import { mountWorkspaceMenuManageEntry, MENU_MANAGE_SELECTOR, MENU_OPEN_DIRECTORY_SELECTOR, DIALOG_SELECTOR } from '../src/client/workspace-menu.ts'
 
@@ -74,6 +76,8 @@ function fakeApi(
     openedDirs,
     listed,
     api: {
+      folderSessions: async () => ({ ids: [], canCreate: false }),
+      changeFolderSession: async () => ({ ids: [] }),
       getDirs: async (workspaceId) => [...(dirsByWorkspaceCopy[workspaceId] ?? [])],
       setDirs: async (workspaceId, dirs) => {
         calls.push({ op: 'setDirs', workspaceId, dirs })
@@ -129,6 +133,66 @@ const fakeProfile = (): ProfileBridge => ({
   locale: { bind: () => (key: string) => key, subscribe: () => () => {} },
 })
 
+it('routes the overview to the requested workspace and closest registered project before and after mount', async () => {
+  let renderPanel: (() => ReactNode) | undefined
+  const slots: ClientSlotsService = {
+    register(options, component) {
+      if (options.name === 'main') renderPanel = () => component({} as never) as ReactNode
+      return () => {}
+    },
+    inject(_name, install) {
+      const dispose = install()
+      return () => { if (typeof dispose === 'function') dispose() }
+    },
+  }
+  let activePanelId: string | null = null
+  const layout = {
+    selectPanel(id: string | null) { activePanelId = id },
+    panelInfo: { getSnapshot: () => ({ activePanelId }) },
+  }
+  const { service } = fakeWorkspaces()
+  const overview = mountProjectBoard(slots, layout, {
+    workspaces: service.list,
+    api: {
+      async read(workspaceId) {
+        const root = workspaceId === 'w1' ? ROOT_A : ROOT_B
+        const folders = [WORKSPACE_ROOT_FOLDER, 'a', 'a\\nested'].map(folder => ({
+          folder, path: folder === WORKSPACE_ROOT_FOLDER ? root : `${root}\\${folder}`,
+          members: [], strictRoles: false, teamEnabled: false, tasks: [],
+        }))
+        return { folders, models: [], roles: [], canCreate: false, canRestrict: false }
+      },
+      async change() { return {} },
+    },
+    openSession: vi.fn(),
+  })
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  const selected = () => ({
+    workspace: container.querySelector('[aria-label="切换工作区"]')?.getAttribute('title'),
+    project: container.querySelector('.dsh-cxp-board-project-intro h3')?.textContent,
+  })
+  try {
+    overview.show('w2', `${ROOT_B}\\a\\nested\\notes`)
+    await act(async () => { root.render(renderPanel?.()) })
+    expect(activePanelId).toBe('dsh-workplace-pro/project-board')
+    expect(selected()).toEqual({ workspace: 'proj-b', project: 'a\\nested' })
+    await act(async () => { overview.show('w1', `${ROOT_A}\\a`) })
+    expect(selected()).toEqual({ workspace: 'proj-a', project: 'a' })
+    await act(async () => { overview.show('w1', `${ROOT_A}\\a\\nested`) })
+    expect(selected()).toEqual({ workspace: 'proj-a', project: 'a\\nested' })
+    await act(async () => { overview.show('w1', ROOT_A) })
+    expect(selected()).toEqual({ workspace: 'proj-a', project: '根目录' })
+    expect(container.querySelector('.dsh-cxp-board-project-list button')?.getAttribute('aria-pressed')).toBe('true')
+  } finally {
+    await act(async () => { root.unmount(); overview.dispose() })
+    container.remove()
+    for (const key of ['dsh-workplace-pro/project-board', 'dsh-workplace-pro/project-board:w1:folder', 'dsh-workplace-pro/project-board:w2:folder']) {
+      localStorage.removeItem(key)
+    }
+  }
+})
+
 describe('workspace … menu injection', () => {
   afterEach(() => {
     document.body.innerHTML = ''
@@ -162,7 +226,7 @@ describe('workspace … menu injection', () => {
 
   it('injects 打开本地目录 and 管理工作区 into the open workspace menu', async () => {
     const { menu } = fakeOpenMenu()
-    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
+    const { dispose } = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
     await new Promise(resolve => setTimeout(resolve, 0))
     const openRow = menu.querySelector<HTMLElement>(MENU_OPEN_DIRECTORY_SELECTOR)
     const manageRow = menu.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)
@@ -181,7 +245,7 @@ describe('workspace … menu injection', () => {
     const escapeEvents: string[] = []
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape') escapeEvents.push('escape') })
     const fake = fakeApi()
-    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fake.api, profile: fakeProfile() })
+    const { dispose } = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fake.api, profile: fakeProfile() })
     await new Promise(resolve => setTimeout(resolve, 0))
     const row = document.querySelector<HTMLElement>(MENU_OPEN_DIRECTORY_SELECTOR)!
     await act(async () => {
@@ -198,7 +262,7 @@ describe('workspace … menu injection', () => {
     fakeOpenMenu()
     const escapeEvents: string[] = []
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape') escapeEvents.push('escape') })
-    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
+    const { dispose } = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
     await new Promise(resolve => setTimeout(resolve, 0))
     const item = document.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)!
     await act(async () => {
@@ -213,7 +277,25 @@ describe('workspace … menu injection', () => {
     expect(dialog!.textContent).toContain('管理工作区')
     expect(dialog!.textContent).toContain('proj-a')
     const tabLabels = [...dialog!.querySelectorAll('[role="tab"]')].map(el => el.textContent)
-    expect(tabLabels).toEqual(['目录', '配置', '技能', '子智能体'])
+    expect(tabLabels).toEqual(['目录', '配置', '工作区技能', '子智能体'])
+    dispose()
+  })
+
+  it('reuses one manage dialog for a direct workspace selection and restores the opener focus', async () => {
+    fakeOpenMenu()
+    const { openDialog, dispose } = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
+    const trigger = document.createElement('button')
+    document.body.appendChild(trigger)
+    await act(async () => { document.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)!.click() })
+    await act(async () => { openDialog(WORKSPACES[1]!, trigger) })
+    const dialogs = document.querySelectorAll(`${DIALOG_SELECTOR} [role="dialog"]`)
+    expect(dialogs).toHaveLength(1)
+    expect(dialogs[0]?.getAttribute('aria-label')).toBe('管理工作区：proj-b')
+    const close = dialogs[0]?.querySelector<HTMLElement>('button[aria-label="关闭"]')
+    expect(document.activeElement).toBe(close)
+    await act(async () => { close?.click() })
+    expect(document.querySelector(DIALOG_SELECTOR)).toBeNull()
+    expect(document.activeElement).toBe(trigger)
     dispose()
   })
 
@@ -221,7 +303,7 @@ describe('workspace … menu injection', () => {
     const menu = document.createElement('div')
     menu.setAttribute('role', 'menu')
     document.body.appendChild(menu)
-    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
+    const { dispose } = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(menu.querySelector(MENU_MANAGE_SELECTOR)).toBeNull()
     dispose()
@@ -233,7 +315,7 @@ describe('workspace … menu injection', () => {
     // in a separate React root the native region cannot see). A document
     // bubble listener must therefore never observe that pointerout.
     const { row } = fakeOpenMenu()
-    const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
+    const { dispose } = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
     await new Promise(resolve => setTimeout(resolve, 0))
     const host = document.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)!.parentElement!
     let reachedDocument = false
@@ -249,7 +331,7 @@ describe('workspace … menu injection', () => {
       fakeOpenMenu()
       const escapeEvents: string[] = []
       document.addEventListener('keydown', (event) => { if (event.key === 'Escape') escapeEvents.push('escape') })
-      const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
+      const { dispose } = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
       await vi.advanceTimersByTimeAsync(0)
       const host = document.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)!.parentElement!
       // Leaving the menu region (relatedTarget = the page, not the popup or trigger).
@@ -268,7 +350,7 @@ describe('workspace … menu injection', () => {
       const { trigger } = fakeOpenMenu()
       const escapeEvents: string[] = []
       document.addEventListener('keydown', (event) => { if (event.key === 'Escape') escapeEvents.push('escape') })
-      const dispose = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
+      const { dispose } = mountWorkspaceMenuManageEntry({ workspaces: fakeWorkspaces().service, api: fakeApi().api, profile: fakeProfile() })
       await vi.advanceTimersByTimeAsync(0)
       const host = document.querySelector<HTMLElement>(MENU_MANAGE_SELECTOR)!.parentElement!
       host.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: trigger }))

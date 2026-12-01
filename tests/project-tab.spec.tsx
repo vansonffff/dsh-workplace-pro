@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ProjectEntry, ProjectListing, ProjectView, SpacesApi } from '../src/client/api.ts'
 import type { ClientRuntimeContext } from '../src/client/context.ts'
+import type { FolderSessionNavigation } from '../src/client/folder-sessions.tsx'
 import { ProjectTab } from '../src/client/project-tab.tsx'
 
 const ROOT_A = 'E:\\proj'
@@ -54,6 +55,8 @@ function fakeApi(project: ProjectView | null, listings: Record<string, ProjectLi
     get dirCalls() { return dirCalls },
     get projectReads() { return projectReads },
     api: {
+      folderSessions: async () => ({ ids: [], canCreate: false }),
+      changeFolderSession: async () => ({ ids: [] }),
       getDirs: async () => [],
       setDirs: async (workspaceId, dirs) => { dirCalls.push({ workspaceId, dirs: [...dirs] }); return [...dirs] },
       openPath: async (path) => { openedDirs.push(path) },
@@ -122,6 +125,8 @@ async function renderTab(
   cwd: string | undefined = ROOT_A,
   sessionId: string = `s${++sessionSeq}`,
   resolveWorkspaceId: (cwd: string) => string | undefined = () => undefined,
+  sessionNavigation?: FolderSessionNavigation,
+  openOverview?: (workspaceId: string, path: string) => void,
 ): Promise<{ tab: HTMLElement; opened: string[] }> {
   const opened: string[] = []
   const container = document.createElement('div')
@@ -135,6 +140,8 @@ async function renderTab(
       cwd,
       openPreview: (path) => { opened.push(path) },
       resolveWorkspaceId,
+      sessionNavigation,
+      openOverview,
     }))
   })
   await act(async () => {})
@@ -429,6 +436,151 @@ describe('ProjectTab', () => {
     await act(async () => { item!.click() })
     // 同一条宿主路由（/open-directory），由 host 按"文件→默认程序、目录→文件管理器"分流。
     expect(fake.openedDirs).toEqual([`${ROOT_A}\\readme.md`])
+  })
+
+  it('opens folder sessions from the project tree, binds the current Session, and opens a native Session', async () => {
+    const path = ROOT_A + '\\src'
+    const listing: ProjectListing = {
+      path: ROOT_A,
+      entries: [{ name: 'src', path, isDir: true, hidden: false, isSymlink: false, broken: false }],
+      truncated: false,
+    }
+    const { api } = fakeApi(PROJECT, { [ROOT_A]: listing })
+    api.folderSessions = vi.fn(async () => ({ ids: ['s2'], canCreate: true }))
+    api.changeFolderSession = vi.fn(async (_workspaceId, _path, change) => change.action === 'create'
+      ? { ids: ['s2', 's1', 's3'], sessionId: 's3' }
+      : { ids: ['s2', 's1'] })
+    const state = { items: [{ workspaceId: 'w1', path: ROOT_A, title: 'proj', sessionIds: ['s1', 's2'] }] }
+    const openSession = vi.fn()
+    const openSplit = vi.fn()
+    const workspaceList = {
+      state,
+      getSnapshot() { return this.state },
+      subscribe() { return () => {} },
+    }
+    const navigation: FolderSessionNavigation = {
+      workspaceList,
+      useSessions: select => select({ byId: { s1: { displayTitle: '当前工作' }, s2: { displayTitle: '已有研究' } } }),
+      openSession,
+      openSplit,
+    }
+    const { tab } = await renderTab(api, fakeCtx().ctx, ROOT_A, 's1', () => 'w1', navigation)
+    await act(async () => { rowByText(tab, 'proj (主)').click() })
+    await act(async () => {
+      rowByText(tab, 'src').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 20 }))
+    })
+    const action = [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')]
+      .find(node => node.textContent?.trim() === '文件夹会话')
+    expect(action).toBeDefined()
+    await act(async () => { action!.click() })
+    expect(api.folderSessions).toHaveBeenCalledWith('w1', path)
+    const click = async (text: string) => {
+      const button = [...tab.querySelectorAll('button')].find(row => (row.textContent?.trim() === text || row.getAttribute('aria-label') === text))
+      expect(button).toBeDefined()
+      await act(async () => { button!.click() })
+    }
+    await click('已有研究')
+    expect(openSession).toHaveBeenCalledWith('s2')
+    await click('关联会话')
+    await click('关联当前会话')
+    expect(api.changeFolderSession).toHaveBeenCalledWith('w1', path, { action: 'bind', sessionId: 's1' })
+    expect(tab.textContent).toContain('当前工作')
+    await click('双窗查看')
+    expect(openSplit).toHaveBeenCalledWith('w1', path, [{ id: 's2', title: '已有研究' }, { id: 's1', title: '当前工作' }], 's1')
+    await click('在此新建会话')
+    expect(api.changeFolderSession).toHaveBeenCalledWith('w1', path, { action: 'create' })
+    expect(openSession).toHaveBeenCalledWith('s3')
+  })
+
+  it('shows folder sessions for a nested working directory when its workspace arrives', async () => {
+    const path = `${ROOT_A}\\case`
+    const { api } = fakeApi(null)
+    api.folderSessions = vi.fn(async () => ({ ids: [], canCreate: true }))
+    const items = [{ workspaceId: 'w1', path: ROOT_A, title: 'proj', sessionIds: ['s-nested'] }]
+    const listeners = new Set<() => void>()
+    const workspaceList = {
+      state: { items: [] as typeof items },
+      getSnapshot() { return this.state },
+      subscribe(listener: () => void) {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+    }
+    const navigation: FolderSessionNavigation = {
+      workspaceList,
+      useSessions: select => select({ byId: {} }),
+      openSession: vi.fn(),
+    }
+    const { tab } = await renderTab(api, fakeCtx().ctx, path, 's-nested', () => undefined, navigation)
+    await act(async () => {
+      rowByText(tab, 'case').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 20 }))
+    })
+    expect(document.body.textContent).not.toContain('文件夹会话')
+    await act(async () => {
+      workspaceList.state = { items }
+      for (const listener of listeners) listener()
+    })
+    const action = [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')]
+      .find(node => node.textContent?.trim() === '文件夹会话')
+    expect(action).toBeDefined()
+    await act(async () => { action!.click() })
+    expect(api.folderSessions).toHaveBeenCalledWith('w1', path)
+  })
+
+  it('opens the overview from the workspace root and child projects but excludes shared roots', async () => {
+    const path = `${ROOT_A}\\src`
+    const { api } = fakeApi(PROJECT, { [ROOT_A]: {
+      path: ROOT_A, truncated: false,
+      entries: [{ name: 'src', path, isDir: true, hidden: false, isSymlink: false, broken: false }],
+    } })
+    const openOverview = vi.fn()
+    const { tab } = await renderTab(api, fakeCtx().ctx, ROOT_A, undefined, undefined, undefined, openOverview)
+    const menuFor = async (text: string) => {
+      await act(async () => {
+        rowByText(tab, text).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 20 }))
+      })
+      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find(node => node.textContent?.trim() === '在总览中查看')
+    }
+    const rootAction = await menuFor('proj (主)')
+    expect(rootAction).toBeDefined()
+    await act(async () => { rootAction!.click() })
+    expect(openOverview).toHaveBeenLastCalledWith('w1', ROOT_A)
+    expect(await menuFor('shared')).toBeUndefined()
+    await act(async () => { rowByText(tab, 'proj (主)').click() })
+    const action = await menuFor('src')
+    expect(action).toBeDefined()
+    await act(async () => { action!.click() })
+    expect(openOverview.mock.calls).toEqual([['w1', ROOT_A], ['w1', path]])
+  })
+
+  it('shows folder sessions at the workspace root and uses the root for binding and creating', async () => {
+    const { api } = fakeApi(PROJECT)
+    api.folderSessions = vi.fn(async () => ({ ids: [], canCreate: true }))
+    api.changeFolderSession = vi.fn(async (_workspaceId, _path, change) => change.action === 'bind'
+      ? { ids: ['root-current'] } : { ids: ['root-current', 'root-new'], sessionId: 'root-new' })
+    const snapshot = { items: [{ workspaceId: 'w1', path: ROOT_A, title: 'proj', sessionIds: ['root-current'] }] }
+    const openSession = vi.fn()
+    const navigation: FolderSessionNavigation = {
+      workspaceList: { getSnapshot: () => snapshot, subscribe: () => () => {} },
+      useSessions: select => select({ byId: { 'root-current': { displayTitle: '根目录工作' } } }),
+      openSession,
+    }
+    const { tab } = await renderTab(api, fakeCtx().ctx, ROOT_A, 'root-current', () => 'w1', navigation)
+    await act(async () => { rowByText(tab, 'proj (主)').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })) })
+    const action = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node => node.textContent?.trim() === '文件夹会话')
+    expect(action).toBeDefined()
+    await act(async () => { action!.click() })
+    expect(api.folderSessions).toHaveBeenCalledExactlyOnceWith('w1', ROOT_A)
+    expect(tab.querySelector('.dsh-cxp-folder-sessions-header p')?.textContent).toBe('根目录')
+    for (const label of ['关联会话', '关联当前会话', '在此新建会话']) {
+      const button = [...tab.querySelectorAll('button')].find(node => node.textContent?.trim() === label || node.getAttribute('aria-label') === label)
+      expect(button).toBeDefined()
+      await act(async () => { button!.click() })
+    }
+    expect(api.changeFolderSession).toHaveBeenNthCalledWith(1, 'w1', ROOT_A, { action: 'bind', sessionId: 'root-current' })
+    expect(api.changeFolderSession).toHaveBeenNthCalledWith(2, 'w1', ROOT_A, { action: 'create' })
+    expect(openSession).toHaveBeenCalledExactlyOnceWith('root-new')
   })
 
   it('directory context menu: 上传文件到此处 + 上传文件夹到此处 call the file/folder pickers', async () => {

@@ -105,6 +105,7 @@ import { Select } from './select.js';
         provider: initial ? initial.provider || '' : '',
         model: initial ? initial.model || '' : '',
         reasoningEffort: initial ? initial.reasoningEffort || '' : '',
+        agentPreset: initial ? initial.agentPreset || '' : '',
         instructions: initial ? initial.instructions || '' : '',
         enabled: initial ? initial.enabled : true,
       }));
@@ -343,6 +344,12 @@ import { Select } from './select.js';
             jsx('label', { className: C.fieldStackLabel, children: t('fDescription') }),
             jsx('textarea', { style: s.textarea, value: form.description, onChange: (event) => update({ description: event.target.value }) }),
             jsx('div', { className: C.fieldStackHint, children: t('descHint') }),
+          ] }),
+
+          !isCodex && jsxs('div', { className: C.fieldStack, children: [
+            jsx('label', { className: C.fieldStackLabel, htmlFor: 'workspace-subagent-preset', children: t('fAgentPreset') }),
+            jsx('input', { id: 'workspace-subagent-preset', style: s.input, value: form.agentPreset, maxLength: 200, onChange: (event) => update({ agentPreset: event.target.value }) }),
+            jsx('span', { className: C.fieldStackHint, children: t('agentPresetHint') }),
           ] }),
 
           jsxs('div', { className: C.fieldStack, children: [

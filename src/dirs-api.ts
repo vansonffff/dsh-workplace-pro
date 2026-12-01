@@ -50,22 +50,26 @@ import { openPathRequest, type PathOpener } from './open-path.ts'
  *                                              ({ cwd, dir, files: [{ path, contentBase64 }] }),
  *                                              fenced (bounded file count + total bytes)
  *
+ *  - GET/POST /codex-project/api/folder-sessions → native Session bindings for a registered Workspace directory
+ *
  * Errors: 400 for invalid input (bad shape, missing dir, unknown workspace
  * cannot be resolved from the registry), 403 for a path outside a project's
  * roots, 404 for an unknown workspace, 405 for unknown routes/methods.
  * @module dsh-workplace-pro/dirs-api
  */
 
-import { open } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { open, stat } from 'node:fs/promises'
+import { extname, isAbsolute, relative, resolve } from 'node:path'
 
 import type { DirsStore, WorkspaceRegistryFace } from './dirs-store.ts'
+import { bindFolderSession, listFolderSessions, unbindFolderSession } from './dirs-config.ts'
 import { DirsStoreError } from './dirs-store.ts'
 import { canonicalizeDirectory, projectFor } from './project-view.ts'
 import { listProjectDirectory } from './project-list.ts'
-import { fencedProjectTarget } from './project-fence.ts'
+import { fencedProjectTarget, resolveWorkspaceFolder } from './project-fence.ts'
 import { pickLevel, pickRoots } from './pick-browse.ts'
 import { searchProjectFiles } from './project-search.ts'
+import type { ProjectBoardHost } from './project-board-host.ts'
 
 /**
  * One API response: HTTP status plus a JSON body, optionally a raw byte
@@ -115,7 +119,9 @@ function parsePut(body: unknown): { workspaceId: string; dirs: string[] } {
 
 /** 可信权限根来源；仅由 host 传入，不能从 HTTP JSON 获取。 */
 export interface DirsApiAuthority {
+  projectBoard?: Pick<ProjectBoardHost, 'read' | 'change'>
   sessionCwds?: () => readonly string[]
+  createFolderSession?: (workspaceId: string, path: string) => Promise<string>
   /** 仅供宿主/测试注入，绝不读取 HTTP JSON 内的 opener。 */
   openPath?: PathOpener
 }
@@ -220,6 +226,68 @@ export async function dirsApi(
   try {
     if (pathname.split('?')[0] === '/codex-project/api/ping') {
       return ok({ ok: true, plugin: 'dsh-workplace-pro' })
+    }
+    if (pathname.split('?')[0] === '/codex-project/api/project-board') {
+      const board = authority.projectBoard
+      if (!board) return json(503, { ok: false, error: '项目总览服务尚未加载' })
+      if (method === 'GET') {
+        const query = new URL(pathname, 'http://127.0.0.1').searchParams
+        return ok(await board.read(requireString(Object.fromEntries(query), 'workspaceId'), query.get('folder') ?? undefined, query.get('models') === '1'))
+      }
+      if (method !== 'POST') return json(405, { ok: false, error: 'method not allowed' })
+      if (typeof body !== 'object' || body === null) throw new DirsStoreError('invalid', '请求参数无效')
+      const fields = body as Record<string, unknown>
+      return ok(await board.change(requireString(fields, 'workspaceId'), requireString(fields, 'path'), fields))
+    }
+    if (pathname.split('?')[0] === '/codex-project/api/folder-sessions') {
+      if (method !== 'GET' && method !== 'POST') return json(405, { ok: false, error: 'method not allowed' })
+      const input = method === 'GET'
+        ? Object.fromEntries(new URL(pathname, 'http://127.0.0.1').searchParams)
+        : body
+      if (typeof input !== 'object' || input === null) throw new DirsStoreError('invalid', '请求参数无效')
+      const fields = input as Record<string, unknown>
+      const workspaceId = requireString(fields, 'workspaceId')
+      const workspace = registry.list().find(candidate => candidate.id === workspaceId)
+      if (workspace === undefined) throw new DirsStoreError('not-found', '找不到工作区')
+      const target = await resolveWorkspaceFolder(workspace.path, requireString(fields, 'path'))
+      if (target === undefined) throw new DirsStoreError('forbidden', '请选择主工作区根目录或其现有子文件夹')
+      const { folder, path: directory } = target
+      const members = () => new Set(registry.list().find(candidate => candidate.id === workspaceId)?.sessionIds ?? [])
+      const sessions = () => {
+        const current = members()
+        return listFolderSessions(workspaceId, folder).filter(id => current.has(id))
+      }
+      if (method === 'GET') return ok({ ids: sessions(), canCreate: authority.createFolderSession !== undefined })
+
+      const action = requireString(fields, 'action')
+      if (action === 'unbind') {
+        unbindFolderSession(workspaceId, folder, requireString(fields, 'sessionId'))
+        return ok({ ids: sessions() })
+      }
+      if (action !== 'create' && action !== 'bind') throw new DirsStoreError('invalid', '未知会话操作')
+      let sessionId: string
+      let handoffFile: string | undefined
+      if (action === 'create') {
+        if (fields.handoffFile !== undefined) {
+          const requested = requireString(fields, 'handoffFile').trim()
+          if (isAbsolute(requested)) throw new DirsStoreError('invalid', '请输入交接文件相对于该文件夹的路径')
+          const file = await fencedProjectTarget(resolve(directory, requested), [directory])
+          if (file === undefined || !(await stat(file).catch(() => undefined))?.isFile()) {
+            throw new DirsStoreError('invalid', '请选择该文件夹内的现有交接文件')
+          }
+          handoffFile = relative(directory, file)
+        }
+        const create = authority.createFolderSession
+        if (create === undefined) return json(503, { ok: false, error: '宿主未提供在指定文件夹新建会话的接口' })
+        try { sessionId = await create(workspaceId, directory) } catch (error) {
+          return json(409, { ok: false, error: error instanceof Error ? error.message : String(error) })
+        }
+      } else sessionId = requireString(fields, 'sessionId')
+      if (!members().has(sessionId)) throw new DirsStoreError('forbidden', '只能关联这个工作区的原生会话')
+      if (!bindFolderSession(workspaceId, folder, sessionId)) {
+        return json(409, { ok: false, error: '该会话已关联其他目录，请先解除原关联' })
+      }
+      return ok({ ids: sessions(), sessionId, ...(handoffFile === undefined ? {} : { handoffFile }) })
     }
     if (pathname.split('?')[0] === '/codex-project/api/dirs') {
       if (method === 'GET') {
@@ -472,7 +540,7 @@ export async function dirsApi(
     return json(404, { ok: false, error: 'not-found' })
   } catch (error) {
     if (error instanceof DirsStoreError) {
-      const status = error.code === 'not-found' ? 404 : error.code === 'forbidden' ? 403 : 400
+      const status = error.code === 'not-found' ? 404 : error.code === 'forbidden' ? 403 : error.code === 'conflict' ? 409 : 400
       return json(status, { ok: false, error: error.message })
     }
     throw error

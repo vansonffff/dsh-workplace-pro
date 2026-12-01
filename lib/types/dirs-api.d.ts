@@ -1,5 +1,6 @@
 import { type PathOpener } from './open-path.ts';
 import type { DirsStore, WorkspaceRegistryFace } from './dirs-store.ts';
+import type { ProjectBoardHost } from './project-board-host.ts';
 /**
  * One API response: HTTP status plus a JSON body, optionally a raw byte
  * payload (the /file route) with its content type and extra headers.
@@ -15,7 +16,9 @@ export interface ApiResponse {
 export declare const READ_CAP: number;
 /** 可信权限根来源；仅由 host 传入，不能从 HTTP JSON 获取。 */
 export interface DirsApiAuthority {
+    projectBoard?: Pick<ProjectBoardHost, 'read' | 'change'>;
     sessionCwds?: () => readonly string[];
+    createFolderSession?: (workspaceId: string, path: string) => Promise<string>;
     /** 仅供宿主/测试注入，绝不读取 HTTP JSON 内的 opener。 */
     openPath?: PathOpener;
 }

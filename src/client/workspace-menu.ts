@@ -1,3 +1,4 @@
+import { touchesControl } from './relevant-mutation'
 /**
  * Native workspace 「…」 menu injection: the workspace row's overflow menu is
  * ui-workspace code with hardcoded items (rename/delete) and an `onSelect`
@@ -98,13 +99,13 @@ function closeNativeMenu(): void {
  * dialog.
  * @param deps - the workspaces service (identity), the spaces API, and the
  *   profile bridge the dialog needs for the 配置/技能/子智能体 tabs.
- * @returns the disposer.
+ * @returns the shared dialog opener and the disposer.
  */
 export function mountWorkspaceMenuManageEntry(deps: {
   workspaces: ClientWorkspacesService
   api: SpacesApi
   profile: ProfileBridge
-}): () => void {
+}): { openDialog(workspace: ClientWorkspaceView, returnFocus?: HTMLElement): void; dispose(): void } {
   const { workspaces, api, profile } = deps
   let dialogRoot: Root | undefined
   let dialogHost: HTMLDivElement | undefined
@@ -142,7 +143,7 @@ export function mountWorkspaceMenuManageEntry(deps: {
     dialogHost = undefined
   }
 
-  const openDialog = (workspace: ClientWorkspaceView): void => {
+  const openDialog = (workspace: ClientWorkspaceView, returnFocus?: HTMLElement): void => {
     closeDialog()
     dialogHost = document.createElement('div')
     dialogHost.dataset.dshCodexProjectDialog = ''
@@ -153,7 +154,10 @@ export function mountWorkspaceMenuManageEntry(deps: {
       api,
       workspaces,
       profile,
-      onClose: closeDialog,
+      onClose: () => {
+        closeDialog()
+        if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true })
+      },
     }))
   }
 
@@ -271,10 +275,12 @@ export function mountWorkspaceMenuManageEntry(deps: {
     observer.observe(document.body, { childList: true, subtree: true })
     ensure()
   }
-  const observer = new MutationObserver(() => { ensure() })
+  const observer = new MutationObserver(changes => {
+    if (changes.some(change => touchesControl(change, '[role="menu"], [class*="projectRow"][class*="menuOpen"]'))) ensure()
+  })
   startWaitObserver()
 
-  return () => {
+  const dispose = (): void => {
     observer.disconnect()
     document.removeEventListener('pointerout', stopLeaveArm, true)
     closeDialog()
@@ -283,4 +289,5 @@ export function mountWorkspaceMenuManageEntry(deps: {
     for (const timer of pendingCloses) clearTimeout(timer)
     pendingCloses.clear()
   }
+  return { openDialog, dispose }
 }
