@@ -19,7 +19,8 @@
 /** What the target path turned out to be. */
 export type PathKind = 'file' | 'directory';
 /** The open side effect, injectable for tests. */
-export type PathOpener = (path: string, kind: PathKind) => void;
+export type PathOpenAction = 'open' | 'reveal';
+export type PathOpener = (path: string, kind: PathKind, action?: PathOpenAction) => void;
 /** The command one platform needs to hand a path to its default handler. */
 export interface OpenerCommand {
     command: string;
@@ -39,7 +40,7 @@ export interface OpenerCommand {
  * @param path - the absolute path to open.
  * @param kind - whether the path is a file or a directory.
  */
-export declare function openerCommand(platform: NodeJS.Platform, path: string, kind: PathKind): OpenerCommand;
+export declare function openerCommand(platform: NodeJS.Platform, path: string, kind: PathKind, action?: PathOpenAction): OpenerCommand;
 /** Default opener: hand the path to the OS, detached, never blocking on it. */
 export declare const openWithDefaultHandler: PathOpener;
 /**
@@ -48,7 +49,7 @@ export declare const openWithDefaultHandler: PathOpener;
  * @param open - the opener (defaults to the OS default handler).
  * @returns the wire result.
  */
-export declare function openPathRequest(body: unknown, open?: PathOpener): {
+export declare function openPathRequest(body: unknown, open?: PathOpener, action?: PathOpenAction, expected?: PathKind): {
     status: number;
     body: {
         ok: true;

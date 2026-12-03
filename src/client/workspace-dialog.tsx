@@ -25,8 +25,9 @@
 import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IconCloseOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
-import type { SpacesApi } from './api.ts'
+import type { createProjectBoardApi, SpacesApi } from './api.ts'
 import type { ClientWorkspacesService, ClientWorkspaceView } from './context.ts'
+import { ProjectDirectorySettings } from './project-directory-settings.tsx'
 import { FolderPicker } from './folder-picker.tsx'
 import { basename, samePath } from './paths.ts'
 import {
@@ -71,6 +72,7 @@ export interface WorkspaceDialogProps {
   /** The workspace whose 「…」 menu was clicked. */
   workspace: ClientWorkspaceView
   api: SpacesApi
+  projectApi?: ReturnType<typeof createProjectBoardApi>
   workspaces: ClientWorkspacesService
   profile: ProfileBridge
   /** Close the dialog. */
@@ -200,6 +202,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
                 <span className="dsh-cxp-root-path">{workspace.path}</span>
               </div>
             </div>
+            {props.projectApi && <ProjectDirectorySettings api={props.projectApi} workspace={workspace} />}
             <div className="dsh-cxp-dialog-section">附加可写目录</div>
             <div className="dsh-cxp-dialog-hint">当前工作区内的会话可读写这些目录。</div>
             {/* 附加目录是连续同类对象：Row 序列（行间 4px），不逐项套 Card。 */}

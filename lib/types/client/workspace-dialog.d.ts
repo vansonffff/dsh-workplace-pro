@@ -22,7 +22,7 @@
  * @module dsh-workplace-pro/client/workspace-dialog
  */
 import { type ReactNode } from 'react';
-import type { SpacesApi } from './api.ts';
+import type { createProjectBoardApi, SpacesApi } from './api.ts';
 import type { ClientWorkspacesService, ClientWorkspaceView } from './context.ts';
 /** The profile half's client face, resolved by the caller (Remote may be absent). */
 export interface ProfileBridge {
@@ -36,6 +36,7 @@ export interface WorkspaceDialogProps {
     /** The workspace whose 「…」 menu was clicked. */
     workspace: ClientWorkspaceView;
     api: SpacesApi;
+    projectApi?: ReturnType<typeof createProjectBoardApi>;
     workspaces: ClientWorkspacesService;
     profile: ProfileBridge;
     /** Close the dialog. */

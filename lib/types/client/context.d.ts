@@ -95,6 +95,11 @@ export interface ClientSidebarPlacement {
 }
 /** The navigation controller (`ctx.sidebarRight`). */
 export interface ClientSidebarRightService {
+    /** 当前原生右栏挂载的普通会话。主面板没有挂载的会话。 */
+    readonly mounted?: {
+        getSnapshot(): string | undefined;
+        subscribe(listener: () => void): () => void;
+    };
     /** Open a `dsh-resource://` address; throws when no type claims it. Reveals the column in the same step. */
     openResource(address: string, options?: ClientSidebarPlacement & {
         kind?: string;

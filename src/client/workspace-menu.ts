@@ -37,7 +37,7 @@ import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { IconFolderOpenOutlineRegular, IconSettingsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
-import type { SpacesApi } from './api.ts'
+import type { createProjectBoardApi, SpacesApi } from './api.ts'
 import type { ClientWorkspaceView, ClientWorkspacesService } from './context.ts'
 import { WorkspaceDialog, type ProfileBridge } from './workspace-dialog.tsx'
 
@@ -104,6 +104,7 @@ function closeNativeMenu(): void {
 export function mountWorkspaceMenuManageEntry(deps: {
   workspaces: ClientWorkspacesService
   api: SpacesApi
+  projectApi?: ReturnType<typeof createProjectBoardApi>
   profile: ProfileBridge
 }): { openDialog(workspace: ClientWorkspaceView, returnFocus?: HTMLElement): void; dispose(): void } {
   const { workspaces, api, profile } = deps
@@ -152,6 +153,7 @@ export function mountWorkspaceMenuManageEntry(deps: {
     dialogRoot.render(createElement(WorkspaceDialog, {
       workspace,
       api,
+      projectApi: deps.projectApi,
       workspaces,
       profile,
       onClose: () => {

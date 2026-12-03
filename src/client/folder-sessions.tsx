@@ -44,7 +44,7 @@ interface Props {
 }
 
 export function FolderSessions({ api, workspaceId, path, isWorkspaceRoot, currentSessionId, navigation, onBack }: Props): ReactNode {
-  const [data, setData] = useState<{ ids: string[]; canCreate: boolean }>()
+  const [data, setData] = useState<Awaited<ReturnType<SpacesApi['folderSessions']>>>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -126,7 +126,7 @@ export function FolderSessions({ api, workspaceId, path, isWorkspaceRoot, curren
           {data?.canCreate && <Button variant="primary" size="sm" className="dsh-cxp-folder-session-create" disabled={disabled} onClick={() => void change({ action: 'create' })}>
             在此新建会话
           </Button>}
-          {data !== undefined && (canLinkCurrent || choices.length > 0 || linking) &&
+          {data !== undefined && !data.implicitMembers && (canLinkCurrent || choices.length > 0 || linking) &&
             <Button variant="outline" size="sm" disabled={disabled} aria-expanded={linking} onClick={() => {
               setLinking(!linking); setHandoffFile(undefined)
             }}>关联会话</Button>}
@@ -152,7 +152,7 @@ export function FolderSessions({ api, workspaceId, path, isWorkspaceRoot, curren
         </div>
         {error !== undefined && <div role="alert" className="dsh-cxp-folder-sessions-error">{error}</div>}
         {loading && <div role="status" className="dsh-cxp-folder-sessions-meta">正在加载会话…</div>}
-        {linking && <div className="dsh-cxp-folder-sessions-form">
+        {linking && !data?.implicitMembers && <div className="dsh-cxp-folder-sessions-form">
           {canLinkCurrent && <Button size="sm" variant="ghost" disabled={disabled}
             onClick={() => void change({ action: 'bind', sessionId: currentSessionId })}>关联当前会话</Button>}
           {choices.length > 0 && <form onSubmit={event => {
@@ -190,12 +190,12 @@ export function FolderSessions({ api, workspaceId, path, isWorkspaceRoot, curren
               <button type="button" className="dsh-cxp-folder-session-title" title={title(id)}
                 aria-current={id === currentSessionId ? 'true' : undefined} onClick={() => navigation.openSession(id)}>{title(id)}</button>
               {label !== undefined && <span role="status" className="dsh-cxp-folder-sessions-meta">{label}</span>}
-              <Menu open={menu === rowMenu} onClose={() => setMenu(null)} align="end" portal dense
+              {!data?.implicitMembers && <Menu open={menu === rowMenu} onClose={() => setMenu(null)} align="end" portal dense
                 anchor={<button type="button" className="dsh-cxp-tab-icon-btn" title="会话操作" aria-label={`会话操作：${title(id)}`}
                   aria-haspopup="menu" aria-expanded={menu === rowMenu} disabled={disabled}
                   onClick={() => setMenu(menu === rowMenu ? null : rowMenu)}><IconEllipsisOutlineRegular size={16} /></button>}
                 items={[{ id: 'unbind', label: '解除关联' }]}
-                onSelect={() => { setMenu(null); void change({ action: 'unbind', sessionId: id }) }} />
+                onSelect={() => { setMenu(null); void change({ action: 'unbind', sessionId: id }) }} />}
             </li>
           })}
         </ul>}

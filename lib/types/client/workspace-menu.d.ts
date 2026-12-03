@@ -1,4 +1,4 @@
-import type { SpacesApi } from './api.ts';
+import type { createProjectBoardApi, SpacesApi } from './api.ts';
 import type { ClientWorkspaceView, ClientWorkspacesService } from './context.ts';
 import { type ProfileBridge } from './workspace-dialog.tsx';
 /** The injected block's identity (idempotent per-popup injection). */
@@ -19,6 +19,7 @@ export declare const DIALOG_SELECTOR = "[data-dsh-codex-project-dialog]";
 export declare function mountWorkspaceMenuManageEntry(deps: {
     workspaces: ClientWorkspacesService;
     api: SpacesApi;
+    projectApi?: ReturnType<typeof createProjectBoardApi>;
     profile: ProfileBridge;
 }): {
     openDialog(workspace: ClientWorkspaceView, returnFocus?: HTMLElement): void;

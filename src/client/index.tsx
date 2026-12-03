@@ -1,7 +1,7 @@
 import type { FolderSessionNavigation } from './folder-sessions.tsx'
 import { mountFolderSplit, type SplitLayout, type SplitSessionService } from './folder-session-split.tsx'
-import { mountProjectBoard } from './project-board.tsx'
-import { createProjectBoardApi } from './api.ts'
+import { mountProjectBoard, projectForPath } from './project-board.tsx'
+import { createProjectBoardApi, type ProjectFileScope } from './api.ts'
 import type { ProjectTask } from '../project-board-types.ts'
 /**
  * dsh-workplace-pro client half (merged 2026-10).
@@ -32,9 +32,10 @@ import type { ProjectTask } from '../project-board-types.ts'
  * @module dsh-workplace-pro/client
  */
 
-import { createElement } from 'react'
+import { createElement, useMemo } from 'react'
 
 import type {
+  ClientSidebarRightService,
   ClientSlotsService,
   Context,
   SidebarTabStandardProps,
@@ -82,6 +83,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => () => { claimed = false }, 'dsh-workplace-pro: apply claim')
 
   const api = createSpacesApi()
+  const projectApi = createProjectBoardApi()
   const disposers: Array<() => void> = []
   const mount = (name: string, install: () => (() => void) | undefined): void => {
     try {
@@ -121,6 +123,7 @@ export function apply(ctx: Context): void {
     management = mountWorkspaceMenuManageEntry({
       workspaces: ctx.workspaces,
       api,
+      projectApi,
       profile: { getRemote: () => profileRemote, locale: (ctx as any).locale },
     })
     return management.dispose
@@ -187,6 +190,16 @@ export function apply(ctx: Context): void {
       const sidebar = ctx.sidebarRight
       const slots: ClientSlotsService | undefined = ctx.slots
       let overview: ReturnType<typeof mountProjectBoard> | undefined
+      const projectDirectoryAction = async (workspaceId: string, path: string) => {
+        const board = await projectApi.read(workspaceId, '', false)
+        if (projectForPath(board.folders, path)) return 'open' as const
+        if (board.settings?.mode === 'multiple' && board.settings.candidates.some(candidate => samePath(candidate.path, path))) return 'register' as const
+        if (board.settings?.mode === null) return 'open' as const
+      }
+      const registerProject = async (workspaceId: string, path: string) => {
+        await projectApi.change(workspaceId, path, { action: 'register-project' })
+        overview?.show(workspaceId, path)
+      }
       if (slots !== undefined) mount('工作区总览', () => {
         const layout = probeService(ctx, 'layout') as SplitLayout | undefined
         const uiWorkspace = probeService(ctx, 'uiWorkspace') as {
@@ -195,13 +208,72 @@ export function apply(ctx: Context): void {
         const sessions = probeService(ctx, 'sessions') as { list?: Parameters<typeof mountProjectBoard>[2]['sessions'] } | undefined
         const uiSession = probeService(ctx, 'uiSession') as { sessionStatus?: FolderSessionNavigation['status'] } | undefined
         if (typeof layout?.selectPanel !== 'function' || typeof uiWorkspace?.openSession !== 'function') return
+        let pending: AbortController | undefined
+        const cancelPreview = () => pending?.abort()
         overview = mountProjectBoard(slots, layout, {
-          api: createProjectBoardApi(), workspaces: ctx.workspaces.list, sessions: sessions?.list, status: uiSession?.sessionStatus,
-          openSession: id => uiWorkspace.openSession(id),
-          openChild: child => uiWorkspace.openSession(child),
+          api: projectApi, workspaces: ctx.workspaces.list, sessions: sessions?.list, status: uiSession?.sessionStatus,
+          openSession: id => { cancelPreview(); uiWorkspace.openSession(id) },
+          openChild: child => { cancelPreview(); uiWorkspace.openSession(child) },
+          cancelPreview,
+          renderFiles: (workspace, project, openPath) => project.projectId && createElement(WorkbenchFiles, {
+            key: project.projectId,
+            ctx, scope: { workspaceId: workspace.workspaceId, projectId: project.projectId },
+            root: project.path, workspaceRoot: workspace.path, openPath,
+          }),
+          async openFile(workspace, project, path, request) {
+            if (!project.projectId) return
+            cancelPreview()
+            const controller = new AbortController()
+            pending = controller
+            const signal = AbortSignal.any([controller.signal, request])
+            const scope = { workspaceId: workspace.workspaceId, projectId: project.projectId }
+            const fromPanel = layout.panelInfo.getSnapshot().activePanelId
+            const systemOpen = (file: string) => createSpacesApi(undefined, scope).openPath(file, project.path, 'file')
+            try {
+              const verified = await projectApi.preview(scope, path, project.path)
+              signal.throwIfAborted()
+              if (layout.panelInfo.getSnapshot().activePanelId !== fromPanel) return
+              // 任何文件先核对项目范围。Word 和 Markdown 有原生阅读器。
+              if (/\.(docx?|md|markdown)$/i.test(verified.path) && sidebar?.mounted) {
+                const sessionId = project.lead && verified.members.includes(project.lead) ? project.lead : verified.members[0]
+                if (sessionId) {
+                  const ready = waitForProjectSidebar(sidebar.mounted, sessionId, signal)
+                  uiWorkspace.openSession(sessionId)
+                  if (await ready && !signal.aborted && sidebar.mounted.getSnapshot() === sessionId) {
+                    sidebar.openResource(productFileAddress(sessionId, verified.path))
+                  } else if (!signal.aborted && sidebar.mounted.getSnapshot() === undefined
+                      && layout.panelInfo.getSnapshot().activePanelId === null) {
+                    await systemOpen(verified.path)
+                  }
+                  return
+                }
+              }
+              if (!signal.aborted) await systemOpen(verified.path)
+            } catch (error) {
+              if (!signal.aborted) throw error
+            } finally {
+              if (pending === controller) pending = undefined
+            }
+          },
           manageWorkspace: management?.openDialog,
         })
         return () => { overview?.dispose(); overview = undefined }
+      })
+      if (overview) mount('原生工作区总览菜单', () => {
+        const menus = probeService(ctx, 'contextMenus') as {
+          register(provider: {
+            id: string; target: 'workspace'; order: number
+            resolve(value: { workspaceId: string; path: string; displayTitle: string }): { id: string; label: string; run(): void }[]
+          }): () => void
+        } | undefined
+        return menus?.register({
+          id: 'dsh-workplace-pro:workspace-overview', target: 'workspace', order: 30,
+          resolve(value) {
+            const { workspaceId, path } = value
+            if (!workspaceId || !path) return []
+            return [{ id: 'workspace-overview', label: '工作区总览', run: () => overview?.show(workspaceId, path) }]
+          },
+        })
       })
       if (tabs === undefined || sidebar === undefined || slots === undefined) {
         console.warn('[dsh-workplace-pro] right sidebar services unavailable; 项目文件夹 tab not registered')
@@ -282,6 +354,8 @@ export function apply(ctx: Context): void {
             cwd,
             sessionNavigation,
             openOverview: overview?.show,
+            projectDirectoryAction,
+            registerProject,
             // The first-time 添加目录 has no record to read an id from, so the id
             // comes from the client workspace registry by path — the same
             // resolution the host does for `/adddir`.
@@ -322,4 +396,49 @@ export function apply(ctx: Context): void {
     for (const dispose of gatedDisposers.splice(0)) dispose()
     for (const dispose of disposers.splice(0)) dispose()
   }, 'dsh-workplace-pro: ui mounts')
+}
+
+
+function WorkbenchFiles({ ctx, scope, root, workspaceRoot, openPath }: {
+  ctx: Context; scope: ProjectFileScope; root: string; workspaceRoot: string; openPath(path: string): void
+}) {
+  const { workspaceId, projectId } = scope
+  const api = useMemo(() => createSpacesApi(undefined, { workspaceId, projectId }), [workspaceId, projectId])
+  return createElement(ProjectTab, {
+    ctx: runtimeContextFor(ctx), api, sessionId: `workbench:${projectId}`, cwd: root,
+    mainArea: true, workspaceId, workspaceRoot, resolveWorkspaceId: () => workspaceId,
+    openPreview: openPath,
+  })
+}
+
+export function waitForProjectSidebar(store: NonNullable<ClientSidebarRightService['mounted']>, sessionId: string, signal: AbortSignal): Promise<boolean> {
+  return new Promise(resolve => {
+    let frame = 0
+    let secondFrame = 0
+    let timer = 0
+    let unsubscribe = () => {}
+    const finish = (ready: boolean) => {
+      window.clearTimeout(timer)
+      window.cancelAnimationFrame(frame)
+      window.cancelAnimationFrame(secondFrame)
+      signal.removeEventListener('abort', cancel)
+      unsubscribe()
+      resolve(ready)
+    }
+    const cancel = () => finish(false)
+    const check = () => {
+      const mounted = store.getSnapshot()
+      if (mounted !== undefined && mounted !== sessionId) { finish(false); return }
+      if (mounted !== sessionId || frame !== 0) return
+      // mounted 发布早于阅读区 React 提交，等两次绘制再交给原生打开入口。
+      frame = window.requestAnimationFrame(() => {
+        secondFrame = window.requestAnimationFrame(() => finish(store.getSnapshot() === sessionId))
+      })
+    }
+    if (signal.aborted) { resolve(false); return }
+    unsubscribe = store.subscribe(check)
+    signal.addEventListener('abort', cancel, { once: true })
+    timer = window.setTimeout(cancel, 5000)
+    check()
+  })
 }

@@ -30,6 +30,7 @@
  * records.
  * @module dsh-workplace-pro/dirs-config
  */
+import { type WorkspaceProjectMode } from './project-board-types.ts';
 /** One workspace's persisted record: main path + additional writable dirs. */
 export interface WorkspaceDirs {
     /** Canonical main workspace directory (the runner's matching anchor). */
@@ -74,6 +75,22 @@ export declare function listFolderSessions(workspaceId: string, folder: string):
 export declare function bindFolderSession(workspaceId: string, folder: string, sessionId: string): boolean;
 export declare function unbindFolderSession(workspaceId: string, folder: string, sessionId: string): void;
 export declare function projectFoldersWithRecords(workspaceId: string): string[];
+export declare function projectIdentity(workspaceId: string, folder: string): string;
+export declare function registeredProjects(workspaceId: string): {
+    id: string;
+    folder: string;
+}[];
+export declare function workspaceProjectMode(workspaceId: string): WorkspaceProjectMode | null;
+export declare function saveWorkspaceProjectMode(workspaceId: string, mode: WorkspaceProjectMode): void;
+export declare function explicitlyRegisteredFolders(workspaceId: string): string[];
+export declare function registerProjectFolder(workspaceId: string, folder: string): void;
+export declare function projectMemberIds(workspaceId: string, folder: string, nativeIds?: readonly string[]): string[];
+/** 移动稳定项目与旧版路径记录。目标已有业务数据时整笔回滚。 */
+export declare function reattachProject(workspaceId: string, projectId: string, source: string, destination: string): boolean;
+export declare function projectEntries<T>(projectId: string, kind: string): T[];
+export declare function saveProjectEntry<T extends {
+    id: string;
+}>(projectId: string, kind: string, entry: T): void;
 export declare function readProjectLead(workspaceId: string, folder: string): {
     sessionId: string;
     strictRoles: boolean;

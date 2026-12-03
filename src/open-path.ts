@@ -25,7 +25,8 @@ import { isAbsolute } from 'node:path'
 export type PathKind = 'file' | 'directory'
 
 /** The open side effect, injectable for tests. */
-export type PathOpener = (path: string, kind: PathKind) => void
+export type PathOpenAction = 'open' | 'reveal'
+export type PathOpener = (path: string, kind: PathKind, action?: PathOpenAction) => void
 
 /** The command one platform needs to hand a path to its default handler. */
 export interface OpenerCommand {
@@ -47,8 +48,9 @@ export interface OpenerCommand {
  * @param path - the absolute path to open.
  * @param kind - whether the path is a file or a directory.
  */
-export function openerCommand(platform: NodeJS.Platform, path: string, kind: PathKind): OpenerCommand {
-  if (platform === 'darwin') return { command: 'open', args: [path] }
+export function openerCommand(platform: NodeJS.Platform, path: string, kind: PathKind, action: PathOpenAction = 'open'): OpenerCommand {
+  if (platform === 'darwin') return { command: 'open', args: action === 'reveal' ? ['-R', path] : [path] }
+  if (platform === 'win32' && action === 'reveal') return { command: 'explorer.exe', args: ['/select,', path] }
   if (platform !== 'win32') throw new Error('opening paths is only supported on Windows and macOS')
   // cmd/start 会再次解析特殊字符；拒绝可触发命令展开的路径。
   if (/[\r\n"&|<>^%!]/.test(path)) throw new Error('path contains unsafe Windows shell characters')
@@ -59,8 +61,8 @@ export function openerCommand(platform: NodeJS.Platform, path: string, kind: Pat
 }
 
 /** Default opener: hand the path to the OS, detached, never blocking on it. */
-export const openWithDefaultHandler: PathOpener = (path, kind) => {
-  const { command, args } = openerCommand(process.platform, path, kind)
+export const openWithDefaultHandler: PathOpener = (path, kind, action) => {
+  const { command, args } = openerCommand(process.platform, path, kind, action)
   spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true }).unref()
 }
 
@@ -73,6 +75,8 @@ export const openWithDefaultHandler: PathOpener = (path, kind) => {
 export function openPathRequest(
   body: unknown,
   open: PathOpener = openWithDefaultHandler,
+  action: PathOpenAction = 'open',
+  expected?: PathKind,
 ): { status: number; body: { ok: true } | { ok: false; error: string } } {
   const candidate = typeof body === 'object' && body !== null
     ? (body as { path?: unknown }).path
@@ -93,6 +97,9 @@ export function openPathRequest(
   if (kind === undefined) {
     return { status: 404, body: { ok: false, error: `not an existing file or directory: ${candidate}` } }
   }
+  if ((expected && expected !== kind) || (action === 'reveal' && kind !== 'file')) {
+    return { status: 400, body: { ok: false, error: '路径类型已变化，请刷新后重试' } }
+  }
   if (open === openWithDefaultHandler && process.platform !== 'win32' && process.platform !== 'darwin') {
     return {
       status: 501,
@@ -100,7 +107,8 @@ export function openPathRequest(
     }
   }
   try {
-    open(candidate, kind)
+    if (action === 'open') open(candidate, kind)
+    else open(candidate, kind, action)
   } catch (error) {
     return { status: 500, body: { ok: false, error: error instanceof Error ? error.message : String(error) } }
   }

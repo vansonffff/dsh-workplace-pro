@@ -5,7 +5,7 @@
  * on a non-2xx response.
  * @module dsh-workplace-pro/client/api
  */
-import type { ProjectBoardChange, ProjectBoardSnapshot } from '../project-board-types.ts';
+import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectWorkbench } from '../project-board-types.ts';
 /** A failed dirs call: HTTP status plus the host's error message. */
 export declare class SpacesApiError extends Error {
     readonly status: number;
@@ -75,6 +75,7 @@ export interface SpacesApi {
     folderSessions(workspaceId: string, path: string): Promise<{
         ids: string[];
         canCreate: boolean;
+        implicitMembers?: boolean;
     }>;
     changeFolderSession(workspaceId: string, path: string, change: FolderSessionChange): Promise<{
         ids: string[];
@@ -90,7 +91,7 @@ export interface SpacesApi {
      * interception by other plugins): a directory opens in the file manager, a
      * file opens in its default application.
      */
-    openPath(path: string, cwd?: string): Promise<void>;
+    openPath(path: string, cwd?: string, action?: 'file' | 'reveal' | 'directory'): Promise<void>;
     /**
      * The in-page folder-picker's navigable roots (drive letters / home).
      */
@@ -130,10 +131,29 @@ export interface SpacesApi {
     downloadUrl(cwd: string, path: string): string;
 }
 export declare function createProjectBoardApi(base?: string): {
+    preview(scope: ProjectFileScope, path: string, cwd: string): Promise<{
+        path: string;
+        members: string[];
+    }>;
+    detail(workspaceId: string, projectId: string, directory?: string): Promise<ProjectWorkbench>;
+    calendarTargets(dida?: {
+        workspaceId: string;
+        projectId: string;
+    }): Promise<{
+        targets: {
+            id: string;
+            label: string;
+        }[];
+    }>;
     read(workspaceId: string, folder: string, models: boolean): Promise<ProjectBoardSnapshot>;
     change(workspaceId: string, projectPath: string, action: ProjectBoardChange): Promise<{
         sessionId?: string;
+        folder?: string;
     }>;
 };
+export interface ProjectFileScope {
+    workspaceId: string;
+    projectId: string;
+}
 /** Create the dirs API client against one base path. */
-export declare function createSpacesApi(base?: string): SpacesApi;
+export declare function createSpacesApi(base?: string, scope?: ProjectFileScope): SpacesApi;

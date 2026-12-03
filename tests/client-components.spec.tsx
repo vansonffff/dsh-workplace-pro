@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PickLevel, PickRoot, SpacesApi } from '../src/client/api.ts'
 import { WORKSPACE_ROOT_FOLDER } from '../src/project-board-types.ts'
 import type { ClientSlotsService, ClientWorkspacesService, ClientWorkspaceView } from '../src/client/context.ts'
+import { waitForProjectSidebar } from '../src/client/index.tsx'
 import { mountProjectBoard } from '../src/client/project-board.tsx'
 import { WorkspaceDialog, type ProfileBridge } from '../src/client/workspace-dialog.tsx'
 import { mountWorkspaceMenuManageEntry, MENU_MANAGE_SELECTOR, MENU_OPEN_DIRECTORY_SELECTOR, DIALOG_SELECTOR } from '../src/client/workspace-menu.ts'
@@ -163,6 +164,9 @@ it('routes the overview to the requested workspace and closest registered projec
         return { folders, models: [], roles: [], canCreate: false, canRestrict: false }
       },
       async change() { return {} },
+      async detail() { return { files: [], events: [], activity: [], canSyncCalendar: false } },
+      async calendarTargets() { return { targets: [] } },
+      async preview(_scope, path) { return { path, members: [] } },
     },
     openSession: vi.fn(),
   })
@@ -191,6 +195,37 @@ it('routes the overview to the requested workspace and closest registered projec
       localStorage.removeItem(key)
     }
   }
+})
+
+it('waits for the mounted native project Session and cancels previews that have been superseded', async () => {
+  let mounted: string | undefined
+  const callbacks = new Set<() => void>()
+  const store = {
+    getSnapshot: () => mounted,
+    subscribe(callback: () => void) {
+      callbacks.add(callback)
+      return () => { callbacks.delete(callback) }
+    },
+  }
+  const publish = (id: string) => {
+    mounted = id
+    for (const callback of callbacks) callback()
+  }
+  const controller = new AbortController()
+  const canceled = waitForProjectSidebar(store, 'original', controller.signal)
+  publish('original')
+  controller.abort()
+  await expect(canceled).resolves.toBe(false)
+  expect(callbacks.size).toBe(0)
+  mounted = undefined
+  const mismatch = waitForProjectSidebar(store, 'original', new AbortController().signal)
+  publish('another')
+  await expect(mismatch).resolves.toBe(false)
+  mounted = undefined
+  const ready = waitForProjectSidebar(store, 'original', new AbortController().signal)
+  publish('original')
+  await expect(ready).resolves.toBe(true)
+  expect(callbacks.size).toBe(0)
 })
 
 describe('workspace … menu injection', () => {

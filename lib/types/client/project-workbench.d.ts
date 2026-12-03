@@ -1,0 +1,77 @@
+import { type ReactNode } from 'react';
+import type { ProjectSyncResult, ProjectBoardChange, ProjectFile, ProjectTask, ProjectWorkbench } from '../project-board-types.ts';
+import type { createProjectBoardApi } from './api.ts';
+export declare const projectPages: readonly [readonly ["home", "首页"], readonly ["calendar", "日程"], readonly ["tasks", "任务"], readonly ["review", "审阅与回顾"], readonly ["files", "文件"], readonly ["sessions", "会话"]];
+export type ProjectPage = typeof projectPages[number][0];
+declare const types: {
+    event: string;
+    deadline: string;
+    task: string;
+};
+export type AgendaItem = {
+    id: string;
+    title: string;
+    date: string;
+    time?: string;
+    kind: keyof typeof types;
+    basis?: string;
+};
+interface PageProps {
+    page: ProjectPage;
+    detail?: ProjectWorkbench;
+    detailError?: string;
+    tasks: ProjectTask[];
+    lead?: string;
+    visibleMembers: string[];
+    sessionName(id: string): string;
+    openSession(id: string): void;
+    changePage(page: ProjectPage): void;
+    editTask(task?: ProjectTask): void;
+    canUpdateTask(task: ProjectTask): boolean;
+    editEvent(event?: AgendaItem, date?: string): void;
+    editReview(): void;
+    syncEvent(item: AgendaItem): void;
+    openFile?(file: ProjectFile): void;
+    leadControl: ReactNode;
+}
+export declare function WorkbenchPages(props: PageProps): import("react").JSX.Element | null;
+export type ProjectEditor = {
+    kind: 'task';
+    id: string;
+    task?: ProjectTask;
+} | {
+    kind: 'event';
+    id: string;
+    event?: AgendaItem;
+    date?: string;
+} | {
+    kind: 'review';
+    id: string;
+};
+export declare function WorkbenchEditor({ editor, members, sessionName, onSave, onClose, busy }: {
+    editor: ProjectEditor;
+    members: string[];
+    sessionName(id: string): string;
+    onSave(action: ProjectBoardChange): void;
+    onClose(): void;
+    busy: boolean;
+}): import("react").JSX.Element;
+export declare function WorkbenchSync({ item, api, scope, busy, change, close, results }: {
+    item: {
+        id: string;
+        title: string;
+        date?: string;
+        item: 'event' | 'task';
+        teamRoot?: string;
+    };
+    api: ReturnType<typeof createProjectBoardApi>;
+    scope: {
+        workspaceId: string;
+        projectId: string;
+    };
+    busy: boolean;
+    change(action: ProjectBoardChange): Promise<boolean>;
+    close(): void;
+    results?: ProjectSyncResult[];
+}): import("react").JSX.Element;
+export {};

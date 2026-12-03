@@ -58,11 +58,13 @@ import { openPathRequest, type PathOpener } from './open-path.ts'
  * @module dsh-workplace-pro/dirs-api
  */
 
+import { explicitlyRegisteredFolders, projectFoldersWithRecords, projectMemberIds, registeredProjects, workspaceProjectMode } from './dirs-config.ts'
+import { WORKSPACE_ROOT_FOLDER } from './project-board-types.ts'
 import { open, stat } from 'node:fs/promises'
-import { extname, isAbsolute, relative, resolve } from 'node:path'
+import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
 
 import type { DirsStore, WorkspaceRegistryFace } from './dirs-store.ts'
-import { bindFolderSession, listFolderSessions, unbindFolderSession } from './dirs-config.ts'
+import { bindFolderSession, unbindFolderSession } from './dirs-config.ts'
 import { DirsStoreError } from './dirs-store.ts'
 import { canonicalizeDirectory, projectFor } from './project-view.ts'
 import { listProjectDirectory } from './project-list.ts'
@@ -119,7 +121,7 @@ function parsePut(body: unknown): { workspaceId: string; dirs: string[] } {
 
 /** 可信权限根来源；仅由 host 传入，不能从 HTTP JSON 获取。 */
 export interface DirsApiAuthority {
-  projectBoard?: Pick<ProjectBoardHost, 'read' | 'change'>
+  projectBoard?: Pick<ProjectBoardHost, 'read' | 'change' | 'detail' | 'calendarTargets'>
   sessionCwds?: () => readonly string[]
   createFolderSession?: (workspaceId: string, path: string) => Promise<string>
   /** 仅供宿主/测试注入，绝不读取 HTTP JSON 内的 opener。 */
@@ -128,6 +130,7 @@ export interface DirsApiAuthority {
 
 /** A fenced project target: the canonical cwd plus its writable roots. */
 interface FencedProject {
+  members?: string[]
   canonical: string
   roots: string[]
 }
@@ -142,10 +145,24 @@ interface FencedProject {
  * @returns the canonical cwd and the fence roots.
  * @throws 400 when the cwd is not an existing directory.
  */
-async function fenceFor(store: DirsStore, registry: WorkspaceRegistryFace, cwd: string, authority: DirsApiAuthority): Promise<FencedProject> {
+async function fenceFor(store: DirsStore, registry: WorkspaceRegistryFace, cwd: string, authority: DirsApiAuthority, input?: Record<string, unknown>): Promise<FencedProject> {
   const canonical = canonicalizeDirectory(cwd)
   if (canonical === undefined) {
     throw new DirsStoreError('invalid', 'cwd is not an existing directory')
+  }
+  if (input?.projectId !== undefined) {
+    const workspaceId = requireString(input, 'workspaceId')
+    const projectId = requireString(input, 'projectId')
+    const workspace = registry.list().find(candidate => candidate.id === workspaceId)
+    const project = registeredProjects(workspaceId).find(candidate => candidate.id === projectId)
+    if (!workspace || !project) throw new DirsStoreError('not-found', '找不到项目')
+    const mode = workspaceProjectMode(workspaceId)
+    const allowed = mode === 'single' ? project.folder === WORKSPACE_ROOT_FOLDER
+      : mode === 'multiple' && project.folder !== WORKSPACE_ROOT_FOLDER
+        && [...projectFoldersWithRecords(workspaceId), ...explicitlyRegisteredFolders(workspaceId)].includes(project.folder)
+    const root = allowed && await resolveWorkspaceFolder(workspace.path, cwd)
+    if (!root || root.folder !== project.folder) throw new DirsStoreError('forbidden', '项目目录或模式已变化')
+    return { canonical, roots: [root.path], members: projectMemberIds(workspaceId, project.folder, workspace.sessionIds) }
   }
   const trustedPaths = [...registry.list().map(workspace => workspace.path), ...(authority.sessionCwds?.() ?? [])]
   if (!trustedPaths.some(path => canonicalizeDirectory(path) === canonical)) {
@@ -232,6 +249,14 @@ export async function dirsApi(
       if (!board) return json(503, { ok: false, error: '项目总览服务尚未加载' })
       if (method === 'GET') {
         const query = new URL(pathname, 'http://127.0.0.1').searchParams
+        const projectId = query.get('projectId')
+        if (query.get('calendarTargets') === '1') return ok({ targets: await board.calendarTargets() })
+        if (query.get('didaTargets') === '1' && projectId !== null) {
+          return ok({ targets: await board.calendarTargets(requireString(Object.fromEntries(query), 'workspaceId'), projectId) })
+        }
+        if (projectId !== null) {
+          return ok(await board.detail(requireString(Object.fromEntries(query), 'workspaceId'), projectId, query.get('directory') ?? undefined))
+        }
         return ok(await board.read(requireString(Object.fromEntries(query), 'workspaceId'), query.get('folder') ?? undefined, query.get('models') === '1'))
       }
       if (method !== 'POST') return json(405, { ok: false, error: 'method not allowed' })
@@ -251,16 +276,23 @@ export async function dirsApi(
       if (workspace === undefined) throw new DirsStoreError('not-found', '找不到工作区')
       const target = await resolveWorkspaceFolder(workspace.path, requireString(fields, 'path'))
       if (target === undefined) throw new DirsStoreError('forbidden', '请选择主工作区根目录或其现有子文件夹')
-      const { folder, path: directory } = target
+      const mode = workspaceProjectMode(workspaceId)
+      const project = mode === 'multiple' ? [...explicitlyRegisteredFolders(workspaceId), ...projectFoldersWithRecords(workspaceId)]
+        .filter(name => name !== WORKSPACE_ROOT_FOLDER && (target.folder === name || target.folder.startsWith(name + sep)))
+        .sort((left, right) => right.length - left.length)[0] : undefined
+      if (mode === 'multiple' && project === undefined) throw new DirsStoreError('forbidden', '此目录尚未设为项目')
+      const folder = mode === 'single' ? WORKSPACE_ROOT_FOLDER : project ?? target.folder
+      const directory = target.path
       const members = () => new Set(registry.list().find(candidate => candidate.id === workspaceId)?.sessionIds ?? [])
       const sessions = () => {
         const current = members()
-        return listFolderSessions(workspaceId, folder).filter(id => current.has(id))
+        return projectMemberIds(workspaceId, folder, [...current])
       }
-      if (method === 'GET') return ok({ ids: sessions(), canCreate: authority.createFolderSession !== undefined })
+      if (method === 'GET') return ok({ ids: sessions(), canCreate: authority.createFolderSession !== undefined, ...(mode === 'single' ? { implicitMembers: true } : {}) })
 
       const action = requireString(fields, 'action')
       if (action === 'unbind') {
+        if (mode === 'single') throw new DirsStoreError('invalid', '会话按原生工作区自动归入根项目')
         unbindFolderSession(workspaceId, folder, requireString(fields, 'sessionId'))
         return ok({ ids: sessions() })
       }
@@ -284,7 +316,7 @@ export async function dirsApi(
         }
       } else sessionId = requireString(fields, 'sessionId')
       if (!members().has(sessionId)) throw new DirsStoreError('forbidden', '只能关联这个工作区的原生会话')
-      if (!bindFolderSession(workspaceId, folder, sessionId)) {
+      if (mode !== 'single' && !bindFolderSession(workspaceId, folder, sessionId)) {
         return json(409, { ok: false, error: '该会话已关联其他目录，请先解除原关联' })
       }
       return ok({ ids: sessions(), sessionId, ...(handoffFile === undefined ? {} : { handoffFile }) })
@@ -320,10 +352,18 @@ export async function dirsApi(
       if (typeof body !== 'object' || body === null) throw new DirsStoreError('invalid', 'request body must be an object')
       const record = body as Record<string, unknown>
       const cwd = requireString(record, 'cwd'), path = requireString(record, 'path')
-      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const { roots, members } = await fenceFor(store, registry, cwd, authority, record)
       const checkedPath = await fencedProjectTarget(path, roots)
       if (checkedPath === undefined) throw new DirsStoreError('forbidden', 'path is outside the project roots')
-      return openPathRequest({ path: checkedPath }, authority.openPath)
+      if (record.action === 'preview') {
+        if (!members || !(await stat(checkedPath).catch(() => undefined))?.isFile()) {
+          throw new DirsStoreError('forbidden', '请选择项目内可用的文件')
+        }
+        return ok({ path: checkedPath, members })
+      }
+      const action = record.action === 'reveal' ? 'reveal' : 'open'
+      const expected = record.action === 'directory' ? 'directory' : record.action === 'file' ? 'file' : undefined
+      return openPathRequest({ path: checkedPath }, authority.openPath, action, expected)
     }
     if (pathname.split('?')[0] === '/codex-project/api/project') {
       if (method !== 'GET') {
@@ -334,7 +374,8 @@ export async function dirsApi(
       if (cwd === null || cwd === '') {
         throw new DirsStoreError('invalid', 'cwd query parameter is required')
       }
-      const { canonical } = await fenceFor(store, registry, cwd, authority)
+      const { canonical } = await fenceFor(store, registry, cwd, authority, Object.fromEntries(query))
+      if (query.has('projectId')) return ok({ ok: true, project: null })
       const records = await store.load()
       const project = projectFor(records, canonical)
       return ok({ ok: true, project: project ?? null })
@@ -349,7 +390,7 @@ export async function dirsApi(
       if (cwd === null || cwd === '' || rawPath === null || rawPath === '') {
         throw new DirsStoreError('invalid', 'cwd and path query parameters are required')
       }
-      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const { roots } = await fenceFor(store, registry, cwd, authority, Object.fromEntries(query))
       const checkedPath = await fencedProjectTarget(rawPath, roots)
       if (checkedPath === undefined) {
         throw new DirsStoreError('forbidden', `"${rawPath}" is outside the project roots`)
@@ -372,7 +413,7 @@ export async function dirsApi(
       if (cwd === null || cwd === '' || needle === null) {
         throw new DirsStoreError('invalid', 'cwd and query query parameters are required')
       }
-      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const { roots } = await fenceFor(store, registry, cwd, authority, Object.fromEntries(query))
       const results = await searchProjectFiles(roots, needle)
       return ok({ ok: true, results })
     }
@@ -455,7 +496,7 @@ export async function dirsApi(
       if (files.length > 200) {
         throw new DirsStoreError('invalid', 'upload is capped at 200 files')
       }
-      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const { roots } = await fenceFor(store, registry, cwd, authority, record)
       const checkedDir = await fencedProjectTarget(dir, roots)
       if (checkedDir === undefined) {
         throw new DirsStoreError('forbidden', `"${dir}" is outside the project roots`)
@@ -501,7 +542,7 @@ export async function dirsApi(
       if (cwd === null || cwd === '' || rawPath === null || rawPath === '') {
         throw new DirsStoreError('invalid', 'cwd and path query parameters are required')
       }
-      const { roots } = await fenceFor(store, registry, cwd, authority)
+      const { roots } = await fenceFor(store, registry, cwd, authority, Object.fromEntries(query))
       const checkedPath = await fencedProjectTarget(rawPath, roots)
       if (checkedPath === undefined) {
         throw new DirsStoreError('forbidden', `"${rawPath}" is outside the project roots`)

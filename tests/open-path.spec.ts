@@ -67,6 +67,7 @@ describe('openPathRequest', () => {
 describe('openerCommand', () => {
   it('uses `open` on macOS for both kinds', () => {
     expect(openerCommand('darwin', '/tmp/a.txt', 'file')).toEqual({ command: 'open', args: ['/tmp/a.txt'] })
+    expect(openerCommand('darwin', '/tmp/a.txt', 'file', 'reveal')).toEqual({ command: 'open', args: ['-R', '/tmp/a.txt'] })
     expect(openerCommand('darwin', '/tmp/dir', 'directory')).toEqual({ command: 'open', args: ['/tmp/dir'] })
   })
 

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { closeDirsDb } from '../src/dirs-config.ts'
+import { closeDirsDb, projectIdentity, registerProjectFolder, saveWorkspaceProjectMode } from '../src/dirs-config.ts'
 import { dirsApi } from '../src/dirs-api.ts'
 import { DirsStore } from '../src/dirs-store.ts'
 import { apply } from '../src/index.ts'
@@ -92,6 +92,36 @@ describe('项目文件权限围栏', () => {
       expect(openPath).toHaveBeenLastCalledWith(realpathSync(path), path === f.root ? 'directory' : 'file')
     }
   })
+  it('按捕获的工作区和项目限制主区树、预览与访达，并拒绝跨项目的文件', async () => {
+    const f = fixture(), openPath = vi.fn()
+    const alpha = join(f.root, 'A'), beta = join(f.root, 'B')
+    mkdirSync(alpha); mkdirSync(beta)
+    const alphaFile = join(alpha, 'readme.md'), betaFile = join(beta, 'private.md')
+    writeFileSync(alphaFile, '# A'); writeFileSync(betaFile, '# B')
+    symlinkSync(beta, join(alpha, 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
+    saveWorkspaceProjectMode('workspace', 'multiple')
+    registerProjectFolder('workspace', 'A')
+    registerProjectFolder('workspace', 'B')
+    const projectId = projectIdentity('workspace', 'A')
+    const api = (value: unknown) => dirsApi(f.store, f.registry, 'POST', '/codex-project/api/open-directory', value, { openPath })
+    const scope = { workspaceId: 'workspace', projectId, cwd: alpha }
+    const good = await api({ ...scope, path: alphaFile, action: 'preview' })
+    expect(good).toMatchObject({ status: 200, body: { path: realpathSync(alphaFile), members: [] } })
+    expect((await api({ ...scope, path: alphaFile, action: 'reveal' })).status).toBe(200)
+    expect(openPath).toHaveBeenCalledWith(realpathSync(alphaFile), 'file', 'reveal')
+    expect((await api({ ...scope, path: alphaFile, action: 'directory' })).status).toBe(400)
+    expect((await api({ ...scope, path: alpha, action: 'directory' })).status).toBe(200)
+    expect((await api({ ...scope, path: betaFile, action: 'file' })).status).toBe(403)
+    expect((await api({ ...scope, path: join(alpha, 'escape', 'private.md'), action: 'reveal' })).status).toBe(403)
+    expect((await api({ ...scope, cwd: beta, path: betaFile, action: 'preview' })).status).toBe(403)
+    const query = (path: string) => '/codex-project/api/list?' + new URLSearchParams({ ...scope, path })
+    expect((await dirsApi(f.store, f.registry, 'GET', query(alpha), undefined)).status).toBe(200)
+    expect((await dirsApi(f.store, f.registry, 'GET', query(beta), undefined)).status).toBe(403)
+    expect(openPath).toHaveBeenCalledTimes(2)
+    saveWorkspaceProjectMode('workspace', 'single')
+    expect((await api({ ...scope, path: alphaFile, action: 'file' })).status).toBe(403)
+  })
+
   it('拒绝悬空符号链接，不能将它视为尚未创建的文件', async () => {
     const f = fixture()
     symlinkSync(join(f.outside, 'missing.txt'), join(f.root, 'dangling'))

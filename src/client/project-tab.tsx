@@ -78,6 +78,11 @@ export interface ProjectTabProps {
   resolveWorkspaceId: (cwd: string) => string | undefined
   sessionNavigation?: FolderSessionNavigation
   openOverview?: (workspaceId: string, path: string) => void
+  projectDirectoryAction?: (workspaceId: string, path: string) => Promise<'open' | 'register' | undefined>
+  registerProject?: (workspaceId: string, path: string) => Promise<void>
+  mainArea?: boolean
+  workspaceId?: string
+  workspaceRoot?: string
 }
 
 /** One top-level project root. */
@@ -94,7 +99,7 @@ type RowMenuState = { path: string; isFile: boolean; x: number; y: number } | nu
  * @param props - the client ctx, the dirs API, the Session identity, and openPreview.
  */
 export function ProjectTab(props: ProjectTabProps): ReactNode {
-  const { ctx, api, sessionId, cwd, openPreview, resolveWorkspaceId, sessionNavigation, openOverview } = props
+  const { ctx, api, sessionId, cwd, openPreview, resolveWorkspaceId, sessionNavigation, openOverview, mainArea } = props
   // The reference insert works in the (session, cwd) pair; memoized so the
   // right-click callback keeps a stable identity across renders.
   const scope: SidebarTabScope = useMemo(() => ({ sessionId, cwd }), [sessionId, cwd])
@@ -111,6 +116,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
   const [copiedPath, setCopiedPath] = useState<string | null>(null)
   /** The open context menu: the target row path plus the cursor position. */
   const [rowMenu, setRowMenu] = useState<RowMenuState>(null)
+  const [projectMenu, setProjectMenu] = useState<{ target: RowMenuState; action: 'open' | 'register' }>()
   const folderKey = JSON.stringify([sessionId, cwd])
   const [sessionFolder, setSessionFolder] = useState<string | null>(() => sessionFolders.get(folderKey) ?? null)
   useEffect(() => { setSessionFolder(sessionFolders.get(folderKey) ?? null) }, [folderKey])
@@ -125,10 +131,20 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
   const workspaces = useSyncExternalStore(subscribeWorkspaces, workspaceSnapshot)
   // A folder Session can have a working directory below its native workspace root.
   const workspace = workspaces?.items.find(item => item.sessionIds?.includes(sessionId))
-  const workspaceId = workspace?.workspaceId ?? project?.workspaceId ?? (cwd === undefined ? undefined : resolveWorkspaceId(cwd))
-  const workspaceRoot = workspace?.path ?? project?.path ?? cwd
+  const workspaceId = props.workspaceId ?? workspace?.workspaceId ?? project?.workspaceId ?? (cwd === undefined ? undefined : resolveWorkspaceId(cwd))
+  const workspaceRoot = props.workspaceRoot ?? workspace?.path ?? project?.path ?? cwd
   const menuWorkspaceFolder = rowMenu !== null && !rowMenu.isFile && workspaceId !== undefined && workspaceRoot !== undefined
     && (samePath(workspaceRoot, rowMenu.path) || isPathInside(workspaceRoot, rowMenu.path)) ? workspaceId : undefined
+  const { projectDirectoryAction, registerProject } = props
+  useEffect(() => {
+    if (!rowMenu || !menuWorkspaceFolder || !projectDirectoryAction) return
+    let active = true
+    void projectDirectoryAction(menuWorkspaceFolder, rowMenu.path).then(action => {
+      if (active && action) setProjectMenu({ target: rowMenu, action })
+    }, () => {})
+    return () => { active = false }
+  }, [menuWorkspaceFolder, projectDirectoryAction, rowMenu])
+  const projectMenuAction = projectMenu?.target === rowMenu ? projectMenu?.action : undefined
   /** The in-page folder picker is replacing the tree body (添加目录). */
   const [picking, setPicking] = useState(false)
   /** A failed 添加目录, shown like a failed fetch. */
@@ -286,10 +302,11 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
 
   /** Hand a row's path to the OS: a file opens in its default application,
    *  一个目录在系统文件管理器里打开（同一条宿主路由，按路径类型分流）。 */
-  const openWithSystem = useCallback((path: string) => {
+  const openWithSystem = useCallback((path: string, action: 'file' | 'reveal' | 'directory') => {
     if (cwd === undefined) return
-    void api.openPath(path, cwd).catch((reason) => {
-      console.error('[dsh-workplace-pro] open path failed:', reason)
+    setUploadStatus(null)
+    void api.openPath(path, cwd, action).catch(reason => {
+      setUploadStatus({ failed: true, text: reason instanceof Error ? reason.message : String(reason) })
     })
   }, [api, cwd])
 
@@ -352,7 +369,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
         >
           <IconRefreshOutlineRegular size={16} />
         </button>
-        <button
+        {!mainArea && <button
           type="button"
           className="dsh-cxp-tab-icon-btn"
           title="添加附加目录"
@@ -362,7 +379,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
           onClick={() => { setPickError(null); setPicking(true) }}
         >
           <IconPlusOutlineRegular size={16} />
-        </button>
+        </button>}
       </div>
       <input
         ref={fileInputRef}
@@ -470,7 +487,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
               path={root.path}
               name={name}
               depth={0}
-              defaultOpen={false}
+              defaultOpen={mainArea === true}
               refreshTick={reloadKey}
               onOpenFile={openFile}
               selectedPath={selectedPath}
@@ -484,7 +501,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
   }
 
   return (
-    <div className="dsh-cxp-tab" data-dsh-codex-project-tab>
+    <div className={`dsh-cxp-tab${mainArea ? " dsh-cxp-main-files" : ""}`} data-dsh-codex-project-tab>
       {sessionFolder === null && toolbar}
       {pickError !== null && (
         <div role="alert" className="dsh-cxp-files-status dsh-cxp-files-status-fail" title={pickError}>目录添加失败：
@@ -508,14 +525,18 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
           ...(menuWorkspaceFolder !== undefined && sessionNavigation !== undefined
             ? [{ id: 'folder-sessions', label: '文件夹会话', icon: <IconLinkOutlineRegular size={14} /> }]
             : []),
-          ...(menuWorkspaceFolder !== undefined && openOverview !== undefined
+          ...(menuWorkspaceFolder !== undefined && openOverview !== undefined && (!projectDirectoryAction || projectMenuAction === 'open')
             ? [{ id: 'project-overview', label: '在总览中查看', icon: <IconWorkspaceTreeOutlineRegular size={14} /> }]
             : []),
+          ...(projectMenuAction === 'register' && registerProject
+            ? [{ id: 'register-project', label: '设为项目', icon: <IconWorkspaceTreeOutlineRegular size={14} /> }]
+            : []),
           ...(rowMenu !== null && rowMenu.isFile
-            ? [{ id: 'open-file', label: '用默认程序打开', icon: <IconRightUpOutlineRegular size={14} /> }]
+            ? [{ id: 'open-file', label: '用默认程序打开', icon: <IconRightUpOutlineRegular size={14} /> },
+              { id: 'reveal-file', label: '在访达中显示', icon: <IconFolderOpenOutlineRegular size={14} /> }]
             : []),
           ...(rowMenu !== null && !rowMenu.isFile
-            ? [{ id: 'open-dir', label: '用文件管理器打开', icon: <IconFolderOpenOutlineRegular size={14} /> }]
+            ? [{ id: 'open-dir', label: '在访达中打开', icon: <IconFolderOpenOutlineRegular size={14} /> }]
             : []),
           ...(rowMenu !== null && !rowMenu.isFile
             ? [
@@ -528,7 +549,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
           ...(rowMenu !== null && rowMenu.isFile
             ? [{ id: 'download', label: '下载', icon: <IconDownloadOutlineRegular size={14} /> }]
             : []),
-          { id: 'reference', label: '引用到对话', icon: <AtGlyph size={14} /> },
+          ...(!mainArea ? [{ id: 'reference', label: '引用到对话', icon: <AtGlyph size={14} /> }] : []),
           { id: 'relative', label: '复制相对路径', icon: <IconCopyOutlineRegular size={14} /> },
           { id: 'absolute', label: '复制绝对路径', icon: <IconCopyOutlineRegular size={14} /> },
         ]}
@@ -541,7 +562,15 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
             if (menuWorkspaceFolder !== undefined) openOverview?.(menuWorkspaceFolder, target.path)
             return
           }
-          if (id === 'open-file' || id === 'open-dir') { openWithSystem(target.path); return }
+          if (id === 'register-project' && menuWorkspaceFolder && registerProject) {
+            void registerProject(menuWorkspaceFolder, target.path).catch(reason =>
+              setUploadStatus({ failed: true, text: reason instanceof Error ? reason.message : String(reason) }))
+            return
+          }
+          if (id === 'open-file' || id === 'open-dir' || id === 'reveal-file') {
+            openWithSystem(target.path, id === 'open-file' ? 'file' : id === 'open-dir' ? 'directory' : 'reveal')
+            return
+          }
           if (id === 'reference') { reference(target.path, !target.isFile); return }
           if (id === 'download') { downloadFile(target.path); return }
           if (id === 'upload-files-here') { openUploadPicker(target.path); return }

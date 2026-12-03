@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, realpathSync, rmdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { bindFolderSession, closeDirsDb, findProjectLead } from '../src/dirs-config.ts'
+import { bindFolderSession, closeDirsDb, findProjectLead, projectIdentity, registeredProjects, saveProjectEntry, saveProjectLead, saveProjectWork } from '../src/dirs-config.ts'
 import { ProjectBoardHost } from '../src/project-board-host.ts'
-import { WORKSPACE_ROOT_FOLDER } from '../src/project-board-types.ts'
+import { projectTaskSyncKey, WORKSPACE_ROOT_FOLDER } from '../src/project-board-types.ts'
 import { seedDirs } from './helpers/dirs-test-db.ts'
 
 describe('project board', () => {
@@ -42,43 +42,55 @@ describe('project board', () => {
   it('lists all native bindings and rejects a cross-folder lead or an out-of-root path', async () => {
     for (const id of members.slice(3)) bindFolderSession('ws', 'A', id)
     bindFolderSession('ws', 'B', 'outside')
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
     await expect(board.change('ws', path, { action: 'lead', sessionId: 'outside' })).rejects.toMatchObject({ code: 'forbidden' })
     await expect(board.change('ws', tmp, { action: 'bind', sessionId: 'lead' })).rejects.toMatchObject({ code: 'forbidden' })
     const snapshot = await board.read('ws', 'A')
-    expect(snapshot.folders.map(folder => folder.folder)).toEqual([WORKSPACE_ROOT_FOLDER, 'A', 'B'])
+    expect(snapshot.folders.map(folder => folder.folder)).toEqual(['A', 'B'])
     expect(snapshot.folders.find(folder => folder.folder === 'A')?.tasks).toHaveLength(20)
     expect(snapshot.folders.find(folder => folder.folder === 'B')?.tasks).toHaveLength(1)
   })
 
-  it('lists a root-only workspace and keeps its project lead and tasks independent of child folders', async () => {
-    rmdirSync(path)
-    rmdirSync(other)
-    expect((await board.read('ws')).folders).toMatchObject([{ folder: WORKSPACE_ROOT_FOLDER, path: root, members: [], tasks: [] }])
-    mkdirSync(path)
-    const effectiveCwd = new Map<string, string>()
-    services.sessionController = {
-      async create({ sessionId }: { sessionId: string }) { members.push(sessionId); return { sessionId } },
-      async resolveAgent(id: string) { return { agent: agent(id) } },
-      async prompt() {},
-    }
-    services.workingDirectory = { async set(target: Agent, cwd: string) { effectiveCwd.set(target.session.id, cwd) } }
-    await board.change('ws', root, { action: 'bind', sessionId: 'lead' })
-    await board.change('ws', root, { action: 'lead', sessionId: 'lead' })
-    await board.change('ws', path, { action: 'bind', sessionId: 'second' })
-    await expect(board.change('ws', path, { action: 'bind', sessionId: 'lead' })).rejects.toMatchObject({ code: 'conflict' })
-    await expect(board.change('ws', root, { action: 'lead', sessionId: 'second' })).rejects.toMatchObject({ code: 'forbidden' })
-    const { sessionId: manual } = await board.change('ws', root, { action: 'create', id: 'root-task-1', title: '根目录整理' })
-    const delegated = await board.delegate(agent('lead'), { id: 'root-follow-up', title: '根目录校验', brief: '核对项目记录' }, new AbortController().signal)
-    expect(effectiveCwd.get(manual!)).toBe(root)
-    expect(effectiveCwd.get(delegated)).toBe(root)
+  it('requires an explicit mode and assigns native sessions to the root without changing old child bindings', async () => {
+    const empty = projectIdentity('ws', 'B')
+    const nested = join(path, '深层记录')
+    mkdirSync(nested)
+    await expect(board.change('ws', root, { action: 'save-task', id: 'root-task-old', title: '提前创建任务' }))
+      .rejects.toMatchObject({ code: 'invalid' })
+    const child = projectIdentity('ws', 'A')
+    saveProjectEntry(child, 'event', { id: 'old-event-1', title: '只有日程的旧项目' })
+    const deep = projectIdentity('ws', 'A/深层记录')
+    saveProjectEntry(deep, 'activity', { id: 'old-review-1', title: '只有回顾的旧项目', at: '2026-12-01T10:00:00Z' })
+    bindFolderSession('ws', 'A', 'second')
+    saveProjectLead('ws', 'A', 'second', true, ['reviewer'])
+    expect(await board.read('ws')).toMatchObject({ folders: [], settings: { mode: null } })
+    expect(registeredProjects('ws')).toHaveLength(3)
+    await expect(board.change('ws', other, { action: 'configure', mode: 'single' })).rejects.toMatchObject({ code: 'forbidden' })
+    await board.change('ws', root, { action: 'configure', mode: 'single' })
+    const first = await board.read('ws')
+    expect(first.folders).toMatchObject([{ folder: WORKSPACE_ROOT_FOLDER, path: root, members }])
+    expect(first.settings?.archived.map(project => project.projectId)).toEqual([child, deep])
+    const rootId = first.folders[0]!.projectId!
+    services.workplaceSubagentRoles = { list: () => [{ key: 'reviewer', name: '评审员' }] }
+    await board.change('ws', nested, { action: 'lead', sessionId: 'second', strictRoles: true, roleKeys: ['reviewer'] })
+    expect(findProjectLead('second')).toMatchObject({ folder: WORKSPACE_ROOT_FOLDER, strictRoles: true, roleKeys: ['reviewer'] })
+    await board.change('ws', nested, { action: 'save-task', id: 'root-task-1', title: '根项目工作', sessionId: 'outside' })
+    expect((await board.read('ws')).folders[0]?.tasks.filter(task => !task.implicit)).toMatchObject([{ id: 'root-task-1', sessionId: 'outside' }])
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    expect((await board.read('ws')).folders.map(project => project.projectId)).toEqual([child, deep])
+    expect((await board.read('ws')).settings?.archived).toMatchObject([{ projectId: rootId, lead: 'second', tasks: [{ title: '根项目工作' }] }])
+    expect(findProjectLead('second')).toMatchObject({ folder: 'A', roleKeys: ['reviewer'] })
+    await expect(board.change('ws', root, { action: 'save-task', id: 'root-task-2', title: '根目录不能新增项目任务' }))
+      .rejects.toMatchObject({ code: 'forbidden' })
+    await expect(board.change('ws', nested, { action: 'register-project' })).rejects.toMatchObject({ code: 'invalid' })
+    await board.change('ws', other, { action: 'register-project' })
+    expect((await board.read('ws')).folders.find(project => project.folder === 'B')?.projectId).toBe(empty)
     closeDirsDb()
-    const snapshot = await makeBoard().read('ws', WORKSPACE_ROOT_FOLDER)
-    expect(snapshot.folders).toMatchObject([
-      { folder: WORKSPACE_ROOT_FOLDER, lead: 'lead', members: ['lead', manual, delegated], tasks: [
-        { sessionId: manual, state: 'todo' }, { sessionId: delegated, state: 'active' },
-      ] },
-      { folder: 'A', members: ['second'], tasks: [{ sessionId: 'second', source: 'manual' }] },
-    ])
+    const restarted = makeBoard()
+    expect((await restarted.read('ws')).settings?.mode).toBe('multiple')
+    await restarted.change('ws', root, { action: 'configure', mode: 'single' })
+    expect((await restarted.read('ws')).folders[0]?.projectId).toBe(rootId)
+    expect((await restarted.detail('ws', child)).events).toMatchObject([{ id: 'old-event-1' }])
   })
 
   it('tracks native Team tasks and only counts acceptance of the current revision after changing lead', async () => {
@@ -91,6 +103,7 @@ describe('project board', () => {
       ] } } : {} }, [Symbol.dispose]() { actions++ } }
     } }
     services.subagents = { async listDescendants() { return [{ id: 'child', mode: 'continuable', parentId: 'lead' }] } }
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
     bindFolderSession('ws', 'A', 'lead'); bindFolderSession('ws', 'A', 'second')
     await board.change('ws', path, { action: 'lead', sessionId: 'lead', strictRoles: true })
     expect(findProjectLead('lead')).toMatchObject({ strictRoles: true })
@@ -109,6 +122,8 @@ describe('project board', () => {
   })
 
   it('resumes a partially created long-lived task without creating a duplicate session', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    await board.change('ws', path, { action: 'register-project' })
     let creates = 0
     let sends = 0
     let failDirectory = true
@@ -132,11 +147,142 @@ describe('project board', () => {
   })
 
   it('validates the role allowlist against enabled DSH roles before changing the designated lead', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
     services.workplaceSubagentRoles = { list: () => [{ key: 'reviewer', name: '评审员' }] }
     bindFolderSession('ws', 'A', 'lead')
     await expect(board.change('ws', path, { action: 'lead', sessionId: 'lead', strictRoles: true, roleKeys: ['unknown'] })).rejects.toMatchObject({ code: 'invalid' })
     expect(findProjectLead('lead')).toBeUndefined()
     await board.change('ws', path, { action: 'lead', sessionId: 'lead', strictRoles: true, roleKeys: ['reviewer'] })
     expect(findProjectLead('lead')).toMatchObject({ roleKeys: ['reviewer'] })
+  })
+
+  it('keeps independent tasks, events and review history with the project after a directory move', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    bindFolderSession('ws', 'A', 'lead')
+    bindFolderSession('ws', 'A', 'second')
+    await board.change('ws', path, { action: 'lead', sessionId: 'lead' })
+    await board.change('ws', path, { action: 'save-task', id: 'todo-first', title: '核对材料', dueDate: '2026-12-09' })
+    await expect(board.change('ws', path, { action: 'save-event', id: 'event-first', kind: 'deadline',
+      title: '查日期', date: '2026-02-31' })).rejects.toMatchObject({ code: 'invalid' })
+    await board.change('ws', path, { action: 'save-event', id: 'event-first', kind: 'deadline',
+      title: '提交说明', date: '2026-12-10', basis: '测试通知' })
+    await board.change('ws', path, { action: 'record-review', id: 'note-first', title: '已核对第一批材料' })
+    expect((await board.read('ws', 'A')).folders.find(folder => folder.folder === 'A')?.tasks)
+      .toMatchObject([{ id: 'todo-first', dueDate: '2026-12-09' }, { id: 'session:second', implicit: true }])
+    const original = (await board.read('ws', 'A')).folders.find(folder => folder.folder === 'A')!
+    writeFileSync(join(path, '材料.txt'), '测试材料')
+    const next = join(root, 'A-新目录')
+    renameSync(path, next)
+    const before = (await board.read('ws', 'A')).folders
+    expect(before.find(folder => folder.folder === 'A')).toMatchObject({ projectId: original.projectId, missing: true })
+    await expect(board.change('ws', path, { action: 'reattach', projectId: original.projectId, destination: tmp }))
+      .rejects.toMatchObject({ code: 'forbidden' })
+    await board.change('ws', path, { action: 'reattach', projectId: original.projectId, destination: next })
+    closeDirsDb()
+    board = makeBoard()
+    const current = (await board.read('ws', 'A-新目录')).folders.find(folder => folder.folder === 'A-新目录')!
+    expect(current).toMatchObject({ projectId: original.projectId, lead: 'lead', tasks: [{ id: 'todo-first' }, { implicit: true }] })
+    const detail = await board.detail('ws', current.projectId!)
+    expect(detail).toMatchObject({ events: [{ id: 'event-first' }], files: [{ name: '材料.txt' }] })
+    expect(detail.activity.map(entry => entry.title)).toContain('已核对第一批材料')
+    await expect(board.detail('ws', current.projectId!, other)).rejects.toMatchObject({ code: 'forbidden' })
+  })
+
+  it('creates a native session on demand for an independent task and reuses it', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    await board.change('ws', path, { action: 'register-project' })
+    let created = 0
+    services.sessionController = {
+      async create({ sessionId }: { sessionId: string }) { created++; members.push(sessionId); return { sessionId } },
+      async resolveAgent(id: string) { return { agent: agent(id) } },
+    }
+    services.workingDirectory = { async set() {} }
+    await board.change('ws', path, { action: 'save-task', id: 'test-item-1', title: '先记任务' })
+    expect(created).toBe(0)
+    const session = await board.change('ws', path, { action: 'start-task', id: 'test-item-1' })
+    expect(session.sessionId).toBeTruthy()
+    expect(await board.change('ws', path, { action: 'start-task', id: 'test-item-1' })).toEqual(session)
+    expect(created).toBe(1)
+    expect((await board.read('ws', 'A')).folders.find(folder => folder.folder === 'A')?.tasks)
+      .toMatchObject([{ id: 'test-item-1', sessionId: session.sessionId }])
+  })
+
+  it('reads back an uncertain Apple Calendar creation before updating it', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    await board.change('ws', path, { action: 'register-project' })
+    let created = 0
+    let updated = 0
+    let saved: { id: string; start: string; notes: string } | undefined
+    services.appleCalendar = {
+      async listCalendars() { return { groups: [{ source: { title: '测试' }, calendars: [{ id: 'cal', title: '工作', allowsContentModifications: true }] }] } },
+      async queryEvents() { return { events: saved ? [saved] : [] } },
+      async getEvent() { return { event: saved } },
+      async createEvent(args: { start: string; notes: string }) {
+        created++
+        saved = { id: 'calendar-entry', start: args.start, notes: args.notes }
+        throw new Error('测试响应丢失')
+      },
+      async updateEvent(args: { id: string }) { expect(args.id).toBe('calendar-entry'); updated++; return { event: saved } },
+    }
+    await board.change('ws', path, { action: 'save-event', id: 'sync-event', kind: 'event', title: '项目会议', date: '2026-12-07' })
+    expect(await board.calendarTargets()).toEqual([{ id: 'cal', label: '工作 · 测试' }])
+    const sync = { action: 'sync-calendar', id: 'sync-event', calendarId: 'cal' }
+    await expect(board.change('ws', path, sync)).rejects.toThrow('测试响应丢失')
+    await makeBoard().change('ws', path, sync)
+    await board.change('ws', path, sync)
+    expect({ created, updated }).toEqual({ created: 1, updated: 2 })
+  })
+
+  it('offers a saved legacy task with a date to Apple Calendar and records the outcome', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    const id = 'launch:old-task'
+    saveProjectWork('ws', 'A', { id, source: 'manual', state: 'todo', title: '旧任务', dueDate: '2026-12-07' })
+    const { projectId } = (await board.read('ws')).folders[0]!
+    const sync = { action: 'sync-calendar', item: 'task', calendarId: 'cal', id }
+    await expect(board.change('ws', path, sync)).rejects.toThrow('Apple 日历连接不可用')
+    const at = projectTaskSyncKey({ id })
+    expect((await board.detail('ws', projectId!)).syncResults).toMatchObject([{ item: at, ok: false }])
+    services.appleCalendar = {
+      async listCalendars() { return { groups: [{ source: { title: 'iCloud' }, calendars: [{ id: 'cal', title: '工作', allowsContentModifications: true }] }] } },
+      async queryEvents() { return { events: [] } },
+      async getEvent() { throw new Error('首次同步不查询 ID') },
+      async createEvent(args: { start: string; notes: string }) {
+        expect(args.start).toBe('2026-12-07T00:00:00+08:00')
+        return { event: { id: 'saved', start: args.start, notes: args.notes } }
+      },
+      async updateEvent() { throw new Error('首次同步不更新记录') },
+    }
+    await board.change('ws', path, sync)
+    expect((await board.detail('ws', projectId!)).syncResults).toMatchObject([{ item: at, method: 'calendar', target: 'cal', ok: true }])
+  })
+
+  it('uses the project agent permission scope for manual Dida export and updates the same external task', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    await board.change('ws', path, { action: 'register-project' })
+    const seen: { name: string; args: { task_id?: string; task?: { title: string; dueDate: string } } }[] = []
+    const result = (data: unknown) => ({ results: [{ result: { isError: false, content: [], value: { structuredContent: data } } }] })
+    services.sessionController = { async resolveAgent(id: string) { return { agent: agent(id) } } }
+    services.tools = {
+      executable: (_name: string, target: Agent) => target.session.id === 'lead' ? {} : undefined,
+      async execute(input: { agent: Agent; calls: { name: string; arguments: string }[] }) {
+        expect(input.agent.session.id).toBe('lead')
+        const call = input.calls[0]
+        if (!call) throw new Error('缺少待执行的同步调用')
+        seen.push({ name: call.name, args: JSON.parse(call.arguments) })
+        return call.name.endsWith('list_projects')
+          ? result({ result: [{ id: 'target', name: '测试清单', permission: 'write' }, { id: 'readonly', name: '只读', permission: 'read' }] })
+          : result({ id: 'external-task' })
+      },
+    }
+    bindFolderSession('ws', 'A', 'lead')
+    const action = { action: 'sync-dida', item: 'task', id: 'sync-todo', listId: 'target' }
+    await board.change('ws', path, { action: 'save-task', id: action.id, title: '测试待办', dueDate: '2026-12-07' })
+    expect(seen).toHaveLength(0)
+    await expect(board.change('ws', path, { ...action, listId: 'readonly' })).rejects.toMatchObject({ code: 'forbidden' })
+    await board.change('ws', path, action)
+    await makeBoard().change('ws', path, action)
+    const writes = seen.filter(call => !call.name.endsWith('list_projects'))
+    expect(writes.map(call => call.name)).toEqual(['mcp__magpie__dida365__create_task', 'mcp__magpie__dida365__update_task'])
+    expect(writes[1]?.args).toMatchObject({ task_id: 'external-task', task: { title: '测试待办', dueDate: '2026-12-07T00:00:00+08:00' } })
   })
 })

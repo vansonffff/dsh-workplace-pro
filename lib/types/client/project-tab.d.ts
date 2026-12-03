@@ -53,6 +53,11 @@ export interface ProjectTabProps {
     resolveWorkspaceId: (cwd: string) => string | undefined;
     sessionNavigation?: FolderSessionNavigation;
     openOverview?: (workspaceId: string, path: string) => void;
+    projectDirectoryAction?: (workspaceId: string, path: string) => Promise<'open' | 'register' | undefined>;
+    registerProject?: (workspaceId: string, path: string) => Promise<void>;
+    mainArea?: boolean;
+    workspaceId?: string;
+    workspaceRoot?: string;
 }
 /**
  * The 项目文件夹 tree-only tab body.

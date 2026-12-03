@@ -430,6 +430,7 @@ describe('ProjectTab', () => {
       rowByText(tab, 'readme.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 20 }))
     })
     expect(document.body.textContent).toContain('用默认程序打开')
+    expect(document.body.textContent).toContain('在访达中显示')
     const item = Array.from(document.querySelectorAll<HTMLElement>('button, [role="menuitem"]'))
       .find(node => node.textContent?.includes('用默认程序打开'))
     expect(item, 'the row menu offers 用默认程序打开').toBeDefined()
@@ -601,7 +602,7 @@ describe('ProjectTab', () => {
     const text = document.body.textContent ?? ''
     expect(text).toContain('上传文件到此处')
     expect(text).toContain('上传文件夹到此处')
-    expect(text).toContain('用文件管理器打开')
+    expect(text).toContain('在访达中打开')
     // The two upload rows drive the two hidden inputs (files vs whole folder).
     const clicks: string[] = []
     const inputs = Array.from(tab.querySelectorAll<HTMLInputElement>('input[type="file"]'))
@@ -707,7 +708,7 @@ describe('ProjectTab', () => {
     expect(runtime.chips).toEqual([{ ref: `E:/proj/src/`, label: 'src/' }])
   })
 
-  it('directory context menu: 引用到对话 + 用文件管理器打开 + 上传到此处, no 下载', async () => {
+  it('directory context menu: 引用到对话 + 在访达中打开 + 上传到此处, no 下载', async () => {
     const fake = fakeApi(PROJECT)
     const { tab } = await renderTab(fake.api, fakeCtx().ctx)
     await act(async () => {
@@ -715,7 +716,7 @@ describe('ProjectTab', () => {
     })
     const text = tab.ownerDocument.body.textContent ?? ''
     expect(text).toContain('引用到对话')
-    expect(text).toContain('用文件管理器打开')
+    expect(text).toContain('在访达中打开')
     expect(text).toContain('上传文件到此处')
     expect(text).toContain('上传文件夹到此处')
     expect(text).not.toContain('下载')
@@ -745,7 +746,7 @@ describe('ProjectTab', () => {
     expect(text).toContain('用默认程序打开')
     expect(text).toContain('下载')
     expect(text).not.toContain('上传到此处')
-    expect(text).not.toContain('用文件管理器打开')
+    expect(text).not.toContain('在访达中打开')
   })
 
   it('surfaces a project-fetch error instead of crashing', async () => {

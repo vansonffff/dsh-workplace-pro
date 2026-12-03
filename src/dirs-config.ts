@@ -35,6 +35,7 @@ import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { WORKSPACE_ROOT_FOLDER, type WorkspaceProjectMode } from './project-board-types.ts'
 
 /** One workspace's persisted record: main path + additional writable dirs. */
 export interface WorkspaceDirs {
@@ -82,6 +83,20 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS project_work (
     workspace_id TEXT NOT NULL, folder TEXT NOT NULL, id TEXT NOT NULL,
     data TEXT NOT NULL, PRIMARY KEY (workspace_id, folder, id)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS project_identities (
+    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, folder TEXT NOT NULL,
+    UNIQUE (workspace_id, folder)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS workspace_project_modes (
+    workspace_id TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK (mode IN ('single', 'multiple'))
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS explicit_projects (
+    project_id TEXT PRIMARY KEY
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS project_entries (
+    project_id TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (project_id, kind, id)
   ) STRICT;
 `
 
@@ -214,8 +229,90 @@ export function projectFoldersWithRecords(workspaceId: string): string[] {
     SELECT folder FROM folder_sessions WHERE workspace_id = ?
     UNION SELECT folder FROM project_work WHERE workspace_id = ?
     UNION SELECT folder FROM project_leads WHERE workspace_id = ?
-  `).all(workspaceId, workspaceId, workspaceId) as { folder: string }[]
+    UNION SELECT i.folder FROM project_identities i JOIN project_entries e ON i.id = e.project_id WHERE i.workspace_id = ?
+  `).all(workspaceId, workspaceId, workspaceId, workspaceId) as { folder: string }[]
   return rows.map(row => row.folder)
+}
+
+export function projectIdentity(workspaceId: string, folder: string): string {
+  const db = getConnection()
+  db.prepare(`INSERT INTO project_identities VALUES (?, ?, ?) ON CONFLICT (workspace_id, folder) DO NOTHING`)
+    .run(crypto.randomUUID(), workspaceId, folder)
+  const row = db.prepare('SELECT id FROM project_identities WHERE workspace_id = ? AND folder = ?')
+    .get(workspaceId, folder) as { id: string }
+  return row.id
+}
+
+export function registeredProjects(workspaceId: string): { id: string; folder: string }[] {
+  return getConnection().prepare('SELECT id, folder FROM project_identities WHERE workspace_id = ?')
+    .all(workspaceId) as { id: string; folder: string }[]
+}
+
+export function workspaceProjectMode(workspaceId: string): WorkspaceProjectMode | null {
+  const row = getConnection().prepare('SELECT mode FROM workspace_project_modes WHERE workspace_id = ?')
+    .get(workspaceId) as { mode: WorkspaceProjectMode } | undefined
+  return row?.mode ?? null
+}
+
+export function saveWorkspaceProjectMode(workspaceId: string, mode: WorkspaceProjectMode): void {
+  getConnection().prepare(`INSERT INTO workspace_project_modes VALUES (?, ?)
+    ON CONFLICT (workspace_id) DO UPDATE SET mode = excluded.mode`).run(workspaceId, mode)
+}
+
+export function explicitlyRegisteredFolders(workspaceId: string): string[] {
+  const rows = getConnection().prepare(`SELECT folder FROM project_identities JOIN explicit_projects
+    ON project_identities.id = explicit_projects.project_id WHERE workspace_id = ?`).all(workspaceId) as { folder: string }[]
+  return rows.map(row => row.folder)
+}
+
+export function registerProjectFolder(workspaceId: string, folder: string): void {
+  const id = projectIdentity(workspaceId, folder)
+  getConnection().prepare('INSERT INTO explicit_projects VALUES (?) ON CONFLICT DO NOTHING').run(id)
+}
+
+export function projectMemberIds(workspaceId: string, folder: string, nativeIds: readonly string[] = []): string[] {
+  return workspaceProjectMode(workspaceId) === 'single' && folder === WORKSPACE_ROOT_FOLDER
+    ? [...nativeIds] : listFolderSessions(workspaceId, folder).filter(id => nativeIds.includes(id))
+}
+
+/** 移动稳定项目与旧版路径记录。目标已有业务数据时整笔回滚。 */
+export function reattachProject(workspaceId: string, projectId: string, source: string, destination: string): boolean {
+  const db = getConnection()
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const registered = registeredProjects(workspaceId)
+    if (!registered.some(project => project.id === projectId && project.folder === source)) {
+      db.exec('ROLLBACK')
+      return false
+    }
+    const occupied = registered.find(project => project.folder === destination)
+    if (projectFoldersWithRecords(workspaceId).includes(destination) || explicitlyRegisteredFolders(workspaceId).includes(destination)) {
+      db.exec('ROLLBACK')
+      return false
+    }
+    if (occupied) db.prepare('DELETE FROM project_identities WHERE id = ?').run(occupied.id)
+    db.prepare('UPDATE folder_sessions SET folder = ? WHERE workspace_id = ? AND folder = ?').run(destination, workspaceId, source)
+    db.prepare('UPDATE project_leads SET folder = ? WHERE workspace_id = ? AND folder = ?').run(destination, workspaceId, source)
+    db.prepare('UPDATE project_work SET folder = ? WHERE workspace_id = ? AND folder = ?').run(destination, workspaceId, source)
+    db.prepare('UPDATE project_identities SET folder = ? WHERE id = ?').run(destination, projectId)
+    db.exec('COMMIT')
+    return true
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+export function projectEntries<T>(projectId: string, kind: string): T[] {
+  const rows = getConnection().prepare('SELECT data FROM project_entries WHERE project_id = ? AND kind = ? ORDER BY rowid DESC')
+    .all(projectId, kind) as { data: string }[]
+  return rows.map(row => JSON.parse(row.data) as T)
+}
+
+export function saveProjectEntry<T extends { id: string }>(projectId: string, kind: string, entry: T): void {
+  getConnection().prepare(`INSERT INTO project_entries VALUES (?, ?, ?, ?)
+    ON CONFLICT (project_id, kind, id) DO UPDATE SET data = excluded.data`)
+    .run(projectId, kind, entry.id, JSON.stringify(entry))
 }
 
 export function readProjectLead(workspaceId: string, folder: string): { sessionId: string; strictRoles: boolean } | undefined {
@@ -228,8 +325,12 @@ export function findProjectLead(sessionId: string): { workspaceId: string; folde
   if (!existsSync(dirsConfigPath())) return undefined
   const row = getConnection().prepare(`
     SELECT leads.workspace_id, leads.folder, strict_roles FROM project_leads AS leads
-    JOIN folder_sessions AS bindings USING (workspace_id, folder, session_id)
-    WHERE leads.session_id = ?
+    LEFT JOIN folder_sessions AS bindings USING (workspace_id, folder, session_id)
+    LEFT JOIN workspace_project_modes AS modes USING (workspace_id)
+    WHERE leads.session_id = ? AND (
+      (modes.mode = 'single' AND leads.folder = '.')
+      OR ((modes.mode = 'multiple' AND leads.folder <> '.' OR modes.mode IS NULL) AND bindings.session_id IS NOT NULL)
+    )
   `).get(sessionId) as { workspace_id: string; folder: string; strict_roles: number } | undefined
   return row === undefined ? undefined : { workspaceId: row.workspace_id, folder: row.folder, strictRoles: row.strict_roles === 1,
     roleKeys: readProjectRoleKeys(row.workspace_id, row.folder) }

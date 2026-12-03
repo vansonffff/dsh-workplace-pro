@@ -6,7 +6,7 @@
  * @module dsh-workplace-pro/client/api
  */
 
-import type { ProjectBoardChange, ProjectBoardSnapshot } from '../project-board-types.ts'
+import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectWorkbench } from '../project-board-types.ts'
 
 /** A failed dirs call: HTTP status plus the host's error message. */
 export class SpacesApiError extends Error {
@@ -84,7 +84,7 @@ export type FolderSessionChange =
 
 /** The dirs API surface. */
 export interface SpacesApi {
-  folderSessions(workspaceId: string, path: string): Promise<{ ids: string[]; canCreate: boolean }>
+  folderSessions(workspaceId: string, path: string): Promise<{ ids: string[]; canCreate: boolean; implicitMembers?: boolean }>
   changeFolderSession(workspaceId: string, path: string, change: FolderSessionChange): Promise<{ ids: string[]; sessionId?: string; handoffFile?: string }>
 
   /** One workspace's additional dirs. */
@@ -96,7 +96,7 @@ export interface SpacesApi {
    * interception by other plugins): a directory opens in the file manager, a
    * file opens in its default application.
    */
-  openPath(path: string, cwd?: string): Promise<void>
+  openPath(path: string, cwd?: string, action?: 'file' | 'reveal' | 'directory'): Promise<void>
   /**
    * The in-page folder-picker's navigable roots (drive letters / home).
    */
@@ -164,19 +164,34 @@ async function request<T>(base: string, method: string, path: string, body?: unk
 export function createProjectBoardApi(base = '/codex-project/api') {
   const path = '/project-board'
   return {
+    preview(scope: ProjectFileScope, path: string, cwd: string): Promise<{ path: string; members: string[] }> {
+      return request(base, 'POST', '/open-directory', { ...scope, path, cwd, action: 'preview' })
+    },
+    detail(workspaceId: string, projectId: string, directory?: string): Promise<ProjectWorkbench> {
+      const query = new URLSearchParams({ workspaceId, projectId })
+      if (directory !== undefined) query.set('directory', directory)
+      return request(base, 'GET', `${path}?${query}`)
+    },
+    calendarTargets(dida?: { workspaceId: string; projectId: string }): Promise<{ targets: { id: string; label: string }[] }> {
+      const query = new URLSearchParams(dida ? { ...dida, didaTargets: '1' } : { calendarTargets: '1' })
+      return request(base, 'GET', `${path}?${query}`)
+    },
     read(workspaceId: string, folder: string, models: boolean): Promise<ProjectBoardSnapshot> {
       const query = new URLSearchParams({ workspaceId, folder, models: models ? '1' : '0' })
       return request(base, 'GET', `${path}?${query}`)
     },
-    change(workspaceId: string, projectPath: string, action: ProjectBoardChange): Promise<{ sessionId?: string }> {
+    change(workspaceId: string, projectPath: string, action: ProjectBoardChange): Promise<{ sessionId?: string; folder?: string }> {
       return request(base, 'POST', path, { workspaceId, path: projectPath, ...action })
     },
   }
 }
 
+export interface ProjectFileScope { workspaceId: string; projectId: string }
+
 /** Create the dirs API client against one base path. */
-export function createSpacesApi(base = '/codex-project/api'): SpacesApi {
+export function createSpacesApi(base = '/codex-project/api', scope?: ProjectFileScope): SpacesApi {
   const enc = encodeURIComponent
+  const scoped = scope ? `&${new URLSearchParams({ ...scope })}` : ''
   const folderRouteMissing = '文件夹会话服务尚未加载。请完全退出并重新打开 DSH 后再试。'
   return {
     folderSessions: (workspaceId, path) =>
@@ -191,27 +206,27 @@ export function createSpacesApi(base = '/codex-project/api'): SpacesApi {
       const parsed = await request<{ dirs: string[] }>(base, 'PUT', '/dirs', { workspaceId, dirs })
       return parsed.dirs
     },
-    openPath: async (path, cwd = path) => { await request<{ ok: boolean }>(base, 'POST', '/open-directory', { path, cwd }) },
+    openPath: async (path, cwd = path, action) => { await request<{ ok: boolean }>(base, 'POST', '/open-directory', { ...scope, path, cwd, action }) },
     pickList: async (path) => {
       const r = await request<PickLevel>(base, 'GET', `/pick-list?path=${enc(path)}`)
       return r
     },
     project: async (cwd) => {
-      const parsed = await request<{ project: ProjectView | null }>(base, 'GET', `/project?cwd=${enc(cwd)}`)
+      const parsed = await request<{ project: ProjectView | null }>(base, 'GET', `/project?cwd=${enc(cwd)}${scoped}`)
       return parsed.project
     },
     listDir: async (cwd, path) => {
-      const parsed = await request<ProjectListing>(base, 'GET', `/list?cwd=${enc(cwd)}&path=${enc(path)}`)
+      const parsed = await request<ProjectListing>(base, 'GET', `/list?cwd=${enc(cwd)}&path=${enc(path)}${scoped}`)
       return parsed
     },
     searchProject: async (cwd, query) => {
-      const r = await request<{ results: ProjectSearchResult[] }>(base, 'GET', `/search?cwd=${enc(cwd)}&query=${enc(query)}`)
+      const r = await request<{ results: ProjectSearchResult[] }>(base, 'GET', `/search?cwd=${enc(cwd)}&query=${enc(query)}${scoped}`)
       return r.results
     },
     upload: async (cwd, dir, files) => {
-      const r = await request<{ count: number }>(base, 'POST', '/upload', { cwd, dir, files })
+      const r = await request<{ count: number }>(base, 'POST', '/upload', { ...scope, cwd, dir, files })
       return r.count
     },
-    downloadUrl: (cwd, path) => `${base}/file?cwd=${enc(cwd)}&path=${enc(path)}&download=1`,
+    downloadUrl: (cwd, path) => `${base}/file?cwd=${enc(cwd)}&path=${enc(path)}&download=1${scoped}`,
   }
 }
