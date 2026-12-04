@@ -199,7 +199,7 @@ it('routes the overview to the requested workspace and closest registered projec
 })
 
 describe('项目工作台', () => {
-  const folder = '2025-沪0115-破163-长肯设备'
+  const folder = '2099-沪0000-破001-示例制造'
   const path = ROOT_A + String.fromCharCode(92) + folder
   const deadline = today()
   const tasks: ProjectTask[] = [
