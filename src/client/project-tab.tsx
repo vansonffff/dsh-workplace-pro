@@ -39,8 +39,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import {
   classifyFileType,
   FileTypeIcon,
+  fileSizeText,
   IconCopyOutlineRegular,
   IconDownloadOutlineRegular,
+  IconEllipsisOutlineRegular,
   IconFolderOpenRegular,
   IconFolderOpenOutlineRegular,
   IconLinkOutlineRegular,
@@ -62,6 +64,7 @@ import { FolderSessions, type FolderSessionNavigation } from './folder-sessions.
 import { FolderPicker } from './folder-picker.tsx'
 import { basename, isPathInside, relativePath, resolvePath, samePath } from './paths.ts'
 import { ProjectFolderIcon } from './project-folder-icon.tsx'
+import { activityTime } from './project-workbench.tsx'
 
 /** The tab's render props: the client ctx, the dirs API, the Session it belongs
  *  to, and how to open a file's preview (into a separate sidebar tab). */
@@ -92,7 +95,7 @@ type RootRow = { path: string; kind: 'main' | 'shared' | 'missing' }
 const COPIED_MS = 1200
 
 /** A context-menu target: the row path, whether it is a file, plus the cursor position. */
-type RowMenuState = { path: string; isFile: boolean; x: number; y: number } | null
+type RowMenuState = { path: string; isFile: boolean; x: number; y: number; trigger?: HTMLButtonElement } | null
 
 /**
  * The 项目文件夹 tree-only tab body.
@@ -201,6 +204,8 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
 
   // --- Files-style toolbar state: search + upload ---
   const [query, setQuery] = useState('')
+  const [showHidden, setShowHidden] = useState(false)
+  const hideHidden = mainArea === true && !showHidden
   const [searchResults, setSearchResults] = useState<ProjectSearchResult[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [uploadStatus, setUploadStatus] = useState<{ text: string; failed: boolean } | null>(null)
@@ -217,20 +222,27 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
   useEffect(() => {
     if (cwd === undefined || cwd === '') return
     if (needle === '') { setSearchResults(null); setSearching(false); return }
+    let active = true
     setSearching(true)
     window.clearTimeout(searchTimer.current)
     searchTimer.current = window.setTimeout(() => {
-      void api.searchProject(cwd, needle).then(
-        (results) => { setSearchResults(results); setSearching(false) },
+      void api.searchProject(cwd, needle, hideHidden).then(
+        (results) => {
+          if (!active) return
+          setSearchResults(hideHidden ? results.filter(result =>
+            relativePath(cwd, result.path).split(/[/\\]/).every(part => part === '..' || !part.startsWith('.'))) : results)
+          setSearching(false)
+        },
         (reason) => {
+          if (!active) return
           setSearchResults([])
           setSearching(false)
           setUploadStatus({ text: reason instanceof Error ? reason.message : String(reason), failed: true })
         },
       )
     }, 250)
-    return () => { window.clearTimeout(searchTimer.current) }
-  }, [api, cwd, needle])
+    return () => { active = false; window.clearTimeout(searchTimer.current) }
+  }, [api, cwd, needle, hideHidden])
 
   /** Encode one File into the base64 upload shape, walking into subfolders for a
    *  directory selection (browser fills `webkitRelativePath`). */
@@ -339,6 +351,17 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
     setRowMenu({ path, isFile, x: event.clientX, y: event.clientY })
   }
 
+  const rowMore = mainArea ? (path: string, isFile: boolean) => {
+    const label = `${basename(path)}的文件操作`
+    const expanded = rowMenu?.path === path && rowMenu.trigger !== undefined
+    return <button type="button" className="dsh-cxp-tab-icon-btn dsh-cxp-file-more" aria-label={label} title={label}
+      aria-haspopup="menu" aria-expanded={expanded} onClick={event => {
+        const trigger = event.currentTarget
+        const rect = trigger.getBoundingClientRect()
+        setRowMenu(expanded ? null : { path, isFile, x: rect.right, y: rect.bottom, trigger })
+      }}><IconEllipsisOutlineRegular size={16} /></button>
+  } : undefined
+
   // The Files-style toolbar (replaces the old "项目文件夹" title header).
   const toolbar = (
     <div className="dsh-cxp-files-toolbar">
@@ -357,6 +380,8 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
       {/* 工具栏只留面板级操作（2.0 §3.3：行级操作走行右键菜单，不塞进行内也不铺满工具栏）：
           刷新 + 添加附加目录。上传是本树某个目录上的操作，改在目录行的右键菜单里。 */}
       <div className="dsh-cxp-files-tools">
+        {mainArea && <button type="button" className="dsh-cxp-work-quiet" aria-pressed={showHidden}
+          onClick={() => { setSearchResults(null); setRowMenu(null); setShowHidden(value => !value) }}>显示隐藏文件</button>}
         {/* 刷新进行中必须有文字反馈（设计体系 2.0 §26.4）：按钮自带的 title/名称即时切换。 */}
         <button
           type="button"
@@ -439,24 +464,22 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
           ? <div className="dsh-cxp-tab-note">搜索中…</div>
           : results.length === 0
             ? <div className="dsh-cxp-tab-note">无匹配文件</div>
-            : results.map(result => (
-              <button
-                type="button"
-                key={result.path}
-                className="dsh-cxp-files-search-row"
-                title={result.path}
-                aria-pressed={selectedPath === result.path}
-                onClick={() => { openFile(result.path) }}
-              >
-                {/* 与树行同一条 Leading Rail：图标落 20px 前导列，标题与树中同级
-                    文件名的左基线一致（设计体系 2.0 §4.6 / §4.8）。 */}
-                <span className="dsh-cxp-leading"><FileTypeIcon path={result.path} size={16} /></span>
+            : results.map(result => {
+              const isDirectory = mainArea && result.isDir === true
+              const row = <button key={result.path} type="button" className="dsh-cxp-files-search-row"
+                title={result.path} aria-pressed={selectedPath === result.path}
+                onContextMenu={mainArea ? event => openRowMenu(event, result.path, !isDirectory) : undefined}
+                onClick={() => isDirectory ? openWithSystem(result.path, 'directory') : openFile(result.path)}>
+                <span className="dsh-cxp-leading">{isDirectory ? <ProjectFolderIcon /> : <FileTypeIcon path={result.path} size={16} />}</span>
                 <span className="dsh-cxp-files-search-name">
                   <span className="dsh-cxp-files-search-title">{basename(result.path)}</span>
                   <span className="dsh-cxp-files-search-path">{relativePath(cwd ?? '', result.path)}</span>
                 </span>
+                {mainArea && <FileMetadata entry={result} />}
               </button>
-            ))}
+              return rowMore ? <div key={result.path} className="dsh-cxp-file-line">{row}{rowMore(result.path, !isDirectory)}</div>
+                : row
+            })}
       </div>
     )
   } else {
@@ -492,6 +515,8 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
               onOpenFile={openFile}
               selectedPath={selectedPath}
               rowAction={rowAction}
+              rowMore={rowMore}
+              hideHidden={hideHidden}
               openRowMenu={openRowMenu}
             />
           )
@@ -518,7 +543,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
           so the tree's overflow clip cannot crop it). */}
       <Menu
         open={rowMenu !== null}
-        onClose={() => { setRowMenu(null) }}
+        onClose={() => { rowMenu?.trigger?.focus(); setRowMenu(null) }}
         items={[
           // 行级操作一律在这里（2.0 §3.3 行内规则）：文件交给默认程序，目录交给
           // 文件管理器 / 接收上传。
@@ -531,6 +556,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
           ...(projectMenuAction === 'register' && registerProject
             ? [{ id: 'register-project', label: '设为项目', icon: <IconWorkspaceTreeOutlineRegular size={14} /> }]
             : []),
+          ...(mainArea && rowMenu?.isFile ? [{ id: 'preview', label: '预览', icon: <IconRightUpOutlineRegular size={14} /> }] : []),
           ...(rowMenu !== null && rowMenu.isFile
             ? [{ id: 'open-file', label: '用默认程序打开', icon: <IconRightUpOutlineRegular size={14} /> },
               { id: 'reveal-file', label: '在访达中显示', icon: <IconFolderOpenOutlineRegular size={14} /> }]
@@ -557,6 +583,8 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
           const target = rowMenu
           if (target === null) return
           setRowMenu(null)
+          target.trigger?.focus()
+          if (id === 'preview') { openFile(target.path); return }
           if (id === 'folder-sessions') { selectSessionFolder(target.path); return }
           if (id === 'project-overview') {
             if (menuWorkspaceFolder !== undefined) openOverview?.(menuWorkspaceFolder, target.path)
@@ -647,15 +675,18 @@ function DirNode(props: {
   name: string
   depth: number
   defaultOpen: boolean
+  hideHidden?: boolean
+  entry?: ProjectEntry
   refreshTick: number
   selectedPath: string | null
   onOpenFile: (path: string) => void
   rowAction: (path: string) => ReactNode
+  rowMore?: (path: string, isFile: boolean) => ReactNode
   openRowMenu: (event: MouseEvent, path: string, isFile: boolean) => void
 }): ReactNode {
   const {
     api, sessionId, cwd, path, name, depth, defaultOpen, refreshTick, selectedPath, onOpenFile,
-    rowAction, openRowMenu,
+    rowAction, rowMore, openRowMenu, hideHidden, entry,
   } = props
   // Seeded from the Session's remembered set, so coming back to this tab shows
   // the tree the user left rather than a collapsed root.
@@ -688,9 +719,7 @@ function DirNode(props: {
     return () => { cancelled = true }
   }, [expanded, refreshTick, api, cwd, path])
 
-  return (
-    <div>
-      <div
+  const row = <div
         role="button"
         tabIndex={0}
         className="dsh-cxp-tree-row dsh-cxp-tree-dir"
@@ -715,13 +744,17 @@ function DirNode(props: {
       >
         <span className="dsh-cxp-tree-icon"><ProjectFolderIcon expanded={expanded} /></span>
         <span className="dsh-cxp-tree-name">{name}</span>
+        {rowMore && entry && <FileMetadata entry={entry} />}
         {rowAction(path)}
       </div>
+  return (
+    <div>
+      {rowMore ? <div className="dsh-cxp-file-line">{row}{rowMore(path, false)}</div> : row}
       {expanded && (
         <div>
           {loading && <div className="dsh-cxp-tree-note" style={{ paddingLeft: Math.min(depth + 1, 6) * 16 }}>加载中…</div>}
           {loadError !== null && <div className="dsh-cxp-tree-note dsh-cxp-tab-error" style={{ paddingLeft: Math.min(depth + 1, 6) * 16 }}>{loadError}</div>}
-          {listing !== null && listing.entries.map(entry =>
+          {listing !== null && listing.entries.filter(entry => !hideHidden || (!entry.hidden && !entry.name.startsWith('.'))).map(entry =>
             entry.isDir
               ? (
                 <DirNode
@@ -733,10 +766,13 @@ function DirNode(props: {
                   name={entry.name}
                   depth={depth + 1}
                   defaultOpen={false}
+                  hideHidden={hideHidden}
+                  entry={entry}
                   refreshTick={refreshTick}
                   selectedPath={selectedPath}
                   onOpenFile={onOpenFile}
                   rowAction={rowAction}
+                  rowMore={rowMore}
                   openRowMenu={openRowMenu}
                 />
               )
@@ -748,6 +784,7 @@ function DirNode(props: {
                   selectedPath={selectedPath}
                   onOpenFile={onOpenFile}
                   rowAction={rowAction}
+                  rowMore={rowMore}
                   openRowMenu={openRowMenu}
                 />
               ),
@@ -797,11 +834,11 @@ function FileRow(props: {
   selectedPath: string | null
   onOpenFile: (path: string) => void
   rowAction: (path: string) => ReactNode
+  rowMore?: (path: string, isFile: boolean) => ReactNode
   openRowMenu: (event: MouseEvent, path: string, isFile: boolean) => void
 }): ReactNode {
-  const { entry, depth, selectedPath, onOpenFile, rowAction, openRowMenu } = props
-  return (
-    <div
+  const { entry, depth, selectedPath, onOpenFile, rowAction, rowMore, openRowMenu } = props
+  const row = <div
       role="button"
       tabIndex={0}
       className="dsh-cxp-tree-row dsh-cxp-tree-file"
@@ -825,7 +862,16 @@ function FileRow(props: {
       <span className="dsh-cxp-tree-name">{entry.name}</span>
       {/* 符号链接标记同为 16px：设计体系 2.0 §3.3「Nav Row 内只放 16px 图标，不放独立按钮」。 */}
       {entry.isSymlink && <IconLinkOutlineRegular size={16} className="dsh-cxp-tree-symlink" />}
+      {rowMore && <FileMetadata entry={entry} />}
       {rowAction(entry.path)}
     </div>
-  )
+  return rowMore ? <div className="dsh-cxp-file-line">{row}{rowMore(entry.path, true)}</div> : row
+}
+
+function FileMetadata({ entry }: { entry: Pick<ProjectEntry, 'size' | 'modifiedAt'> }) {
+  if (entry.size === undefined && !entry.modifiedAt) return null
+  return <span className="dsh-cxp-file-meta">
+    {entry.size !== undefined && <span className="dsh-cxp-file-size">{fileSizeText(entry.size)}</span>}
+    {entry.modifiedAt && <time dateTime={entry.modifiedAt} title={entry.modifiedAt}>{activityTime(entry.modifiedAt)}</time>}
+  </span>
 }

@@ -396,7 +396,7 @@ export async function dirsApi(
         throw new DirsStoreError('forbidden', `"${rawPath}" is outside the project roots`)
       }
       try {
-        const listing = await listProjectDirectory(checkedPath)
+        const listing = await listProjectDirectory(checkedPath, undefined, query.has('projectId'))
         return ok({ ok: true, path: listing.path, entries: listing.entries, truncated: listing.truncated })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -414,7 +414,9 @@ export async function dirsApi(
         throw new DirsStoreError('invalid', 'cwd and query query parameters are required')
       }
       const { roots } = await fenceFor(store, registry, cwd, authority, Object.fromEntries(query))
-      const results = await searchProjectFiles(roots, needle)
+      const results = await searchProjectFiles(roots, needle, undefined, {
+        hideHidden: query.get('hideHidden') === '1', includeMetadata: query.has('projectId'),
+      })
       return ok({ ok: true, results })
     }
     if (pathname.split('?')[0] === '/codex-project/api/read') {

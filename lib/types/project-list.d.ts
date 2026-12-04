@@ -17,6 +17,8 @@ export interface ProjectEntry {
     isSymlink: boolean;
     /** For symlinks: the target is missing or unreadable (stat failed). */
     broken: boolean;
+    size?: number;
+    modifiedAt?: string;
 }
 /** One listed directory level. */
 export interface ProjectListing {
@@ -30,10 +32,16 @@ export declare function compareEntries(a: ProjectEntry, b: ProjectEntry): number
  * List one directory level.
  * @param path - absolute directory path.
  * @param maxEntries - row bound of one level (extra rows flag `truncated`).
+ * @param includeMetadata - 为工作台补充普通文件和目录的元信息。
  * @returns the sorted listing.
  * @throws when the level is unreadable or not a directory.
  */
-export declare function listProjectDirectory(path: string, maxEntries?: number): Promise<ProjectListing>;
+export declare function listProjectDirectory(path: string, maxEntries?: number, includeMetadata?: boolean): Promise<ProjectListing>;
+/** 只取普通文件和目录本身的元信息，避免通过链接读取围栏外目标。 */
+export declare function fileMetadata(path: string): Promise<{
+    size?: number;
+    modifiedAt?: string;
+}>;
 /**
  * Whether a target path lies inside any of a project's roots (main root +
  * surviving shared dirs). Uses the plugin's containment semantics, so a

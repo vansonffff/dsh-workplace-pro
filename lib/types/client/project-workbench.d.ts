@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import type { ProjectSyncResult, ProjectBoardChange, ProjectFile, ProjectTask, ProjectWorkbench } from '../project-board-types.ts';
 import type { createProjectBoardApi } from './api.ts';
-export declare const projectPages: readonly [readonly ["home", "首页"], readonly ["calendar", "日程"], readonly ["tasks", "任务"], readonly ["review", "审阅与回顾"], readonly ["files", "文件"], readonly ["sessions", "会话"]];
+export declare const projectPages: readonly [readonly ["home", "首页"], readonly ["calendar", "日程"], readonly ["tasks", "任务"], readonly ["review", "回顾"], readonly ["files", "文件"], readonly ["sessions", "会话"]];
 export type ProjectPage = typeof projectPages[number][0];
 declare const types: {
     event: string;
@@ -15,14 +15,28 @@ export type AgendaItem = {
     time?: string;
     kind: keyof typeof types;
     basis?: string;
+    teamRoot?: string;
 };
+export declare function today(): string;
+export declare function activityTime(value: string | number): string;
+export declare function taskTitle(task: ProjectTask, sessionName: (id: string) => string): string;
 interface PageProps {
     page: ProjectPage;
     detail?: ProjectWorkbench;
     detailError?: string;
     tasks: ProjectTask[];
     lead?: string;
-    visibleMembers: string[];
+    leadStatus?: string;
+    calendarDate: string;
+    onCalendarDate(date: string): void;
+    sessions: {
+        id: string;
+        title: string;
+        updatedAt?: number;
+    }[];
+    configureLead(id: string, trigger?: HTMLButtonElement): void;
+    unlinkSession?(id: string): void;
+    busy: boolean;
     sessionName(id: string): string;
     openSession(id: string): void;
     changePage(page: ProjectPage): void;

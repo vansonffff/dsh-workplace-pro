@@ -127,6 +127,7 @@ async function renderTab(
   resolveWorkspaceId: (cwd: string) => string | undefined = () => undefined,
   sessionNavigation?: FolderSessionNavigation,
   openOverview?: (workspaceId: string, path: string) => void,
+  mainArea = false,
 ): Promise<{ tab: HTMLElement; opened: string[] }> {
   const opened: string[] = []
   const container = document.createElement('div')
@@ -142,6 +143,7 @@ async function renderTab(
       resolveWorkspaceId,
       sessionNavigation,
       openOverview,
+      mainArea,
     }))
   })
   await act(async () => {})
@@ -190,6 +192,38 @@ describe('ProjectTab', () => {
   afterEach(() => {
     unmountAll()
     document.body.innerHTML = ''
+  })
+
+  it('在工作台默认隐藏点文件和目录，并可通过工具栏显隐、读取元信息和打开行菜单', async () => {
+    const entry = (name: string, directory = false): ProjectEntry => ({
+      name, path: ROOT_A + String.fromCharCode(92) + name,
+      isDir: directory, hidden: name.startsWith('.'), isSymlink: false, broken: false,
+    })
+    const file = { ...entry('案件纪要.md'), size: 2048, modifiedAt: '2026-12-04T02:00:00Z' }
+    const { api } = fakeApi(null, {
+      [ROOT_A]: { path: ROOT_A, entries: [file, entry('.DS_Store'), entry('.git', true)], truncated: false },
+    })
+    const reveal = vi.spyOn(api, 'openPath')
+    const { tab, opened } = await renderTab(api, fakeCtx().ctx, ROOT_A, 'workbench-files', undefined, undefined, undefined, true)
+    expect(tab.textContent).not.toContain('.DS_Store')
+    expect(tab.textContent).not.toContain('.git')
+    const visible = rowByText(tab, '案件纪要.md')
+    expect(visible.textContent).toContain('KB')
+    expect(visible.querySelector('time')?.dateTime).toBe(file.modifiedAt)
+    const toggle = Array.from(tab.querySelectorAll('button')).find(button => button.textContent === '显示隐藏文件')!
+    await act(async () => toggle.click())
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(rowByText(tab, '.DS_Store')).toBeDefined()
+    expect(rowByText(tab, '.git')).toBeDefined()
+    await act(async () => toggle.click())
+    expect(tab.textContent).not.toContain('.DS_Store')
+    const more = tab.querySelector<HTMLButtonElement>('[aria-label="案件纪要.md的文件操作"]')!
+    await act(async () => more.click())
+    await clickMenu('预览')
+    expect(opened).toEqual([file.path])
+    await act(async () => more.click())
+    await clickMenu('在访达中显示')
+    expect(reveal).toHaveBeenCalledWith(file.path, ROOT_A, 'reveal')
   })
 
   it('shows the session cwd as a single root when no project is configured', async () => {

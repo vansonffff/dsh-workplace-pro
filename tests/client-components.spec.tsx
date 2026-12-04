@@ -13,7 +13,8 @@ import { act } from 'react-dom/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { PickLevel, PickRoot, SpacesApi } from '../src/client/api.ts'
-import { WORKSPACE_ROOT_FOLDER } from '../src/project-board-types.ts'
+import { projectTaskSyncKey, WORKSPACE_ROOT_FOLDER, type ProjectCalendarEvent, type ProjectTask } from '../src/project-board-types.ts'
+import { today } from '../src/client/project-workbench.tsx'
 import type { ClientSlotsService, ClientWorkspacesService, ClientWorkspaceView } from '../src/client/context.ts'
 import { waitForProjectSidebar } from '../src/client/index.tsx'
 import { mountProjectBoard } from '../src/client/project-board.tsx'
@@ -195,6 +196,166 @@ it('routes the overview to the requested workspace and closest registered projec
       localStorage.removeItem(key)
     }
   }
+})
+
+describe('项目工作台', () => {
+  const folder = '2025-沪0115-破163-长肯设备'
+  const path = ROOT_A + String.fromCharCode(92) + folder
+  const deadline = today()
+  const tasks: ProjectTask[] = [
+    { id: 'active-task', title: '核对租金', state: 'active', source: 'manual', dueDate: deadline, model: 'DeepSeek' },
+    { id: 'legacy-task', title: '  ', state: 'active', source: 'delegated', sessionId: 'lead' },
+    { id: 'done-task', title: '完成对账', state: 'done', source: 'manual' },
+  ]
+  const events: ProjectCalendarEvent[] = [
+    { id: 'event-two', title: '债权人会议', date: deadline, time: '14:00', kind: 'event' },
+    { id: 'event-one', title: '听证', date: deadline, time: '09:00', kind: 'deadline' },
+  ]
+
+  async function withBoard(run: (view: {
+    container: HTMLElement; change: ReturnType<typeof vi.fn>; unlinkSession: ReturnType<typeof vi.fn>
+    click(label: string, area?: ParentNode): Promise<void>
+  }) => Promise<void>) {
+    const { service } = fakeWorkspaces()
+    let renderPanel: (() => ReactNode) | undefined
+    const slots: ClientSlotsService = {
+      register(options, component) {
+        if (options.name === 'main') renderPanel = () => component({} as never) as ReactNode
+        return () => {}
+      },
+      inject(_name, install) {
+        const dispose = install()
+        return () => { if (typeof dispose === 'function') dispose() }
+      },
+    }
+    const change = vi.fn(async () => ({}))
+    const unlinkSession = vi.fn(async () => {})
+    const sessions = { byId: {
+      lead: { displayTitle: '主办会话', updatedAt: Date.UTC(2026, 11, 3), running: true },
+      second: { displayTitle: '流水核验', updatedAt: Date.UTC(2026, 11, 4) },
+    } }
+    const overview = mountProjectBoard(slots, { selectPanel() {}, panelInfo: { getSnapshot: () => ({ activePanelId: null }) } }, {
+      workspaces: service.list,
+      api: {
+        read: async () => ({
+          folders: [{ folder, path, projectId: 'project-test', members: ['lead', 'second'], lead: 'lead', strictRoles: false, teamEnabled: false, tasks }],
+          settings: { mode: 'multiple', candidates: [{ folder: '候选目录', path: ROOT_A + String.fromCharCode(92) + '候选目录' }], archived: [] },
+          models: [], roles: [], canCreate: true, canRestrict: false,
+        }),
+        detail: async () => ({
+          files: [], events, activity: [], canSyncCalendar: true,
+          syncResults: [{ item: projectTaskSyncKey(tasks[0]!), method: 'dida', target: 'primary', ok: true, message: '已同步', at: '2026-12-04T02:00:00Z' }],
+        }),
+        change, calendarTargets: async () => ({ targets: [] }),
+        preview: async (_scope, path) => ({ path, members: [] }),
+      },
+      sessions: { getSnapshot: () => sessions, subscribe: () => () => {} },
+      openSession: vi.fn(), unlinkSession,
+    })
+    const container = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(container)
+    const click = async (label: string, area: ParentNode = container) => {
+      const button = Array.from(area.querySelectorAll('button')).find(node =>
+        node.textContent?.trim() === label || node.getAttribute('aria-label') === label)
+      expect(button, label).toBeDefined()
+      await act(async () => button!.click())
+    }
+    try {
+      overview.show('w1', path)
+      await act(async () => root.render(renderPanel?.()))
+      await run({ container, change, unlinkSession, click })
+    } finally {
+      await act(async () => { root.unmount(); overview.dispose() })
+      container.remove()
+      for (const key of ['dsh-workplace-pro/project-board', 'dsh-workplace-pro/project-board:w1:folder', 'dsh-workplace-pro/project-board:project-test:page']) {
+        localStorage.removeItem(key)
+      }
+    }
+  }
+
+  it('首页显示待处理标题、状态与到期日，登记面板按需展开，首页可直接新建会话', async () => {
+    await withBoard(async ({ container, change, click }) => {
+      const cards = container.querySelectorAll('.dsh-cxp-work-home > section')
+      expect(cards).toHaveLength(4)
+      const pending = Array.from(cards).find(card => card.querySelector('h4')?.textContent === '待处理')!
+      expect(pending.querySelector('.dsh-cxp-work-entry-title')?.textContent).toContain('核对租金')
+      expect(pending.querySelector('.dsh-cxp-work-entry-badge')?.textContent).toBe('进行中')
+      expect(pending.textContent).toContain('今天到期')
+      expect(pending.textContent).toContain('主办会话')
+      expect(container.querySelector('.dsh-cxp-work-home')?.textContent).toContain('运行中')
+      const title = container.querySelector('.dsh-cxp-board-project-name')
+      expect(title?.getAttribute('title')).toBe(folder)
+      expect(container.querySelector('form[aria-label="登记项目"]')).toBeNull()
+      await click('登记项目')
+      expect(container.querySelector('form[aria-label="登记项目"] [aria-label="选择项目文件夹"]')).not.toBeNull()
+      await click('登记项目')
+      expect(container.querySelector('form[aria-label="登记项目"]')).toBeNull()
+      await click('新建会话')
+      expect(change).toHaveBeenCalledWith('w1', path, { action: 'new-session' })
+    })
+  })
+
+  it('日程保留唯一新建按钮，不渲染额外横向切换，月历显示超出数量', async () => {
+    await withBoard(async ({ container, click }) => {
+      await click('日程', container.querySelector('[aria-label="项目页面"]')!)
+      const buttons = Array.from(container.querySelectorAll('button'))
+      expect(buttons.filter(button => button.textContent?.trim().startsWith('新建')).map(button => button.textContent?.trim())).toEqual(['新建日程'])
+      expect(container.querySelector('[aria-label="日程视图"]')).toBeNull()
+      expect(container.querySelector('[aria-label="日程来源"]')).toBeNull()
+      expect(container.querySelector('.dsh-cxp-work-calendar button[aria-current="date"]')?.textContent).toContain('+1')
+      await click('新建日程')
+      expect(container.querySelector('form[aria-label="新建日程"] [aria-haspopup="dialog"]')?.textContent).toBe(deadline.replaceAll('-', '/'))
+    })
+  })
+
+  it('任务按状态筛选，右侧同步入口显示目标，审阅页说明待验收来源', async () => {
+    await withBoard(async ({ container, click }) => {
+      await click('任务')
+      const table = container.querySelector('table')!
+      await click('进行中', container.querySelector('[aria-label="任务状态筛选"]')!)
+      expect(table.textContent).not.toContain('完成对账')
+      expect(table.textContent).toContain(deadline)
+      expect(table.querySelector('.dsh-cxp-board-sync-column button[aria-label="同步任务 核对租金"]')).not.toBeNull()
+      expect(table.textContent).toContain('滴答清单')
+      await click('同步任务 核对租金')
+      expect(container.querySelector('form[aria-label="同步项目事项"]')?.textContent).toContain('同步 核对租金')
+      await click('已完成', container.querySelector('[aria-label="任务状态筛选"]')!)
+      expect(table.textContent).toContain('完成对账')
+      expect(table.textContent).not.toContain('核对租金')
+      await click('回顾')
+      expect(container.textContent).toContain('任务进入「待验收」状态后会显示在这里')
+      expect(container.textContent).toContain('项目动态')
+    })
+  })
+
+  it('会话按标题搜索，支持主会话筛选和行菜单操作', async () => {
+    await withBoard(async ({ container, click, unlinkSession }) => {
+      await click('会话', container.querySelector('[aria-label="项目页面"]')!)
+      const search = container.querySelector<HTMLInputElement>('[aria-label="搜索会话标题"]')!
+      const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
+      const type = async (value: string) => act(async () => {
+        setValue.call(search, value)
+        search.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(container.textContent).toContain('更新于')
+      expect(container.querySelector('[aria-label="流水核验的会话操作"]')).not.toBeNull()
+      await type('流水')
+      expect(container.textContent).toContain('流水核验')
+      expect(container.textContent).not.toContain('主办会话')
+      await type('')
+      await click('主会话', container.querySelector('[aria-label="会话筛选"]')!)
+      expect(container.textContent).toContain('主办会话')
+      expect(container.textContent).not.toContain('流水核验')
+      await click('全部', container.querySelector('[aria-label="会话筛选"]')!)
+      await click('流水核验的会话操作')
+      await click('设为主会话', document.body)
+      expect(container.querySelector('form[aria-label="配置主会话"] [aria-label="选择会话"]')?.textContent).toContain('流水核验')
+      await click('取消')
+      await click('流水核验的会话操作')
+      await click('解除关联', document.body)
+      expect(unlinkSession).toHaveBeenCalledWith('w1', path, 'second')
+    })
+  })
 })
 
 it('waits for the mounted native project Session and cancels previews that have been superseded', async () => {

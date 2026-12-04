@@ -8,7 +8,7 @@
  * @module dsh-workplace-pro/project-list
  */
 
-import { opendir, stat } from 'node:fs/promises'
+import { lstat, opendir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { fencedProjectTarget } from './project-fence.ts'
@@ -23,6 +23,8 @@ export interface ProjectEntry {
   isSymlink: boolean
   /** For symlinks: the target is missing or unreadable (stat failed). */
   broken: boolean
+  size?: number
+  modifiedAt?: string
 }
 
 /** One listed directory level. */
@@ -38,17 +40,18 @@ export function compareEntries(a: ProjectEntry, b: ProjectEntry): number {
   return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 }
 
-/** How many symlink target stats run in flight during one level listing. */
-const SYMLINK_PROBE_CONCURRENCY = 32
+/** How many entry probes run in flight during one level listing. */
+const ENTRY_PROBE_CONCURRENCY = 32
 
 /**
  * List one directory level.
  * @param path - absolute directory path.
  * @param maxEntries - row bound of one level (extra rows flag `truncated`).
+ * @param includeMetadata - 为工作台补充普通文件和目录的元信息。
  * @returns the sorted listing.
  * @throws when the level is unreadable or not a directory.
  */
-export async function listProjectDirectory(path: string, maxEntries = 1000): Promise<ProjectListing> {
+export async function listProjectDirectory(path: string, maxEntries = 1000, includeMetadata = false): Promise<ProjectListing> {
   const rows: ProjectEntry[] = []
   let overflow = 0
   const level = await opendir(path)
@@ -71,13 +74,19 @@ export async function listProjectDirectory(path: string, maxEntries = 1000): Pro
     // opendir streams are not auto-closed; close regardless of the walk result.
     await level.close().catch(() => {})
   }
-  await probeSymlinkTargets(rows)
+  await readEntryDetails(rows, includeMetadata)
   rows.sort(compareEntries)
   return { path, entries: rows, truncated: overflow > 0 }
 }
 
-/** Probe each symlink row's target once (bounded concurrency, order-preserving). */
-async function probeSymlinkTargets(rows: ProjectEntry[], concurrency = SYMLINK_PROBE_CONCURRENCY): Promise<void> {
+/** 只取普通文件和目录本身的元信息，避免通过链接读取围栏外目标。 */
+export async function fileMetadata(path: string): Promise<{ size?: number; modifiedAt?: string }> {
+  const info = await lstat(path).catch(() => undefined)
+  if (!info || (!info.isFile() && !info.isDirectory())) return {}
+  return { ...(info.isFile() ? { size: info.size } : {}), modifiedAt: info.mtime.toISOString() }
+}
+
+async function readEntryDetails(rows: ProjectEntry[], includeMetadata: boolean, concurrency = ENTRY_PROBE_CONCURRENCY): Promise<void> {
   let next = 0
   const workers = Array.from({ length: Math.min(concurrency, rows.length) }, async () => {
     for (;;) {
@@ -85,7 +94,10 @@ async function probeSymlinkTargets(rows: ProjectEntry[], concurrency = SYMLINK_P
       next += 1
       if (index >= rows.length) return
       const row = rows[index]!
-      if (!row.isSymlink) continue
+      if (!row.isSymlink) {
+        if (includeMetadata) Object.assign(row, await fileMetadata(row.path))
+        continue
+      }
       const info = await stat(row.path).catch(() => undefined)
       row.isDir = info !== undefined ? info.isDirectory() : row.isDir
       row.broken = info === undefined

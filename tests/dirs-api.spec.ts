@@ -5,13 +5,13 @@
  * as empty (200), and its first PUT anchors the record.
  */
 
-import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { realpathSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
 
-import { loadWorkspaceDirs } from '../src/dirs-config.ts'
+import { loadWorkspaceDirs, projectIdentity, registerProjectFolder, saveWorkspaceProjectMode } from '../src/dirs-config.ts'
 import { DirsStore } from '../src/dirs-store.ts'
 import type { WorkspaceRegistryFace } from '../src/dirs-store.ts'
 import { dirsApi } from '../src/dirs-api.ts'
@@ -220,6 +220,37 @@ describe('project folder API (/project and /list)', () => {
     expect(body.entries.map(entry => entry.name)).toEqual(['inner', 'top.txt'])
     expect(body.entries[0]!.isDir).toBe(true)
     expect(body.entries[1]!.isDir).toBe(false)
+  })
+
+  it('只在受围栏约束的工作台列表返回元信息，并按搜索开关跳过隐藏目录', async () => {
+    process.env.DSH_CODEX_PROJECT_CONFIG = configPath
+    const project = join(rootB, 'metadata')
+    const hidden = join(project, '.hidden')
+    mkdirSync(hidden, { recursive: true })
+    writeFileSync(join(project, '检索.txt'), 'abc')
+    writeFileSync(join(hidden, '隐藏检索.txt'), 'secret')
+    if (process.platform !== 'win32') symlinkSync(join(rootA, 'top.txt'), join(project, '链接.txt'))
+    try {
+      saveWorkspaceProjectMode('w-other', 'multiple')
+      registerProjectFolder('w-other', 'metadata')
+      const scope = new URLSearchParams({ workspaceId: 'w-other', projectId: projectIdentity('w-other', 'metadata'), cwd: project })
+      const list = await api('GET', `/codex-project/api/list?${scope}&path=${encodeURIComponent(project)}`)
+      expect(list.status).toBe(200)
+      const { entries } = list.body as { entries: { name: string; modifiedAt?: string; size?: number }[] }
+      expect(entries.find(entry => entry.name === '检索.txt')).toMatchObject({ modifiedAt: expect.any(String), size: 3 })
+      expect(entries.find(entry => entry.name === '.hidden')).toMatchObject({ modifiedAt: expect.any(String) })
+      if (process.platform !== 'win32') expect(entries.find(entry => entry.name === '链接.txt')).not.toHaveProperty('modifiedAt')
+      const search = `/codex-project/api/search?${scope}&query=${encodeURIComponent('检索')}`
+      expect((await api('GET', search + '&hideHidden=1')).body).toMatchObject({
+        results: [{ name: '检索.txt', size: 3, modifiedAt: expect.any(String) }],
+      })
+      expect((await api('GET', search)).body).toMatchObject({
+        results: expect.arrayContaining([expect.objectContaining({ name: '隐藏检索.txt' })]),
+      })
+      expect((await api('GET', `/codex-project/api/list?${scope}&path=${encodeURIComponent(rootA)}`)).status).toBe(403)
+    } finally {
+      rmSync(project, { recursive: true, force: true })
+    }
   })
 
   it('fences listing to the project roots (403 outside)', async () => {

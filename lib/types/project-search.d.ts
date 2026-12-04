@@ -12,6 +12,9 @@
 export interface SearchResult {
     path: string;
     name: string;
+    isDir?: boolean;
+    size?: number;
+    modifiedAt?: string;
 }
 /** Default cap on total hits (better-sidebar bounds its search similarly). */
 export declare const SEARCH_CAP = 400;
@@ -25,6 +28,10 @@ export declare const SEARCH_CAP = 400;
  * @param roots - the project's writable roots (main root + surviving dirs).
  * @param query - the needle; an empty/whitespace query returns [].
  * @param cap - the total-result bound (further matches are dropped).
+ * @param options - 工作台的隐藏项过滤和元信息开关。
  * @returns the matching entries.
  */
-export declare function searchProjectFiles(roots: readonly string[], query: string, cap?: number): Promise<SearchResult[]>;
+export declare function searchProjectFiles(roots: readonly string[], query: string, cap?: number, options?: {
+    hideHidden?: boolean;
+    includeMetadata?: boolean;
+}): Promise<SearchResult[]>;

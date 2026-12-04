@@ -38,6 +38,8 @@ export interface ProjectEntry {
   hidden: boolean
   isSymlink: boolean
   broken: boolean
+  size?: number
+  modifiedAt?: string
 }
 
 /** One listed directory level (mirror of the host's ProjectListing). */
@@ -66,6 +68,9 @@ export interface PickLevel {
 
 /** One recursive project file-name search hit. */
 export interface ProjectSearchResult {
+  isDir?: boolean
+  size?: number
+  modifiedAt?: string
   path: string
   name: string
 }
@@ -120,7 +125,7 @@ export interface SpacesApi {
    * Recursively search the project roots for entries whose name contains
    * `query` (case-insensitive), fenced on the host.
    */
-  searchProject(cwd: string, query: string): Promise<ProjectSearchResult[]>
+  searchProject(cwd: string, query: string, hideHidden?: boolean): Promise<ProjectSearchResult[]>
   /**
    * Upload files into `dir` (a project root) — each file's `path` is relative
    * to `dir` and its bytes are base64. Fenced to the project roots on the host.
@@ -219,8 +224,8 @@ export function createSpacesApi(base = '/codex-project/api', scope?: ProjectFile
       const parsed = await request<ProjectListing>(base, 'GET', `/list?cwd=${enc(cwd)}&path=${enc(path)}${scoped}`)
       return parsed
     },
-    searchProject: async (cwd, query) => {
-      const r = await request<{ results: ProjectSearchResult[] }>(base, 'GET', `/search?cwd=${enc(cwd)}&query=${enc(query)}${scoped}`)
+    searchProject: async (cwd, query, hideHidden) => {
+      const r = await request<{ results: ProjectSearchResult[] }>(base, 'GET', `/search?cwd=${enc(cwd)}&query=${enc(query)}${scoped}${hideHidden ? '&hideHidden=1' : ''}`)
       return r.results
     },
     upload: async (cwd, dir, files) => {

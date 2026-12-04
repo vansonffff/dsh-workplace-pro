@@ -214,6 +214,9 @@ export function apply(ctx: Context): void {
           api: projectApi, workspaces: ctx.workspaces.list, sessions: sessions?.list, status: uiSession?.sessionStatus,
           openSession: id => { cancelPreview(); uiWorkspace.openSession(id) },
           openChild: child => { cancelPreview(); uiWorkspace.openSession(child) },
+          async unlinkSession(workspaceId, path, sessionId) {
+            await api.changeFolderSession(workspaceId, path, { action: 'unbind', sessionId })
+          },
           cancelPreview,
           renderFiles: (workspace, project, openPath) => project.projectId && createElement(WorkbenchFiles, {
             key: project.projectId,

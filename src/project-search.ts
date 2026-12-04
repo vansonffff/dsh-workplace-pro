@@ -13,11 +13,15 @@ import { opendir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { fencedProjectTarget } from './project-fence.ts'
+import { fileMetadata } from './project-list.ts'
 
 /** One search hit: an absolute path plus its matched basename. */
 export interface SearchResult {
   path: string
   name: string
+  isDir?: boolean
+  size?: number
+  modifiedAt?: string
 }
 
 /** Default cap on total hits (better-sidebar bounds its search similarly). */
@@ -33,12 +37,14 @@ export const SEARCH_CAP = 400
  * @param roots - the project's writable roots (main root + surviving dirs).
  * @param query - the needle; an empty/whitespace query returns [].
  * @param cap - the total-result bound (further matches are dropped).
+ * @param options - 工作台的隐藏项过滤和元信息开关。
  * @returns the matching entries.
  */
 export async function searchProjectFiles(
   roots: readonly string[],
   query: string,
   cap = SEARCH_CAP,
+  options: { hideHidden?: boolean; includeMetadata?: boolean } = {},
 ): Promise<SearchResult[]> {
   const needle = query.trim().toLowerCase()
   if (needle === '') return []
@@ -46,7 +52,7 @@ export async function searchProjectFiles(
   const seen = new Set<string>()
   for (const root of roots) {
     if (out.length >= cap) break
-    await walk(root, root, needle, out, seen, cap)
+    await walk(root, root, needle, out, seen, cap, options)
   }
   return out
 }
@@ -59,6 +65,7 @@ export async function searchProjectFiles(
  * @param out - the accumulated results.
  * @param seen - absolute paths already reported (dedupe across overlapping roots).
  * @param cap - the total-result bound.
+ * @param options - 工作台的隐藏项过滤和元信息开关。
  */
 async function walk(
   dir: string,
@@ -67,6 +74,7 @@ async function walk(
   out: SearchResult[],
   seen: Set<string>,
   cap: number,
+  options: { hideHidden?: boolean; includeMetadata?: boolean },
 ): Promise<void> {
   let level
   try {
@@ -77,27 +85,26 @@ async function walk(
   try {
     for await (const dirent of level) {
       if (out.length >= cap) return
+      if (options.hideHidden && dirent.name.startsWith('.')) continue
       const entryPath = join(dir, dirent.name)
       const isSymlink = dirent.isSymbolicLink()
       // A symlink's target decides containment; a broken link or one that
       // resolves outside the root is neither reported nor descended into.
       if (isSymlink && (await fencedProjectTarget(entryPath, [root])) === undefined) continue
-      if (dirent.name.toLowerCase().includes(needle)) {
-        pushMatch(entryPath, dirent.name, out, seen)
+      if (dirent.name.toLowerCase().includes(needle) && !seen.has(entryPath)) {
+        seen.add(entryPath)
+        const match: SearchResult = { path: entryPath, name: dirent.name }
+        if (options.includeMetadata && !isSymlink) {
+          Object.assign(match, { isDir: dirent.isDirectory(), ...await fileMetadata(entryPath) })
+        }
+        out.push(match)
         if (out.length >= cap) return
       }
       if (dirent.isDirectory() && !isSymlink) {
-        await walk(entryPath, root, needle, out, seen, cap)
+        await walk(entryPath, root, needle, out, seen, cap, options)
       }
     }
   } finally {
     await level.close().catch(() => {})
   }
-}
-
-/** Report one match unless its path was already seen. */
-function pushMatch(path: string, name: string, out: SearchResult[], seen: Set<string>): void {
-  if (seen.has(path)) return
-  seen.add(path)
-  out.push({ path, name })
 }

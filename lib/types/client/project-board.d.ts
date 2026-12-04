@@ -7,6 +7,8 @@ import type { FolderSessionNavigation } from './folder-sessions.tsx';
 type SessionsSnapshot = {
     byId: Record<string, {
         displayTitle?: string;
+        updatedAt?: number;
+        running?: boolean;
         retainedBy?: {
             mainView?: number;
         };
@@ -22,6 +24,7 @@ interface Services {
     sessions?: SessionList;
     status?: FolderSessionNavigation['status'];
     openSession(id: string): void;
+    unlinkSession?(workspaceId: string, path: string, id: string): Promise<void>;
     openChild?(child: NonNullable<ProjectTask['child']>): void;
     openFile?(workspace: ClientWorkspaceView, project: ProjectBoardFolder, path: string, signal: AbortSignal): Promise<void>;
     renderFiles?(workspace: ClientWorkspaceView, project: ProjectBoardFolder, openFile: (path: string) => void): ReactNode;
