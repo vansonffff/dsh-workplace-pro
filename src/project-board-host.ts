@@ -13,7 +13,7 @@ import { projectTaskSyncKey, WORKSPACE_ROOT_FOLDER } from './project-board-types
 import type { ProjectActivity, ProjectBoardFolder, ProjectBoardSnapshot, ProjectCalendarEvent, ProjectFile, ProjectTask, ProjectTaskState, ProjectSyncResult, WorkspaceProjectSettings } from './project-board-types.ts'
 import { ProjectCalendarSync } from './project-calendar-sync.ts'
 import { folderSessionCreator } from './folder-session-host.ts'
-import { ProjectDidaSync } from './project-dida-sync.ts'
+import { ProjectDidaSync, DIDA_UNAVAILABLE } from './project-dida-sync.ts'
 import { claimProjectCallback, listAllProjectLeads, queuedProjectCallbacks, readLocatedProjectWork, readProjectOrchestration, saveProjectOrchestration, takeQueuedProjectCallback } from './dirs-config.ts'
 import type { ProjectLeadMode, ProjectModelRoute, ProjectOrchestration, ProjectOrchestrationChange } from './project-board-types.ts'
 import { callbackContext, collectProjectArtifacts, delegationBrief, expectedProjectArtifacts, orchestrationPrompt, steerProjectAgent, type RuntimeCatalogSummary } from './project-orchestration.ts'
@@ -115,6 +115,18 @@ function optionalText(input: { [key: string]: unknown }, key: string, limit: num
 function itemId(input: { [key: string]: unknown }): string {
   const id = field(input, 'id', 95)
   if (!/^[a-zA-Z0-9_-]{8,95}$/.test(id)) throw new DirsStoreError('invalid', '无效的记录标识')
+  return id
+}
+
+/**
+ * 已在项目里的任务记录标识。
+ *
+ * 手动任务是 UUID，主会话交办的任务是 `launch:<key>`，两者都可能带冒号；这里只用于
+ * 「按 id 定位已有记录」的窄口操作，新建记录的 `itemId` 仍保持严格字符集。
+ */
+function taskRecordId(input: { [key: string]: unknown }): string {
+  const id = field(input, 'id', 95)
+  if (!/^[a-zA-Z0-9_:-]{8,95}$/.test(id)) throw new DirsStoreError('invalid', '无效的任务标识')
   return id
 }
 
@@ -502,7 +514,7 @@ export class ProjectBoardHost {
       const result = await controller.resolveAgent(id).catch(() => undefined)
       if (result && 'agent' in result && this.dida.available(result.agent)) return result.agent
     }
-    throw new DirsStoreError('invalid', '项目会话缺少所需的滴答清单 MCP 工具')
+    throw new DirsStoreError('invalid', DIDA_UNAVAILABLE)
   }
 
   async change(workspaceId: string, path: string, input: { [key: string]: unknown }): Promise<{ sessionId?: string; folder?: string; orchestration?: ProjectOrchestration }> {
@@ -579,6 +591,18 @@ export class ProjectBoardHost {
       }
       return {}
     }
+    if (action === 'set-task-due') {
+      // 只写到到期日：其余字段（source、state、sessionId、派发与回流字段）原样保留。
+      const id = taskRecordId(input)
+      const rawDue = optionalText(input, 'dueDate', 10)
+      const dueDate = rawDue === undefined ? undefined : calendarDate(rawDue)
+      const existing = readProjectWork<Record>(workspaceId, folder).find(row => row.id === id)
+      if (!existing || 'kind' in existing) throw new DirsStoreError('not-found', '找不到项目任务')
+      if (existing.dueDate === dueDate) return {}
+      saveProjectWork(workspaceId, folder, { ...existing, dueDate } satisfies TaskRecord)
+      activity(projectId, 'task', `${dueDate ? '设置到期日' : '清除到期日'} · ${existing.title}`, id)
+      return {}
+    }
     if (action === 'start-task') {
       const id = itemId(input)
       const task = readProjectWork<Record>(workspaceId, folder).find(row => row.id === id)
@@ -617,7 +641,10 @@ export class ProjectBoardHost {
       const event = input.item === 'task' ? undefined : projectEntries<ProjectCalendarEvent>(projectId, 'event').find(row => row.id === id)
       const task = input.item === 'task' ? (await this.folder(workspace, folder, target.path, false)).tasks
         .find(row => !row.implicit && row.id === id && row.teamRoot === input.teamRoot) : undefined
-      const item = event ?? (task?.title ? { id: projectTaskSyncKey(task), title: task.title, date: task.dueDate } : undefined)
+      // 会话行落库后标题可能为空：用界面显示的那一个名称兜底，避免把会话 id 写进外部系统。
+      const fallbackTitle = optionalText(input, 'title', 200)
+      const taskTitle = task?.title?.trim() || fallbackTitle
+      const item = event ?? (task && taskTitle ? { id: projectTaskSyncKey(task), title: taskTitle, date: task.dueDate } : undefined)
       if (!item) throw new DirsStoreError('not-found', '找不到项目事项')
       const method = action === 'sync-calendar' ? 'calendar' : 'dida'
       const destination = field(input, method === 'calendar' ? 'calendarId' : 'listId')

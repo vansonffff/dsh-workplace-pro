@@ -170,6 +170,10 @@ export type ProjectBoardChange = ({
     dueDate?: string;
     sessionId?: string;
 } | {
+    action: 'set-task-due';
+    id: string;
+    dueDate?: string;
+} | {
     action: 'start-task';
     id: string;
 } | {
@@ -194,10 +198,12 @@ export type ProjectBoardChange = ({
     calendarId: string;
     item?: 'event' | 'task';
     teamRoot?: string;
+    title?: string;
 } | {
     action: 'sync-dida';
     id: string;
     item: 'event' | 'task';
     teamRoot?: string;
     listId: string;
+    title?: string;
 };

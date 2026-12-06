@@ -1054,6 +1054,21 @@ button.dsh-cxp-work-entry:hover .dsh-cxp-work-entry-title { text-decoration: und
 .dsh-cxp-work-calendar-count { color: var(--board-secondary); padding-inline: 4px; }
 .dsh-cxp-work-edit label, .dsh-cxp-work-sync label { display: grid; min-width: 0; gap: 4px; }
 .dsh-cxp-work-date-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+.dsh-cxp-work-date-cell { display: flex; align-items: center; }
+.dsh-cxp-work-date-cell .dsh-cxp-work-date-inline {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dsh-cxp-work-date-cell[data-empty="true"] .dsh-cxp-work-date-inline { color: var(--board-secondary); }
+.dsh-cxp-work-date-cell .dsh-cxp-work-date-inline:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px; }
+.dsh-cxp-work-date-cell .dsh-cxp-work-date-inline:disabled { cursor: default; opacity: .5; }
 .dsh-cxp-work-date-picker {
   z-index: 2147483646;
   width: 248px;
@@ -1167,7 +1182,7 @@ button.dsh-cxp-work-entry:hover .dsh-cxp-work-entry-title { text-decoration: und
 .dsh-cxp-board-table th { color: var(--board-secondary); font-size: 13px; line-height: 18px; font-weight: 500; text-align: start; border-bottom: 1px solid var(--board-edge); }
 .dsh-cxp-board-table .dsh-cxp-board-model-column { width: 20%; color: var(--board-secondary); }
 .dsh-cxp-board-table .dsh-cxp-board-state-column { width: 120px; }
-.dsh-cxp-board-table .dsh-cxp-board-due-column { width: 96px; font-variant-numeric: tabular-nums; }
+.dsh-cxp-board-table .dsh-cxp-board-due-column { width: 112px; font-variant-numeric: tabular-nums; }
 .dsh-cxp-board-table .dsh-cxp-board-sync-column { width: 88px; }
 .dsh-cxp-work-sync-target { display: block; }
 .dsh-cxp-board-table td { height: 56px; }

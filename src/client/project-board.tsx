@@ -12,7 +12,7 @@ import { ProjectFolderIcon } from './project-folder-icon.tsx'
 import { OverviewIcon } from './overview-icon.tsx'
 import { ProjectModeButtons } from './project-directory-settings.tsx'
 import { Select } from './profile/index.js'
-import { Block, projectPages, WorkbenchSync, WorkbenchEditor, WorkbenchPages, taskTitle, today, type AgendaItem, type ProjectEditor, type ProjectPage } from './project-workbench.tsx'
+import { Block, projectPages, WorkbenchDateField, WorkbenchSync, WorkbenchEditor, WorkbenchPages, taskTitle, today, type AgendaItem, type ProjectEditor, type ProjectPage } from './project-workbench.tsx'
 
 const panel = 'dsh-workplace-pro/project-board'
 export const projectFolderStorageKey = (workspaceId: string) => `${panel}:${workspaceId}:folder`
@@ -233,6 +233,8 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   }
   const unavailable = useMemo(() => new Set(data?.folders.flatMap(project => project.members)), [data])
   const sessionName = (id: string) => sessions?.[id]?.displayTitle?.trim() || id
+  // 写入滴答/日历的名称：任务标题优先，其次会话标题；两者都没有时不允许同步，避免把会话 id 写出去。
+  const syncTitle = (task: ProjectTask) => task.title?.trim() || (task.sessionId ? sessions?.[task.sessionId]?.displayTitle?.trim() ?? '' : '')
   const selectFolder = (name: string) => {
     preview.current?.abort()
     setSyncing(undefined)
@@ -630,7 +632,10 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
                   onClick={() => void change({ action: 'start-task', id: task.id })}>{task.error ? '恢复会话' : '创建会话'}</Button>}
               </div>}
             </td><td className="dsh-cxp-board-model-column">{task.model || '—'}</td>
-            <td className="dsh-cxp-board-due-column">{task.dueDate ? <time dateTime={task.dueDate}>{task.dueDate}</time> : '—'}</td>
+            <td className="dsh-cxp-board-due-column">{task.implicit || task.source === 'team'
+              ? task.dueDate ? <time dateTime={task.dueDate}>{task.dueDate}</time> : '—'
+              : <WorkbenchDateField compact label={`到期日 ${name}`} value={task.dueDate ?? ''} required={false} disabled={busy}
+                change={dueDate => void change({ action: 'set-task-due', id: task.id, dueDate })} />}</td>
             <td className="dsh-cxp-board-state-column">
               <div className="dsh-cxp-board-state" data-task-state={task.state}>{canChange ? <Select className="dsh-cxp-board-select dsh-cxp-board-state-select"
                 listClassName="dsh-cxp-board-options" aria-label={`${name}的任务状态`} value={task.state} disabled={busy}
@@ -638,9 +643,9 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
                 {taskStates.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
               </Select> : <span className="dsh-cxp-board-state-label">{states.find(item => item.id === task.state)?.label}</span>}</div>
             </td><td className="dsh-cxp-board-sync-column">
-              <button type="button" className="dsh-cxp-work-quiet" disabled={busy || !task.title?.trim()}
+              <button type="button" className="dsh-cxp-work-quiet" disabled={busy || !syncTitle(task)}
                 aria-label={`同步任务 ${name}`} onClick={() => {
-                  setEditor(undefined); setSyncing({ ...task, title: name, date: task.dueDate, item: 'task' })
+                  setEditor(undefined); setSyncing({ ...task, title: syncTitle(task), date: task.dueDate, item: 'task' })
                 }}>同步…</button>
               {sync && sync.targets.size > 0 && <span className="dsh-cxp-board-meta dsh-cxp-work-sync-target">{[...sync.targets].join('、')}</span>}
               {sync?.latestError && <span className="dsh-cxp-board-meta dsh-cxp-work-sync-target" title={sync.latestError}>上次同步失败</span>}

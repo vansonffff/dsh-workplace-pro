@@ -63,6 +63,14 @@ interface PageProps {
     leadControl: ReactNode;
 }
 export declare function WorkbenchPages(props: PageProps): import("react").JSX.Element;
+export declare function WorkbenchDateField({ value, label, required, disabled, change, compact }: {
+    value: string;
+    label: string;
+    required: boolean;
+    disabled: boolean;
+    change(date: string): void;
+    compact?: boolean;
+}): import("react").JSX.Element;
 export type ProjectEditor = {
     kind: 'task';
     id: string;

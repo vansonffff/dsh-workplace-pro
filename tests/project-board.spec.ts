@@ -6,6 +6,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { bindFolderSession, closeDirsDb, findProjectLead, projectIdentity, registeredProjects, saveProjectEntry, saveProjectLead, saveProjectWork } from '../src/dirs-config.ts'
 import { ProjectBoardHost } from '../src/project-board-host.ts'
+import { DIDA_UNAVAILABLE } from '../src/project-dida-sync.ts'
 import { projectTaskSyncKey, WORKSPACE_ROOT_FOLDER } from '../src/project-board-types.ts'
 import { seedDirs } from './helpers/dirs-test-db.ts'
 
@@ -284,5 +285,97 @@ describe('project board', () => {
     const writes = seen.filter(call => !call.name.endsWith('list_projects'))
     expect(writes.map(call => call.name)).toEqual(['mcp__magpie__dida365__create_task', 'mcp__magpie__dida365__update_task'])
     expect(writes[1]?.args).toMatchObject({ task_id: 'external-task', task: { title: '测试待办', dueDate: '2026-12-07T00:00:00+08:00' } })
+  })
+
+  it('syncs Dida through the Magpie gateway when the host only registers call_tool', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    await board.change('ws', path, { action: 'register-project' })
+    const seen: { name?: string; arguments?: { task?: { title?: string; dueDate?: string }; project_id?: string } }[] = []
+    const text = (body: string) => ({ results: [{ result: { isError: false, content: [{ type: 'text', text: body }] } }] })
+    services.sessionController = { async resolveAgent(id: string) { return { agent: agent(id) } } }
+    services.tools = {
+      executable: (name: string, target: Agent) => name === 'mcp__magpie__call_tool' && target.session.id === 'lead' ? {} : undefined,
+      async execute(input: { agent: Agent; calls: { name: string; arguments: string }[] }) {
+        expect(input.agent.session.id).toBe('lead')
+        const call = input.calls[0]
+        if (!call) throw new Error('缺少待执行的同步调用')
+        expect(call.name).toBe('mcp__magpie__call_tool')
+        seen.push(JSON.parse(call.arguments))
+        // 网关注把列表结果逐条 JSON 化后换行拼接，不是数组；单对象工具是一个完整 JSON 值。
+        return call.arguments.includes('list_projects')
+          ? text('{\n  "id": "target",\n  "name": "测试清单",\n  "permission": null,\n  "kind": "TASK"\n}\n{\n  "id": "readonly",\n  "name": "只读",\n  "permission": "read",\n  "kind": "TASK"\n}')
+          : text('{\n  "id": "external-task"\n}')
+      },
+    }
+    bindFolderSession('ws', 'A', 'lead')
+    await board.change('ws', path, { action: 'save-task', id: 'gateway-todo', title: '网关待办', dueDate: '2026-12-07' })
+    const action = { action: 'sync-dida', item: 'task', id: 'gateway-todo', listId: 'target' }
+    await board.change('ws', path, action)
+    await board.change('ws', path, action)
+    expect(seen.map(call => call.name)).toEqual([
+      'dida365__list_projects', 'dida365__create_task', 'dida365__list_projects', 'dida365__update_task',
+    ])
+    expect(seen[3]?.arguments).toMatchObject({ task_id: 'external-task', task: { title: '网关待办', dueDate: '2026-12-07T00:00:00+08:00' } })
+    const targets = await board.calendarTargets('ws', (await board.read('ws')).folders.find(folder => folder.folder === 'A')?.projectId)
+    expect(targets).toEqual([{ id: 'target', label: '测试清单' }])
+  })
+
+  it('reports an actionable reason when no Dida tool path is reachable', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    await board.change('ws', path, { action: 'register-project' })
+    services.sessionController = { async resolveAgent(id: string) { return { agent: agent(id) } } }
+    services.tools = { executable: () => undefined, async execute() { throw new Error('不应发起滴答调用') } }
+    bindFolderSession('ws', 'A', 'lead')
+    const projectId = (await board.read('ws')).folders.find(folder => folder.folder === 'A')?.projectId
+    await expect(board.calendarTargets('ws', projectId)).rejects.toMatchObject({ code: 'invalid', message: DIDA_UNAVAILABLE })
+  })
+
+  it('changes only the due date of a delegated task and leaves its dispatch record intact', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    await board.change('ws', path, { action: 'register-project' })
+    bindFolderSession('ws', 'A', 'lead')
+    saveProjectWork('ws', 'A', {
+      id: 'launch:due-scope-1', title: '交办任务', source: 'delegated', state: 'active', sessionId: 'lead',
+      dispatchKind: 'session', runtimeProvider: 'codex-runtime', runtimeModel: 'pro', runtimeEffort: 'high',
+      artifactsJson: ['Agents/输出.md'], callbackPending: 1, callbackSummary: '已交付',
+    })
+    const folder = async () => (await board.read('ws', 'A')).folders.find(row => row.folder === 'A')!
+    const task = async () => (await folder()).tasks.find(row => row.id === 'launch:due-scope-1')!
+    const before = await task()
+    expect(before).toMatchObject({ source: 'delegated', sessionId: 'lead', state: 'active', callbackPending: 1, artifactsJson: ['Agents/输出.md'] })
+    await board.change('ws', path, { action: 'set-task-due', id: 'launch:due-scope-1', dueDate: '2026-12-09' })
+    expect(await task()).toEqual({ ...before, dueDate: '2026-12-09' })
+    await board.change('ws', path, { action: 'set-task-due', id: 'launch:due-scope-1', dueDate: '' })
+    expect(await task()).toEqual(before)
+    await expect(board.change('ws', path, { action: 'set-task-due', id: 'launch:missing-1', dueDate: '2026-12-09' }))
+      .rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it('syncs a session row that has no task title using the displayed name', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    await board.change('ws', path, { action: 'register-project' })
+    bindFolderSession('ws', 'A', 'lead')
+    saveProjectWork('ws', 'A', { id: 'session:lead', title: '', source: 'manual', state: 'active', sessionId: 'lead' })
+    const seen: { name: string; args: { task?: { title?: string } } }[] = []
+    const result = (data: unknown) => ({ results: [{ result: { isError: false, content: [], value: { structuredContent: data } } }] })
+    services.sessionController = { async resolveAgent(id: string) { return { agent: agent(id) } } }
+    services.tools = {
+      executable: (_name: string, target: Agent) => target.session.id === 'lead' ? {} : undefined,
+      async execute(input: { agent: Agent; calls: { name: string; arguments: string }[] }) {
+        const call = input.calls[0]
+        if (!call) throw new Error('缺少待执行的同步调用')
+        seen.push({ name: call.name, args: JSON.parse(call.arguments) })
+        return call.name.endsWith('list_projects')
+          ? result({ result: [{ id: 'target', name: '测试清单' }] })
+          : result({ id: 'external-task' })
+      },
+    }
+    await expect(board.change('ws', path, { action: 'sync-dida', item: 'task', id: 'session:lead', listId: 'target' }))
+      .rejects.toMatchObject({ code: 'not-found' })
+    await board.change('ws', path, { action: 'sync-dida', item: 'task', id: 'session:lead', listId: 'target', title: '主办会话' })
+    expect(seen.find(call => call.name.endsWith('create_task'))?.args.task).toMatchObject({ title: '主办会话' })
+    const stored = (await board.read('ws', 'A')).folders.find(row => row.folder === 'A')!.tasks.find(task => task.id === 'session:lead')!
+    expect(stored.title).toBe('')
+    expect(stored.dueDate).toBeUndefined()
   })
 })

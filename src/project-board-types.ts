@@ -144,9 +144,10 @@ export type ProjectBoardChange =
   | { action: 'enable-team' }
   | { action: 'state'; id: string; state: ProjectTaskState; revision?: number; teamRoot?: string }
   | { action: 'save-task'; id: string; title: string; dueDate?: string; sessionId?: string }
+  | { action: 'set-task-due'; id: string; dueDate?: string }
   | { action: 'start-task'; id: string }
   | { action: 'save-event'; id: string; title: string; date: string; time?: string; kind: ProjectCalendarEvent['kind']; basis?: string }
   | { action: 'record-review'; id: string; title: string }
   | { action: 'reattach'; projectId: string; destination: string }
-  | { action: 'sync-calendar'; id: string; calendarId: string; item?: 'event' | 'task'; teamRoot?: string }
-  | { action: 'sync-dida'; id: string; item: 'event' | 'task'; teamRoot?: string; listId: string }
+  | { action: 'sync-calendar'; id: string; calendarId: string; item?: 'event' | 'task'; teamRoot?: string; title?: string }
+  | { action: 'sync-dida'; id: string; item: 'event' | 'task'; teamRoot?: string; listId: string; title?: string }

@@ -13,7 +13,72 @@ interface Tools {
 type DidaProject = { id?: string; name?: string; permission?: string; closed?: boolean; kind?: string }
 type Link = { id: string; externalId?: string }
 
-function nameOf(name: ToolName) { return `mcp__magpie__dida365__${name}` }
+/**
+ * Magpie 的服务器名，以及它聚合的滴答清单服务器名。
+ *
+ * Magpie 有过两种注册方式，都可能在用户机器上出现：
+ * - 旧式：库内每个工具各自注册，公开名 `mcp__magpie__dida365__<name>`；
+ * - 现式（hub）：只注册 `mcp__magpie__call_tool` 等网关工具，库内工具按需经
+ *   `{ name: 'dida365__<name>', arguments }` 转发。
+ * 只认其中一种会在另一种宿主上把「工具有没有」判断成没有。
+ */
+const SERVER = 'magpie'
+const REMOTE = 'dida365'
+const GATEWAY = `mcp__${SERVER}__call_tool`
+const directName = (name: ToolName) => `mcp__${SERVER}__${REMOTE}__${name}`
+const remoteName = (name: ToolName) => `${REMOTE}__${name}`
+const REQUIRED: readonly ToolName[] = ['list_projects', 'create_task', 'update_task', 'get_project_with_undone_tasks']
+/** 不可用时的统一说明，界面与宿主两侧共用，便于用户按提示自查。 */
+export const DIDA_UNAVAILABLE = '当前项目会话没有可用的滴答清单工具：请确认 Magpie 已连接 dida365，且该会话可使用 MCP 工具'
+
+/** 一次可达的调用路径；`direct` 直连工具，`gateway` 经 Magpie 网关转发。 */
+type Route = 'direct' | 'gateway'
+
+/**
+ * 读取工具正文里的 JSON 值。
+ *
+ * 网关对「返回多条记录的读取类工具」不是给一个数组，而是把每条记录各 JSON 化后用换行
+ * 拼接（`{…}\n{…}`），整体不是合法 JSON；单个对象的工具则是一个完整 JSON 值。这里先按
+ * 一个值读，失败再按顶层括号切分逐条读，切出的值多于一个时按数组返回。
+ * @param text - 工具正文
+ * @returns 读到的值（单值或值数组），无法确定时 `undefined`
+ */
+function readValues(text: string): unknown[] | undefined {
+  const trimmed = text.trim()
+  if (!trimmed) return undefined
+  try { return [JSON.parse(trimmed)] } catch { /* 可能是拼接的多个值 */ }
+  const values: unknown[] = []
+  let start = -1
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let index = 0; index < trimmed.length; index++) {
+    const char = trimmed[index]!
+    if (inString) {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') { inString = true; continue }
+    if (char === '{' || char === '[') {
+      if (depth === 0) start = index
+      depth++
+      continue
+    }
+    if (char === '}' || char === ']') {
+      depth--
+      if (depth === 0 && start >= 0) {
+        try { values.push(JSON.parse(trimmed.slice(start, index + 1))) } catch { return undefined }
+        start = -1
+      }
+      continue
+    }
+    if (depth === 0 && !/\s/.test(char)) return undefined
+  }
+  if (depth !== 0 || inString || values.length === 0) return undefined
+  return values
+}
 
 export class ProjectDidaSync {
   private running = new Set<string>()
@@ -26,37 +91,52 @@ export class ProjectDidaSync {
     return typeof tools?.execute === 'function' && typeof tools?.executable === 'function'
   }
 
-  available(agent: Agent): boolean {
+  /** 本会话实际可走的调用路径；都没有则说明滴答清单不可用。 */
+  private route(agent: Agent): Route | undefined {
     const tools = this.tools()
-    return typeof tools?.execute === 'function' && typeof tools?.executable === 'function'
-      && (['list_projects', 'create_task', 'update_task', 'get_project_with_undone_tasks'] as const).every(name => tools.executable(nameOf(name), agent) !== undefined)
+    if (typeof tools?.execute !== 'function' || typeof tools?.executable !== 'function') return undefined
+    const executable = (name: string) => {
+      try { return tools.executable(name, agent) !== undefined } catch { return false }
+    }
+    if (REQUIRED.every(name => executable(directName(name)))) return 'direct'
+    return executable(GATEWAY) ? 'gateway' : undefined
+  }
+
+  available(agent: Agent): boolean {
+    return this.route(agent) !== undefined
   }
 
   private async call<T>(agent: Agent, action: ToolName, payload: unknown): Promise<T> {
     const tools = this.tools()
-    const name = nameOf(action)
-    if (!tools || !this.available(agent) || tools.executable(name, agent) === undefined) {
-      throw new DirsStoreError('invalid', '当前项目会话缺少所需的滴答清单 MCP 工具')
-    }
+    const route = this.route(agent)
+    if (!tools || !route) throw new DirsStoreError('invalid', DIDA_UNAVAILABLE)
+    const name = route === 'direct' ? directName(action) : GATEWAY
+    const args = route === 'direct' ? payload : { name: remoteName(action), arguments: payload }
     const { results } = await tools.execute({
       agent, signal: AbortSignal.timeout(30_000),
-      calls: [{ type: 'tool-call', id: crypto.randomUUID(), name, arguments: JSON.stringify(payload) }],
+      calls: [{ type: 'tool-call', id: crypto.randomUUID(), name, arguments: JSON.stringify(args) }],
     })
     const result = results[0]?.result
-    if (!result || result.isError) throw new DirsStoreError('conflict', '滴答清单调用未成功，项目记录已保留')
+    if (!result) throw new DirsStoreError('conflict', '滴答清单调用未成功，项目记录已保留')
+    if (result.isError) {
+      const detail = result.content.find(part => part.type === 'text')?.text?.trim().slice(0, 200)
+      throw new DirsStoreError('conflict', `滴答清单调用未成功${detail ? `：${detail}` : ''}（项目记录已保留）`)
+    }
     const value = result.value?.structuredContent
     if (value !== undefined) return value as T
     const item = result.content.find(part => part.type === 'text')
-    try { return JSON.parse(item?.text ?? '') as T } catch {
-      throw new DirsStoreError('conflict', '滴答清单返回的结果无法核对')
-    }
+    const values = readValues(item?.text ?? '')
+    if (!values) throw new DirsStoreError('conflict', '滴答清单返回的结果无法核对')
+    return (values.length === 1 ? values[0] : values) as T
   }
 
   async targets(agent: Agent) {
-    if (!this.available(agent)) throw new DirsStoreError('invalid', '当前项目会话缺少所需的滴答清单 MCP 工具')
-    const response = await this.call<{ result?: DidaProject[] } | DidaProject[]>(agent, 'list_projects', {})
-    const projects = Array.isArray(response) ? response : response?.result
-    if (!Array.isArray(projects)) throw new DirsStoreError('conflict', '无法读取滴答清单的目标列表')
+    if (!this.available(agent)) throw new DirsStoreError('invalid', DIDA_UNAVAILABLE)
+    const response = await this.call<{ result?: DidaProject[] } | DidaProject[] | DidaProject>(agent, 'list_projects', {})
+    const raw = Array.isArray(response) ? response : (response as { result?: DidaProject[] } | undefined)?.result
+    // 只有一个清单的用户，网关会把列表工具的唯一结果当成单值正文，这里按单条记录接受。
+    const projects = Array.isArray(raw) ? raw : response && typeof response === 'object' && 'id' in response ? [response as DidaProject] : undefined
+    if (!projects) throw new DirsStoreError('conflict', '无法读取滴答清单的目标列表')
     return projects.filter(project => project.id && project.name && !project.closed && project.kind !== 'NOTE'
       && project.permission !== 'read' && project.permission !== 'comment')
       .map(project => ({ id: project.id!, label: project.name! }))

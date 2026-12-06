@@ -373,6 +373,31 @@ describe('项目工作台', () => {
     })
   })
 
+  it('会话行没有任务标题时按会话名称同步', async () => {
+    await withBoard(async ({ container, click }) => {
+      await click('日程与任务')
+      const button = container.querySelector<HTMLButtonElement>('[aria-label="同步任务 主办会话"]')
+      expect(button?.disabled).toBe(false)
+      await click('同步任务 主办会话')
+      expect(container.querySelector('form[aria-label="同步项目事项"]')?.textContent).toContain('同步 主办会话')
+    })
+  })
+
+  it('任务行直接设置到期日，只提交到期日一个字段', async () => {
+    await withBoard(async ({ container, click, change }) => {
+      await click('日程与任务')
+      const table = container.querySelector('table')!
+      expect(table.querySelector('[aria-label^="到期日 文书起草"]')?.textContent).toBe('设到期日')
+      await click('到期日 文书起草：请选择日期')
+      const dialog = document.querySelector('[role="dialog"][aria-label="到期日 文书起草"]')!
+      const day = [...dialog.querySelectorAll<HTMLButtonElement>('.dsh-cxp-work-date-grid button')]
+        .find(button => button.getAttribute('data-outside') === null)!
+      const date = day.getAttribute('aria-label')!
+      await act(async () => day.click())
+      expect(change).toHaveBeenLastCalledWith('w1', path, { action: 'set-task-due', id: 'review-task', dueDate: date })
+    })
+  })
+
   it('会话按标题搜索，支持主会话筛选和行菜单操作，文件页独立渲染', async () => {
     await withBoard(async ({ container, click, unlinkSession }) => {
       await click('文件', container.querySelector('[aria-label="项目页面"]')!)

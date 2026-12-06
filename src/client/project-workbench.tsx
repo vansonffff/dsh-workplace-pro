@@ -406,8 +406,8 @@ function useDatePickerPosition(
   return pos
 }
 
-function WorkbenchDateField({ value, label, required, disabled, change }: {
-  value: string; label: string; required: boolean; disabled: boolean; change(date: string): void
+export function WorkbenchDateField({ value, label, required, disabled, change, compact = false }: {
+  value: string; label: string; required: boolean; disabled: boolean; change(date: string): void; compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState('')
@@ -435,16 +435,16 @@ function WorkbenchDateField({ value, label, required, disabled, change }: {
   }, [open, disabled])
   const close = () => { setOpen(false); trigger.current?.focus({ preventScroll: true }) }
   const choose = (date: string) => { change(date); close() }
-  return <div className="dsh-cxp-board-field">{label}
-    <button className="dsh-cxp-board-select dsh-cxp-work-date-trigger" type="button" ref={trigger} disabled={disabled}
+  return <div className={compact ? 'dsh-cxp-work-date-cell' : 'dsh-cxp-board-field'} data-empty={compact && !value ? 'true' : undefined}>{compact ? null : label}
+    <button className={compact ? 'dsh-cxp-work-date-inline' : 'dsh-cxp-board-select dsh-cxp-work-date-trigger'} type="button" ref={trigger} disabled={disabled}
       aria-label={`${label}：${value || '请选择日期'}`} aria-haspopup="dialog" aria-expanded={open && !disabled}
       aria-controls={open && !disabled ? dialogId : undefined} onClick={() => {
         setMonth((value || today()).slice(0, 7)); setOpen(value => !value)
       }}>
-      <span>{value ? value.replaceAll('-', '/') : '请选择日期'}</span>
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+      <span>{value ? value.replaceAll('-', '/') : compact ? '设到期日' : '请选择日期'}</span>
+      {!compact && <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
         <rect x="2.5" y="3.5" width="11" height="10" rx="2" /><path d="M5 2v3m6-3v3M3 7h10" />
-      </svg>
+      </svg>}
     </button>
     {open && !disabled && createPortal(<div ref={panel} id={dialogId} className="dsh-cxp-work-date-picker"
       role="dialog" aria-label={label} style={{ position: 'fixed', ...position }}
@@ -572,7 +572,7 @@ export function WorkbenchSync({ item, api, scope, busy, change, close, results }
   return <form className="dsh-cxp-board-form dsh-cxp-work-edit" aria-label="同步项目事项" onSubmit={async event => {
     event.preventDefault()
     if (!destination || !method) return
-    const input = { id: item.id, item: item.item, teamRoot: item.teamRoot }
+    const input = { id: item.id, item: item.item, teamRoot: item.teamRoot, title: item.title }
     const completed = await change(method === 'calendar'
       ? { action: 'sync-calendar', ...input, calendarId: destination }
       : { action: 'sync-dida', ...input, listId: destination })
