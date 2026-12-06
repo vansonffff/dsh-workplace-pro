@@ -34,7 +34,7 @@ const ctx = new Context()
     listProviders: () => [{ id: 'deepseek-official', name: 'DeepSeek' }],
     listModels: async () => [{ id: 'deepseek-v4-pro' }],
   })
-  ctx.provide('subagents', { list: () => ['spawn'], getProvider: name => (name === 'spawn' ? {} : undefined) })
+  ctx.provide('subagents', { getProvider: name => (['spawn', 'codex', 'agy', 'workbuddy'].includes(name) ? {} : undefined) })
   // 两个功能模块都关：常驻诊断不依赖任何半边。
   ctx.plugin(plugin, { features: { profile: false, multiProject: false } })
 

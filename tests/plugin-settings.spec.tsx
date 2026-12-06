@@ -15,7 +15,7 @@ const base: EnvironmentSnapshot = {
   host: {
     modelStatus: 'ok', modelsAvailable: true, providerCount: 2, modelCount: 3, nativeModelCount: 2,
     providers: [{ id: 'native', name: '原生模型', modelCount: 2 }, { id: 'codex-runtime', name: 'Codex', modelCount: 1 }],
-    subagentStatus: 'ok', subagentsAvailable: true, spawnProvider: true, subagentProviders: ['spawn', 'codex-runtime'],
+    subagentStatus: 'ok', subagentsAvailable: true, spawnProvider: true, subagentProviders: ['spawn', 'codex'],
   },
   clis: [
     {
@@ -31,7 +31,7 @@ const base: EnvironmentSnapshot = {
   ],
   integrations: {
     dida: { status: 'direct', route: 'direct', directToolsPresent: 4, directToolsRequired: 4, hasGatewayCallTool: false, hasGatewayFindTools: false, otherMcpCount: 0, otherDidaTools: false },
-    appleCalendar: { status: 'ready', supportedPlatform: true, bridgeState: 'idle' },
+    appleCalendar: { status: 'ready', supportedPlatform: true, bridgeState: 'stopped' },
   },
 }
 
@@ -105,6 +105,10 @@ describe('插件设置页', () => {
     const { container, summary, toggle } = await mount(api)
     expect(summary().getAttribute('data-status')).toBe('ready')
     expect(summary().textContent).toContain('2 个模型提供方 · 1 路外部 CLI')
+    // 桥接未启动是常态：主标签不用「已就绪」，且不回显英文枚举。
+    expect(container.textContent).toContain('插件已安装')
+    expect(container.textContent).toContain('桥接未启动 · 首次同步或测试连接时自动启动')
+    expect(container.textContent).not.toContain('stopped')
     const path = container.querySelector('.dsh-cxp-settings-path')!
     expect(path.getAttribute('title')).toBe(base.clis[0]!.executablePath)
     expect(path.textContent).toContain('…')

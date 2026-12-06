@@ -83,19 +83,25 @@ function DidaStatus({ dida }: { dida: EnvironmentSnapshot['integrations']['dida'
   </>
 }
 
+/** 桥接生命周期只有四种取值，界面不回显原始英文枚举。 */
+const BRIDGE_STATES: Record<string, string> = { ready: '运行中', starting: '启动中', stopped: '未启动', failed: '启动失败' }
+
 function CalendarStatus({ calendar }: { calendar: EnvironmentSnapshot['integrations']['appleCalendar'] }) {
   const labels: Record<typeof calendar.status, string> = {
     'unsupported-os': '当前系统不支持（仅限 macOS）',
     'not-installed': '未安装插件（可选）',
     incomplete: '日历服务接口不完整',
-    ready: '插件已就绪',
+    ready: BRIDGE_STATES[calendar.bridgeState ?? ''] === '运行中' ? '插件已就绪' : '插件已安装',
     error: '读取日历服务状态失败',
   }
+  const bridge = calendar.bridgeState ? BRIDGE_STATES[calendar.bridgeState] : undefined
   return <>{labels[calendar.status]}
     {calendar.status === 'unsupported-os' && <p>仍可在项目工作台管理本地日程或同步至滴答清单。</p>}
     {(calendar.status === 'not-installed' || calendar.status === 'incomplete') &&
       <p>如需同步，请安装并启用 macOS Apple 日历扩展插件。</p>}
-    {calendar.status === 'ready' && <p>{calendar.bridgeState && `桥接状态 ${calendar.bridgeState} · `}请在项目工作台同步时验证权限。</p>}
+    {calendar.status === 'ready' && (bridge && bridge !== '运行中'
+      ? <p>桥接{bridge} · 首次同步或测试连接时自动启动。</p>
+      : <p>{bridge && `桥接${bridge} · `}请在项目工作台同步时验证权限。</p>)}
   </>
 }
 

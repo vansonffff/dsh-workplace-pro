@@ -19,6 +19,8 @@ const CLIS = [
 type Cli = typeof CLIS[number]
 type PathSource = 'PATH' | 'fallback'
 type ReadStatus = 'ok' | 'missing' | 'error'
+/** 宿主只暴露按名查找，没有枚举接口；只探测已知 Provider 名。 */
+const SUBAGENT_PROVIDERS = ['spawn', 'codex', 'agy', 'workbuddy'] as const
 type Provider = { id: string; name?: string }
 type ModelProvider = { id: string; name: string; modelCount: number }
 
@@ -186,9 +188,16 @@ async function readModels(ctx: Context): Promise<{ status: ReadStatus; providers
 }
 
 function readSubagents(ctx: Context) {
-  const service = ctx.get('subagents') as { list(): string[]; getProvider(name: string): unknown } | undefined
+  const service = ctx.get('subagents') as { getProvider?(name: string): unknown } | undefined
   if (!service) return { status: 'missing' as const, providers: [], spawn: false }
-  return { status: 'ok' as const, providers: service.list(), spawn: !!service.getProvider('spawn') }
+  if (typeof service.getProvider !== 'function') return { status: 'error' as const, providers: [], spawn: false }
+  const getProvider = service.getProvider.bind(service)
+  let failed = false
+  const providers = SUBAGENT_PROVIDERS.filter(name => {
+    try { return getProvider(name) !== undefined } catch { failed = true; return false }
+  })
+  if (failed) return { status: 'error' as const, providers: [], spawn: false }
+  return { status: 'ok' as const, providers: [...providers], spawn: providers.includes('spawn') }
 }
 
 export function createEnvironmentProbe(ctx: Context, overrides: Partial<ProbeDependencies> = {}) {
@@ -226,7 +235,7 @@ export function createEnvironmentProbe(ctx: Context, overrides: Partial<ProbeDep
         const probe: LocalInspection = row?.status === 'fulfilled' ? row.value : { localStatus: 'error', localError: '检测失败' }
         return {
           ...cli, ...probe, binaryNames: [binary], bridgeStatus: bridge ? 'registered' : 'unregistered',
-          bridgeModelCount: bridge?.modelCount ?? 0, subagentRegistered: subagents.providers.includes(cli.providerId),
+          bridgeModelCount: bridge?.modelCount ?? 0, subagentRegistered: subagents.providers.includes(cli.id),
         }
       }),
       integrations: { dida, appleCalendar },

@@ -27,7 +27,8 @@ describe('环境探测', () => {
     const probe = createEnvironmentProbe(host({
       sessionController: { modelCatalog: catalog },
       llm: { listProviders },
-      subagents: { list: () => ['spawn', 'codex-runtime'], getProvider: (name: string) => name === 'spawn' ? {} : undefined },
+      // 宿主服务只有 getProvider：桩不得提供真实对象没有的 list()。
+      subagents: { getProvider: (name: string) => ['spawn', 'codex'].includes(name) ? {} : undefined },
     }), { platform: 'darwin', home: '/home/me', env: { PATH: 'relative:/bin' }, isExecutable, runVersion })
     const result = await probe()
     expect(result.host).toMatchObject({ providerCount: 2, modelCount: 2, nativeModelCount: 1, spawnProvider: true })
@@ -89,7 +90,7 @@ describe('环境探测', () => {
           return [{ id: 'test' }]
         },
       },
-      subagents: { list: () => { throw new Error('失败') } },
+      subagents: { getProvider: () => { throw new Error('失败') } },
     }), noCommands)()
     expect(result.host).toMatchObject({ modelStatus: 'error', modelCount: 1, modelsAvailable: true, subagentStatus: 'error' })
     expect(result.host.providers).toEqual([{ id: 'native', name: 'native', modelCount: 1 }])
