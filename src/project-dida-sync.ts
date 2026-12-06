@@ -2,6 +2,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Context } from '@deepseek-ai/cordis'
 import { projectEntries, saveProjectEntry } from './dirs-config.ts'
 import { DirsStoreError } from './dirs-store.ts'
+import { localDateTime, resolveSystemTimeZone } from './local-time.ts'
 
 type ToolName = 'list_projects' | 'create_task' | 'update_task' | 'get_project_with_undone_tasks'
 type Result = { isError: boolean; value?: { structuredContent?: unknown }; content: { type: string; text?: string }[] }
@@ -217,8 +218,8 @@ export class ProjectDidaSync {
         externalId = matches.at(0)?.id
         if (matches.length !== 1 || !externalId) throw new DirsStoreError('conflict', '上次同步结果待核对，请检查滴答清单中的任务')
       }
-      const timeZone = 'Asia/Shanghai'
-      const dueDate = item.date ? `${item.date}T${item.time ?? '00:00'}:00+08:00` : null
+      const timeZone = resolveSystemTimeZone()
+      const dueDate = item.date ? localDateTime(item.date, item.time ?? '00:00', timeZone).iso : null
       const task = { title: item.title, projectId: listId, dueDate, isAllDay: Boolean(item.date && !item.time), timeZone }
       if (!link) saveProjectEntry(projectId, 'dida-link', { id } satisfies Link)
       const result = externalId

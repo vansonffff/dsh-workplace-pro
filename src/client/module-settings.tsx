@@ -20,7 +20,7 @@ const MODULES = [
 ] as const
 
 /** 插件详情页的模块开关，保存与 revision 围栏均由宿主表单负责。 */
-export function ModuleSettings({ form }: { form: ModuleConfigForm }): ReactNode {
+export function ModuleSettings({ form, embedded = false }: { form: ModuleConfigForm; embedded?: boolean }): ReactNode {
   const state = useSyncExternalStore(callback => form.subscribe(callback), () => form.getSnapshot())
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -41,8 +41,8 @@ export function ModuleSettings({ form }: { form: ModuleConfigForm }): ReactNode 
     }
   }
   return (
-    <section className="dsh-cxp-module-settings" aria-label="模块设置">
-      <h4>模块设置</h4>
+    <section className="dsh-cxp-module-settings" aria-label="模块设置" data-embedded={embedded ? 'true' : undefined}>
+      {!embedded && <h4>模块设置</h4>}
       {MODULES.map(item => (
         <div className="dsh-cxp-module-settings-row" key={item.key}>
           <div><span>{item.title}</span><p>{item.description}</p></div>

@@ -3,6 +3,7 @@ import { version as pluginVersion } from '../../package.json'
 import type { CliInspection, EnvironmentSnapshot } from '../environment-probe.ts'
 import { fetchEnvironment } from './api.ts'
 import { ModuleSettings, type ModuleConfigForm } from './module-settings.tsx'
+import { RuntimeIcon } from './runtime-icon.tsx'
 
 const MODEL_GUIDANCE = '请先在 DSH「设置 → 模型」添加至少一个原生模型'
 const BLOCKED = '需要完成基础配置后才能使用'
@@ -34,36 +35,80 @@ function SubagentStatus({ host }: { host: EnvironmentSnapshot['host'] }) {
   return <>{host.spawnProvider ? '可用' : '未启用原生子代理后端'}{providers && `（已注册：${providers}）`}</>
 }
 
+type BadgeTone = 'ready' | 'pending' | 'muted' | 'warn'
+
+/** 状态徽标：实心点 = 就绪，空心环 = 待补齐，纯文字 = 无需关注。 */
+function Badge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
+  return <span className="dsh-cxp-settings-badge" data-tone={tone}>
+    {(tone === 'ready' || tone === 'pending') && <i aria-hidden="true" />}
+    {children}
+  </span>
+}
+
 function cliReady(cli: CliInspection): boolean {
   return cli.localStatus === 'found' && cli.bridgeStatus === 'registered' && cli.bridgeModelCount > 0
 }
 
-function CliRow({ cli }: { cli: CliInspection }) {
-  const local = cli.localStatus === 'found' ? cli.version ?? '已安装 · 未识别到版本号'
-    : cli.localStatus === 'timeout' ? (cli.localError ?? '版本检测超时')
-    : cli.localStatus === 'error' ? '无法执行' : '未检测到可执行文件'
-  const bridge = cli.bridgeStatus === 'registered'
+/** 一眼可读的状态；具体原因写在辅行，避免一列长句。 */
+function cliState(cli: CliInspection): { tone: BadgeTone; label: string; note: string } {
   const detected = !!cli.executablePath
-  const note = cliReady(cli) ? '已就绪'
-    : cli.localStatus === 'error' ? cli.localError
-    : cli.localStatus === 'timeout' ? (detected ? '已找到文件，请稍后重新检测。' : '请稍后重新检测。')
-    : detected && !bridge ? '已安装，未桥接。需在 DSH 安装并启用 CLI 桥接插件。'
-    : detected ? '已注册提供方，模型目录当前没有可用模型。'
-    : bridge ? '已桥接，未在当前 PATH 或补充目录找到命令。请检查桥接插件的自定义路径。'
-    : `未安装（可选）。使用外部编排时，请安装并配置 ${cli.binaryNames.join(' / ')} 命令。`
+  const bridge = cli.bridgeStatus === 'registered'
+  if (cliReady(cli)) {
+    return { tone: 'ready', label: '已就绪', note: `DSH 已注册 ${cli.bridgeModelCount} 个模型` }
+  }
+  if (cli.localStatus === 'timeout') {
+    return { tone: 'warn', label: '版本检测超时', note: detected ? '已找到命令，请稍后重新检测。' : '请稍后重新检测。' }
+  }
+  if (cli.localStatus === 'error') {
+    return { tone: 'warn', label: '无法执行', note: cli.localError ?? '命令执行失败，请检查权限或包装脚本。' }
+  }
+  if (detected && !bridge) {
+    return { tone: 'pending', label: '已安装，未桥接', note: '需在 DSH 安装并启用 CLI 桥接插件后才能由工作台派发。' }
+  }
+  if (detected) {
+    return { tone: 'pending', label: '已桥接', note: 'DSH 已注册提供方，模型目录当前没有可用模型。' }
+  }
+  if (bridge) {
+    return { tone: 'pending', label: '已桥接（自定义路径）', note: 'DSH 已注册该执行器，但未在 PATH 或补充目录检出命令。' }
+  }
+  return {
+    tone: 'muted',
+    label: '未安装（可选）',
+    note: `未检出 ${cli.binaryNames.join(' / ')} 命令，不影响 DSH 原生模型编排。`,
+  }
+}
+
+/** 路径中段截断：保留家目录缩写/盘符前缀与最后两段，完整路径走 title。 */
+export function shortPath(path: string): string {
+  const home = /^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)[\\/]/.exec(path)
+  const rest = home ? path.slice(home[0].length) : path
+  const parts = rest.split(/[\\/]/).filter(Boolean)
+  const windows = !home && /^[A-Za-z]:\\/.test(path)
+  const sep = windows ? '\\' : '/'
+  const prefix = home ? '~/' : windows ? path.slice(0, 3) : path.startsWith('/') ? '/' : ''
+  if (parts.length <= 2) return `${prefix}${parts.join(sep)}`
+  return `${prefix}…${sep}${parts.slice(-2).join(sep)}`
+}
+
+function CliRow({ cli }: { cli: CliInspection }) {
+  const state = cliState(cli)
   const path = cli.executablePath
-  const shortPath = path && path.length > 44 ? `${path.slice(0, 15)}…${path.slice(-25)}` : path
-  return <tr>
-    <th scope="row">{cli.displayName}</th>
-    <td>{local}
-      {path && <><span className="dsh-cxp-settings-path" title={path}>{shortPath}</span>
-        <span className="dsh-cxp-settings-meta">{cli.pathSource === 'PATH' ? 'PATH' : '补充目录'}</span></>}
-    </td>
-    <td>{bridge ? `已注册 · ${cli.bridgeModelCount} 个模型` : '未注册'}
-      {cli.subagentRegistered && <span className="dsh-cxp-settings-meta">已注册子代理</span>}
-    </td>
-    <td>{note}</td>
-  </tr>
+  return <div className="dsh-cxp-settings-cli-row">
+    <div className="dsh-cxp-settings-row-main">
+      <span className="dsh-cxp-settings-cli-name">
+        <RuntimeIcon provider={cli.providerId} />
+        {cli.displayName}
+        {cli.version && <em>{cli.version}</em>}
+      </span>
+      <Badge tone={state.tone}>{state.label}</Badge>
+    </div>
+    <div className="dsh-cxp-settings-row-copy">
+      {path && <span className="dsh-cxp-settings-path" title={path}>
+        {shortPath(path)} · 来自{cli.pathSource === 'PATH' ? ' PATH' : '补充目录'}
+      </span>}
+      <p>{state.note}{cli.subagentRegistered && <span> · 已注册子代理</span>}</p>
+    </div>
+  </div>
 }
 
 function DidaStatus({ dida }: { dida: EnvironmentSnapshot['integrations']['dida'] }) {
@@ -140,13 +185,20 @@ function overview(snapshot: EnvironmentSnapshot | undefined, profile: boolean, m
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return <section className="dsh-cxp-settings-group">
-    <h3>{title}</h3>
+    <div className="dsh-cxp-settings-group-head"><h3>{title}</h3></div>
     {children}
   </section>
 }
 
 function SettingRow({ title, children }: { title: string; children: ReactNode }) {
   return <div className="dsh-cxp-settings-row"><h4>{title}</h4><div>{children}</div></div>
+}
+
+/** 骨架条与真实行同高，数据到达直接替换，不做淡入位移。 */
+function SkeletonRows() {
+  return <div className="dsh-cxp-settings-skeleton" aria-hidden="true">
+    {[0, 1, 2].map(index => <span key={index} style={{ width: `${index === 2 ? 64 : 88}%` }} />)}
+  </div>
 }
 
 /** 宿主模块表单与诊断独立，接口失败时仍可保存开关。 */
@@ -186,7 +238,7 @@ export function PluginSettingsPage({ form, api = fetchEnvironment }: {
   const version = snapshot?.pluginVersion ?? pluginVersion
 
   return <div className="dsh-cxp-plugin-settings">
-    <div className="dsh-cxp-settings-overview">
+    <div className="dsh-cxp-settings-overview" data-status={summary.status}>
       <div className="dsh-cxp-settings-summary" data-status={summary.status} role="status" aria-busy={busy}>
         <strong>{summary.title}</strong>
         {summary.detail && <p>{summary.detail}</p>}
@@ -198,29 +250,28 @@ export function PluginSettingsPage({ form, api = fetchEnvironment }: {
     {failed && <p className="dsh-cxp-settings-notice" role="alert">{REFRESH_ERROR}</p>}
 
     <Group title="运行环境">
-      <div className="dsh-cxp-settings-surface">
-        {!snapshot ? <div className="dsh-cxp-settings-row">{busy ? '正在读取模型目录和本机命令…' : '暂无检测结果'}</div> : <>
+      <div className="dsh-cxp-settings-surface" aria-busy={busy}>
+        {!snapshot ? <div className="dsh-cxp-settings-row">{busy ? <SkeletonRows /> : '暂无检测结果'}</div> : <>
           <SettingRow title="DSH 宿主模型目录"><ModelStatus host={snapshot.host} /></SettingRow>
           <SettingRow title="子代理调度通道"><SubagentStatus host={snapshot.host} /></SettingRow>
-          <div className="dsh-cxp-settings-row">
-            <table className="dsh-cxp-settings-cli" aria-label="本机 CLI Runtime">
-              <thead><tr><th scope="col">执行器</th><th scope="col">本机 CLI</th><th scope="col">DSH 桥接</th><th scope="col">说明</th></tr></thead>
-              <tbody>{snapshot.clis.map(cli => <CliRow key={cli.id} cli={cli} />)}</tbody>
-            </table>
+          <div className="dsh-cxp-settings-cli" role="group" aria-label="本机 CLI Runtime">
+            {snapshot.clis.map(cli => <CliRow key={cli.id} cli={cli} />)}
           </div>
         </>}
       </div>
     </Group>
 
     <Group title="连接与集成">
-      <div className="dsh-cxp-settings-surface">
-        <SettingRow title="滴答清单（MCP）">{snapshot ? <DidaStatus dida={snapshot.integrations.dida} /> : '—'}</SettingRow>
-        <SettingRow title="Apple 日历">{snapshot ? <CalendarStatus calendar={snapshot.integrations.appleCalendar} /> : '—'}</SettingRow>
+      <div className="dsh-cxp-settings-surface" aria-busy={busy}>
+        {!snapshot && busy ? <div className="dsh-cxp-settings-row"><SkeletonRows /></div> : <>
+          <SettingRow title="滴答清单（MCP）">{snapshot ? <DidaStatus dida={snapshot.integrations.dida} /> : '—'}</SettingRow>
+          <SettingRow title="Apple 日历">{snapshot ? <CalendarStatus calendar={snapshot.integrations.appleCalendar} /> : '—'}</SettingRow>
+        </>}
       </div>
     </Group>
 
     <Group title="模块开关">
-      <ModuleSettings form={form} />
+      <ModuleSettings form={form} embedded />
       {!profile && !multiProject && <p>重新开启模块即可恢复工作区入口。</p>}
     </Group>
 
@@ -228,6 +279,7 @@ export function PluginSettingsPage({ form, api = fetchEnvironment }: {
       <div className="dsh-cxp-settings-surface">
         <SettingRow title="插件版本与运行平台">
           v{version}{platform && ` · ${PLATFORM_NAMES[platform.os] ?? platform.os} (${platform.arch}) · Node ${platform.nodeVersion}`}
+          {platform?.timeZone && ` · 时区 ${platform.timeZone}`}
         </SettingRow>
         <SettingRow title="本地数据与配置入口">
           {snapshot?.dataPathOverridden ? '本地数据库位置由环境配置覆盖。' : <>默认数据库位置 <code>~/.dsh-codex-project/dirs.db</code>。</>}

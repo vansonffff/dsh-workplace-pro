@@ -46,6 +46,7 @@ export interface EnvironmentSnapshot {
         os: NodeJS.Platform;
         arch: string;
         nodeVersion: string;
+        timeZone: string;
     };
     dataPathOverridden: boolean;
     host: {

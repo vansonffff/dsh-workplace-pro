@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { version as pluginVersion } from '../package.json'
 import { ENVIRONMENT_PATH } from './api-paths.ts'
 import type { ConnectionRequestGate } from './dirs-http.ts'
+import { resolveSystemTimeZone } from './local-time.ts'
 import { localhostRequestRejection } from './localhost-trust.ts'
 import { ProjectCalendarSync, type CalendarInspection } from './project-calendar-sync.ts'
 import { ProjectDidaSync, type DidaInspection } from './project-dida-sync.ts'
@@ -42,7 +43,7 @@ export interface CliInspection {
 export interface EnvironmentSnapshot {
   checkedAt: string
   pluginVersion: string
-  platform: { os: NodeJS.Platform; arch: string; nodeVersion: string }
+  platform: { os: NodeJS.Platform; arch: string; nodeVersion: string; timeZone: string }
   dataPathOverridden: boolean
   host: {
     modelStatus: ReadStatus
@@ -221,7 +222,7 @@ export function createEnvironmentProbe(ctx: Context, overrides: Partial<ProbeDep
     const modelCount = providers.reduce((sum, provider) => sum + provider.modelCount, 0)
     return {
       checkedAt: new Date(deps.now()).toISOString(), pluginVersion,
-      platform: { os: deps.platform, arch: process.arch, nodeVersion: process.versions.node },
+      platform: { os: deps.platform, arch: process.arch, nodeVersion: process.versions.node, timeZone: resolveSystemTimeZone() },
       dataPathOverridden: !!deps.env.DSH_CODEX_PROJECT_CONFIG,
       host: {
         modelStatus: status, modelsAvailable: modelCount > 0, nativeModelCount,

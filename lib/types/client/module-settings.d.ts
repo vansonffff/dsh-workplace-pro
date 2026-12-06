@@ -20,7 +20,8 @@ export interface ModuleConfigForm {
     }>, revision?: number): Promise<boolean>;
 }
 /** 插件详情页的模块开关，保存与 revision 围栏均由宿主表单负责。 */
-export declare function ModuleSettings({ form }: {
+export declare function ModuleSettings({ form, embedded }: {
     form: ModuleConfigForm;
+    embedded?: boolean;
 }): ReactNode;
 export {};

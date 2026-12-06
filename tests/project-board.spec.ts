@@ -7,6 +7,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { bindFolderSession, closeDirsDb, findProjectLead, projectIdentity, registeredProjects, saveProjectEntry, saveProjectLead, saveProjectWork } from '../src/dirs-config.ts'
 import { ProjectBoardHost } from '../src/project-board-host.ts'
 import { DIDA_UNAVAILABLE } from '../src/project-dida-sync.ts'
+import { localDateTime } from '../src/local-time.ts'
 import { projectTaskSyncKey, WORKSPACE_ROOT_FOLDER } from '../src/project-board-types.ts'
 import { seedDirs } from './helpers/dirs-test-db.ts'
 
@@ -248,7 +249,7 @@ describe('project board', () => {
       async queryEvents() { return { events: [] } },
       async getEvent() { throw new Error('首次同步不查询 ID') },
       async createEvent(args: { start: string; notes: string }) {
-        expect(args.start).toBe('2026-12-07T00:00:00+08:00')
+        expect(args.start).toBe(localDateTime('2026-12-07').iso)
         return { event: { id: 'saved', start: args.start, notes: args.notes } }
       },
       async updateEvent() { throw new Error('首次同步不更新记录') },
@@ -284,7 +285,7 @@ describe('project board', () => {
     await makeBoard().change('ws', path, action)
     const writes = seen.filter(call => !call.name.endsWith('list_projects'))
     expect(writes.map(call => call.name)).toEqual(['mcp__magpie__dida365__create_task', 'mcp__magpie__dida365__update_task'])
-    expect(writes[1]?.args).toMatchObject({ task_id: 'external-task', task: { title: '测试待办', dueDate: '2026-12-07T00:00:00+08:00' } })
+    expect(writes[1]?.args).toMatchObject({ task_id: 'external-task', task: { title: '测试待办', dueDate: localDateTime('2026-12-07').iso } })
   })
 
   it('syncs Dida through the Magpie gateway when the host only registers call_tool', async () => {
@@ -315,7 +316,7 @@ describe('project board', () => {
     expect(seen.map(call => call.name)).toEqual([
       'dida365__list_projects', 'dida365__create_task', 'dida365__list_projects', 'dida365__update_task',
     ])
-    expect(seen[3]?.arguments).toMatchObject({ task_id: 'external-task', task: { title: '网关待办', dueDate: '2026-12-07T00:00:00+08:00' } })
+    expect(seen[3]?.arguments).toMatchObject({ task_id: 'external-task', task: { title: '网关待办', dueDate: localDateTime('2026-12-07').iso } })
     const targets = await board.calendarTargets('ws', (await board.read('ws')).folders.find(folder => folder.folder === 'A')?.projectId)
     expect(targets).toEqual([{ id: 'target', label: '测试清单' }])
   })

@@ -40,9 +40,9 @@ function LeadStar({ active }: { active: boolean }) {
   </svg>
 }
 
-const projectTimeZone = 'Asia/Shanghai'
-const projectDay = new Intl.DateTimeFormat('en-CA', { timeZone: projectTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
-const timeLabel = new Intl.DateTimeFormat('zh-CN', { timeZone: projectTimeZone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+// 日期与时刻跟随本机系统时区；曾写死 Asia/Shanghai，非东八区会显示错日。
+const projectDay = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' })
+const timeLabel = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const week = ['一', '二', '三', '四', '五', '六', '日']
 const types = { event: '日程', deadline: '期限', task: '任务到期' }
 const taskStates = { todo: '待开始', active: '进行中', review: '待验收', done: '已完成' }

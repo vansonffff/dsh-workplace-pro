@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { projectEntries, saveProjectEntry } from './dirs-config.ts'
 import { DirsStoreError } from './dirs-store.ts'
+import { localDateTime } from './local-time.ts'
 import type { ProjectCalendarEvent } from './project-board-types.ts'
 
 interface CalendarEvent {
@@ -87,8 +88,7 @@ export class ProjectCalendarSync {
     try {
       const target = (await this.targets()).find(target => target.id === calendarId)
       if (!target) throw new DirsStoreError('forbidden', '请选择可写的日历')
-      const timeZone = 'Asia/Shanghai'
-      const start = `${event.date}T${event.time ?? '00:00'}:00+08:00`
+      const { iso: start, timeZone } = localDateTime(event.date, event.time ?? '00:00')
       const end = new Date(Date.parse(start) + (event.time ? 3_600_000 : 86_400_000)).toISOString()
       const args = { title: event.title, start, end, calendarId, isAllDay: !event.time, timeZone }
       const marker = `DSH 项目日程 ${projectId}/${event.id}`

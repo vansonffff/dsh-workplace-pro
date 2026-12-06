@@ -32,6 +32,7 @@ describe('环境探测', () => {
     }), { platform: 'darwin', home: '/home/me', env: { PATH: 'relative:/bin' }, isExecutable, runVersion })
     const result = await probe()
     expect(result.host).toMatchObject({ providerCount: 2, modelCount: 2, nativeModelCount: 1, spawnProvider: true })
+    expect(result.platform.timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
     expect(listProviders).not.toHaveBeenCalled()
     expect(result.clis).toMatchObject([
       { id: 'codex', localStatus: 'found', version: '1.2.3', pathSource: 'PATH', bridgeStatus: 'registered', bridgeModelCount: 1, subagentRegistered: true },

@@ -4,14 +4,14 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EnvironmentSnapshot } from '../src/environment-probe.ts'
 import { fetchEnvironment } from '../src/client/api.ts'
-import { PluginSettingsPage } from '../src/client/plugin-settings.tsx'
+import { PluginSettingsPage, shortPath } from '../src/client/plugin-settings.tsx'
 import type { ModuleConfigForm } from '../src/client/module-settings.tsx'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const base: EnvironmentSnapshot = {
   checkedAt: '2026-12-06T12:34:56Z', pluginVersion: '0.2.0-rc.2', dataPathOverridden: false,
-  platform: { os: 'darwin', arch: 'arm64', nodeVersion: '22.12.0' },
+  platform: { os: 'darwin', arch: 'arm64', nodeVersion: '22.12.0', timeZone: 'Asia/Shanghai' },
   host: {
     modelStatus: 'ok', modelsAvailable: true, providerCount: 2, modelCount: 3, nativeModelCount: 2,
     providers: [{ id: 'native', name: '原生模型', modelCount: 2 }, { id: 'codex-runtime', name: 'Codex', modelCount: 1 }],
@@ -66,6 +66,16 @@ async function mount(api: typeof fetchEnvironment) {
     toggle: (label: string) => act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="启用${label}"]`)!.click()),
   }
 }
+
+describe('路径截断', () => {
+  it('保留家目录缩写与尾部两段，完整路径留给 title', () => {
+    expect(shortPath('/Users/vanson/Documents/DSH/tools/codex')).toBe('~/…/tools/codex')
+    expect(shortPath('/Users/vanson/bin/agy')).toBe('~/bin/agy')
+    expect(shortPath('C:\\Users\\me\\AppData\\npm\\codex.cmd')).toBe('~/…/npm/codex.cmd')
+    expect(shortPath('D:\\tools\\bin\\codex.exe')).toBe('D:\\…\\bin\\codex.exe')
+    expect(shortPath('/opt/homebrew/bin/codex')).toBe('/…/bin/codex')
+  })
+})
 
 describe('插件设置页', () => {
   it('未配置模型时明确阻断原因，分区按已定顺序排列', async () => {
@@ -127,7 +137,8 @@ describe('插件设置页', () => {
       .mockResolvedValueOnce({ ...base, checkedAt: '2026-12-06T13:42:31Z' })
     const { container, refresh, summary } = await mount(api)
     expect(refresh().disabled).toBe(true)
-    expect(container.textContent).toContain('正在读取模型目录')
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull()
+    expect(container.querySelector('.dsh-cxp-settings-skeleton')).not.toBeNull()
     await act(async () => resolve(base))
     const previous = summary().textContent
     await act(async () => refresh().click())
