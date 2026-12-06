@@ -4,16 +4,18 @@ import type { Context } from '@deepseek-ai/cordis'
 import { folderSessionCreator } from './folder-session-host.ts'
 import { dirsApi } from './dirs-api.ts'
 import type { DirsStore, WorkspaceRegistryFace } from './dirs-store.ts'
+import { DIRS_API_BASE } from './api-paths.ts'
 import { localhostRequestRejection } from './localhost-trust.ts'
 import type { ProjectBoardHost } from './project-board-host.ts'
 
+/** `multiProject` 半边路由表。 */
 export const DIRS_HTTP_PATHS = [
   'ping', 'dirs', 'project', 'list', 'search', 'read', 'write', 'upload', 'file',
   'pick-roots', 'pick-list', 'open-directory', 'folder-sessions', 'project-board',
-].map(name => `/codex-project/api/${name}`)
+].map(name => `${DIRS_API_BASE}/${name}`)
 
 /** 宿主 connection 的公开请求认证面；不读取或另存其凭据。 */
-interface ConnectionRequestGate {
+export interface ConnectionRequestGate {
   requestRejection(request: IncomingMessage): number | undefined
 }
 

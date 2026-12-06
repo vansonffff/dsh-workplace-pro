@@ -53,7 +53,7 @@ import { samePath } from './paths.ts'
 import { ProjectTab } from './project-tab.tsx'
 import { ProjectFolderIcon } from './project-folder-icon.tsx'
 import { injectStyles } from './styles.ts'
-import { ModuleSettings } from './module-settings.tsx'
+import { PluginSettingsPage } from './plugin-settings.tsx'
 import { mountProfileMentions, mountProfileRuntime, unwrap } from './profile/index.js'
 
 /** Probe for an optional cordis service without going through the proxy. */
@@ -104,8 +104,8 @@ export function apply(ctx: Context): void {
   ;(ctx as any).inject(['configForms'], (scoped: any) => {
     scoped.effect(() => scoped.slots.inject('plugins.bundle.config', () =>
       scoped.slots.register({ name: 'plugins.bundle.config', key: 'dsh-workplace-pro' },
-        () => guarded('模块设置', createElement(ModuleSettings, { form: scoped.configForms.get('workplace-pro') }))),
-    ), 'dsh-workplace-pro: module settings')
+        () => guarded('插件设置', createElement(PluginSettingsPage, { form: scoped.configForms.get('workplace-pro') }))),
+    ), 'dsh-workplace-pro: plugin settings')
   })
 
   // The Remote namespace, once mounted. Held through a holder because the

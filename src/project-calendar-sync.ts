@@ -19,11 +19,19 @@ interface CalendarWrite {
 }
 
 interface AppleCalendar {
+  getStatus?(): { bridge?: { state?: string }; defaultCalendarId?: string | null }
   listCalendars(): Promise<{ groups: { source: { title: string }; calendars: { id: string; title: string; allowsContentModifications: boolean }[] }[] }>
   queryEvents(args: { start: string; end: string; calendarIds: string[] }): Promise<{ events: CalendarEvent[] }>
   getEvent(args: { id: string; occurrenceDate?: string }): Promise<{ event: CalendarEvent }>
   createEvent(args: CalendarWrite & { notes: string }): Promise<{ event: CalendarEvent }>
   updateEvent(args: CalendarWrite & { id: string; occurrenceDate?: string }): Promise<{ event: CalendarEvent }>
+}
+
+export interface CalendarInspection {
+  status: 'unsupported-os' | 'not-installed' | 'incomplete' | 'ready' | 'error'
+  supportedPlatform: boolean
+  bridgeState?: string
+  defaultCalendarId?: string | null
 }
 
 type Link = { id: string; start: string; end: string; externalId?: string }
@@ -33,10 +41,30 @@ export class ProjectCalendarSync {
 
   constructor(private readonly ctx: Context) {}
 
-  private service(): AppleCalendar | undefined {
-    const calendar = this.ctx.get('appleCalendar') as AppleCalendar | undefined
+  private service(calendar = this.ctx.get('appleCalendar') as AppleCalendar | undefined): AppleCalendar | undefined {
     return calendar && [calendar.listCalendars, calendar.queryEvents, calendar.getEvent, calendar.createEvent, calendar.updateEvent]
       .every(method => typeof method === 'function') ? calendar : undefined
+  }
+
+  /** 只读桥接状态，打开设置页时不启动 EventKit 或请求日历权限。 */
+  inspect(platform = process.platform): CalendarInspection {
+    if (platform !== 'darwin') return { status: 'unsupported-os', supportedPlatform: false }
+    try {
+      const calendar = this.ctx.get('appleCalendar') as AppleCalendar | undefined
+      if (!calendar) return { status: 'not-installed', supportedPlatform: true }
+      if (!this.service(calendar)) return { status: 'incomplete', supportedPlatform: true }
+      const result: CalendarInspection = { status: 'ready', supportedPlatform: true }
+      try {
+        const status = calendar.getStatus?.()
+        if (typeof status?.bridge?.state === 'string') result.bridgeState = status.bridge.state
+        if (status?.defaultCalendarId === null || typeof status?.defaultCalendarId === 'string') {
+          result.defaultCalendarId = status.defaultCalendarId
+        }
+      } catch { /* 可选元数据读取失败不影响接口齐全的结论。 */ }
+      return result
+    } catch {
+      return { status: 'error', supportedPlatform: true }
+    }
   }
 
   available(): boolean { return this.service() !== undefined }

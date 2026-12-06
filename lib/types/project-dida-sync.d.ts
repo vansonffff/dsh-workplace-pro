@@ -1,12 +1,30 @@
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Context } from '@deepseek-ai/cordis';
+export declare const DIDA_GATEWAY_TOOL = "mcp__magpie__call_tool";
+export declare const DIDA_DIRECT_TOOLS: string[];
+export declare const MAGPIE_FIND_TOOLS = "mcp__magpie__find_tools";
 /** 不可用时的统一说明，界面与宿主两侧共用，便于用户按提示自查。 */
 export declare const DIDA_UNAVAILABLE = "\u5F53\u524D\u9879\u76EE\u4F1A\u8BDD\u6CA1\u6709\u53EF\u7528\u7684\u6EF4\u7B54\u6E05\u5355\u5DE5\u5177\uFF1A\u8BF7\u786E\u8BA4 Magpie \u5DF2\u8FDE\u63A5 dida365\uFF0C\u4E14\u8BE5\u4F1A\u8BDD\u53EF\u4F7F\u7528 MCP \u5DE5\u5177";
+/** 一次可达的调用路径；`direct` 直连工具，`gateway` 经 Magpie 网关转发。 */
+type Route = 'direct' | 'gateway';
+export interface DidaInspection {
+    status: 'direct' | 'gateway-unverified' | 'missing-mcp' | 'none' | 'no-runtime' | 'error';
+    route?: Route;
+    directToolsPresent: number;
+    directToolsRequired: number;
+    hasGatewayCallTool: boolean;
+    hasGatewayFindTools: boolean;
+    otherMcpCount: number;
+    otherDidaTools: boolean;
+    guidance?: string;
+}
 export declare class ProjectDidaSync {
     private readonly ctx;
     private running;
     constructor(ctx: Context);
     private tools;
+    /** 只查全局注册表。会话限制与网关背后的授权由实际同步验证。 */
+    inspectGlobal(): DidaInspection;
     discoverable(): boolean;
     /** 本会话实际可走的调用路径；都没有则说明滴答清单不可用。 */
     private route;
@@ -23,3 +41,4 @@ export declare class ProjectDidaSync {
         time?: string;
     }, listId: string, previousTaskId?: string): Promise<string>;
 }
+export {};

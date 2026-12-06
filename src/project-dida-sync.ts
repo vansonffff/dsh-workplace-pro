@@ -6,6 +6,8 @@ import { DirsStoreError } from './dirs-store.ts'
 type ToolName = 'list_projects' | 'create_task' | 'update_task' | 'get_project_with_undone_tasks'
 type Result = { isError: boolean; value?: { structuredContent?: unknown }; content: { type: string; text?: string }[] }
 interface Tools {
+  get?(name: string): unknown
+  schemas?(): readonly { name: string }[]
   executable(name: string, agent: Agent): unknown
   execute(input: { agent: Agent; signal: AbortSignal; calls: { type: 'tool-call'; id: string; name: string; arguments: string }[] }):
     Promise<{ results: { result: Result }[] }>
@@ -24,15 +26,42 @@ type Link = { id: string; externalId?: string }
  */
 const SERVER = 'magpie'
 const REMOTE = 'dida365'
-const GATEWAY = `mcp__${SERVER}__call_tool`
+export const DIDA_GATEWAY_TOOL = `mcp__${SERVER}__call_tool`
 const directName = (name: ToolName) => `mcp__${SERVER}__${REMOTE}__${name}`
 const remoteName = (name: ToolName) => `${REMOTE}__${name}`
 const REQUIRED: readonly ToolName[] = ['list_projects', 'create_task', 'update_task', 'get_project_with_undone_tasks']
+export const DIDA_DIRECT_TOOLS = REQUIRED.map(directName)
+export const MAGPIE_FIND_TOOLS = `mcp__${SERVER}__find_tools`
 /** 不可用时的统一说明，界面与宿主两侧共用，便于用户按提示自查。 */
 export const DIDA_UNAVAILABLE = '当前项目会话没有可用的滴答清单工具：请确认 Magpie 已连接 dida365，且该会话可使用 MCP 工具'
 
 /** 一次可达的调用路径；`direct` 直连工具，`gateway` 经 Magpie 网关转发。 */
 type Route = 'direct' | 'gateway'
+
+export interface DidaInspection {
+  status: 'direct' | 'gateway-unverified' | 'missing-mcp' | 'none' | 'no-runtime' | 'error'
+  route?: Route
+  directToolsPresent: number
+  directToolsRequired: number
+  hasGatewayCallTool: boolean
+  hasGatewayFindTools: boolean
+  otherMcpCount: number
+  otherDidaTools: boolean
+  guidance?: string
+}
+
+function routeFor(directToolsPresent: number, hasGateway: boolean): Route | undefined {
+  if (directToolsPresent === DIDA_DIRECT_TOOLS.length) return 'direct'
+  return hasGateway ? 'gateway' : undefined
+}
+
+function emptyInspection(status: DidaInspection['status']): DidaInspection {
+  return {
+    status, directToolsPresent: 0, directToolsRequired: DIDA_DIRECT_TOOLS.length,
+    hasGatewayCallTool: false, hasGatewayFindTools: false, otherMcpCount: 0,
+    otherDidaTools: false, guidance: DIDA_UNAVAILABLE,
+  }
+}
 
 /**
  * 读取工具正文里的 JSON 值。
@@ -86,6 +115,33 @@ export class ProjectDidaSync {
 
   private tools() { return this.ctx.get('tools') as Tools | undefined }
 
+  /** 只查全局注册表。会话限制与网关背后的授权由实际同步验证。 */
+  inspectGlobal(): DidaInspection {
+    try {
+      const tools = this.tools()
+      if (!tools || (typeof tools.get !== 'function' && typeof tools.schemas !== 'function')) {
+        return emptyInspection('no-runtime')
+      }
+      const names = new Set((tools.schemas?.() ?? []).map(row => row.name))
+      const has = (name: string) => tools.get ? tools.get(name) !== undefined : names.has(name)
+      const directToolsPresent = DIDA_DIRECT_TOOLS.filter(has).length
+      const hasGatewayCallTool = has(DIDA_GATEWAY_TOOL)
+      const route = routeFor(directToolsPresent, hasGatewayCallTool)
+      const other = [...names].filter(name => name.startsWith('mcp__')
+        && !name.startsWith(`mcp__${SERVER}__${REMOTE}__`)
+        && name !== DIDA_GATEWAY_TOOL && name !== MAGPIE_FIND_TOOLS)
+      return {
+        status: route === 'direct' ? 'direct' : route === 'gateway' ? 'gateway-unverified' : other.length ? 'missing-mcp' : 'none',
+        route, directToolsPresent, directToolsRequired: DIDA_DIRECT_TOOLS.length,
+        hasGatewayCallTool, hasGatewayFindTools: has(MAGPIE_FIND_TOOLS),
+        otherMcpCount: other.length, otherDidaTools: other.some(name => name.includes(REMOTE)),
+        guidance: route ? undefined : DIDA_UNAVAILABLE,
+      }
+    } catch {
+      return emptyInspection('error')
+    }
+  }
+
   discoverable(): boolean {
     const tools = this.tools()
     return typeof tools?.execute === 'function' && typeof tools?.executable === 'function'
@@ -98,8 +154,8 @@ export class ProjectDidaSync {
     const executable = (name: string) => {
       try { return tools.executable(name, agent) !== undefined } catch { return false }
     }
-    if (REQUIRED.every(name => executable(directName(name)))) return 'direct'
-    return executable(GATEWAY) ? 'gateway' : undefined
+    const directTools = DIDA_DIRECT_TOOLS.filter(executable).length
+    return routeFor(directTools, directTools < DIDA_DIRECT_TOOLS.length && executable(DIDA_GATEWAY_TOOL))
   }
 
   available(agent: Agent): boolean {
@@ -110,7 +166,7 @@ export class ProjectDidaSync {
     const tools = this.tools()
     const route = this.route(agent)
     if (!tools || !route) throw new DirsStoreError('invalid', DIDA_UNAVAILABLE)
-    const name = route === 'direct' ? directName(action) : GATEWAY
+    const name = route === 'direct' ? directName(action) : DIDA_GATEWAY_TOOL
     const args = route === 'direct' ? payload : { name: remoteName(action), arguments: payload }
     const { results } = await tools.execute({
       agent, signal: AbortSignal.timeout(30_000),

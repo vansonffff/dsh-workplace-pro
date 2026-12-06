@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { WorkspaceRegistryFace } from './dirs-store.ts'
+import { mountEnvironmentHttp } from './environment-probe.ts'
 import { mountMultiProjectHost } from './multi-project-host.ts'
 import { mountProfileHost } from './profile/index.js'
 
@@ -131,6 +132,7 @@ export function apply(ctx: Context, config?: any): void {
   // `profiles/` after bundling.
   const packageRoot = fileURLToPath(new URL('..', import.meta.url))
 
+  mountEnvironmentHttp(ctx)
   const profile = mountProfileHost(ctx, config ?? {}, { packageRoot })
   const multi = mountMultiProjectHost(ctx)
 

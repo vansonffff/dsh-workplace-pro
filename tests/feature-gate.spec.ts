@@ -17,6 +17,7 @@
 
 import { describe, expect, it } from 'vitest'
 
+import { DIRS_API_BASE, ENVIRONMENT_PATH } from '../src/api-paths.ts'
 import { apply, Config } from '../src/index.ts'
 
 /** A volatile ref of the shape the loader resolves (`.get()` reads live). */
@@ -33,6 +34,7 @@ function fakeCtx() {
   const ons: Array<[string, (...args: any[]) => unknown]> = []
   const routes: string[] = []
   const unrouted: string[] = []
+  const handlers = new Map<string, (request: any, response: any) => Promise<void>>()
   const provided = new Map<string, unknown>()
   const ctx: any = {
     logger: { warn: () => {}, info: () => {}, error: () => {} },
@@ -40,9 +42,10 @@ function fakeCtx() {
     sessions: { list: () => [] },
     connection: { requestRejection: () => undefined },
     webServer: {
-      register: (registration: { path: string }) => {
+      register: (registration: { path: string; handler: (request: any, response: any) => Promise<void> }) => {
         routes.push(registration.path)
-        return () => { unrouted.push(registration.path) }
+        handlers.set(registration.path, registration.handler)
+        return () => { handlers.delete(registration.path); unrouted.push(registration.path) }
       },
     },
     effect: (callback: () => unknown) => {
@@ -74,7 +77,7 @@ function fakeCtx() {
     },
   }
   const listeners = (event: string) => ons.filter(([name]) => name === event).map(([, fn]) => fn)
-  return { ctx, ons, routes, unrouted, provided, listeners }
+  return { ctx, ons, routes, unrouted, provided, listeners, handlers }
 }
 
 /** The row config as the loader would resolve it, with volatile feature refs. */
@@ -112,12 +115,32 @@ describe('the volatile feature gate', () => {
   it('keeps the multi-root half unmounted when features.multiProject is false', () => {
     const { ctx, routes, provided, listeners } = fakeCtx()
     apply(ctx, configWith(true, false))
-    expect(routes).toHaveLength(0)
+    expect(routes.filter(path => path.startsWith(DIRS_API_BASE))).toHaveLength(0)
+    expect(routes).toContain(ENVIRONMENT_PATH)
     expect(provided.has('workspaceDirs')).toBe(false)
     // Only the profile half's pre-step hook mounts.
     expect(listeners('agent/pre-step')).toHaveLength(1)
     expect(listeners('agent/created')).toHaveLength(1)
     expect(listeners('session/event')).toHaveLength(0)
+  })
+
+  it('protects the resident route with both host authentication and localhost checks', async () => {
+    const { ctx, handlers } = fakeCtx()
+    ctx.connection.requestRejection = () => 401
+    apply(ctx, configWith(false, false))
+    const handler = handlers.get(ENVIRONMENT_PATH)!
+    const response = { writeHead: (code: number) => { status = code }, end() {} }
+    const request = { method: 'GET', url: ENVIRONMENT_PATH, headers: { host: 'localhost' }, socket: { remoteAddress: '127.0.0.1' } }
+    let status = 0
+    await handler(request, response)
+    expect(status).toBe(401)
+    ctx.connection.requestRejection = () => undefined
+    await handler({ ...request, socket: { remoteAddress: '192.0.2.1' } }, response)
+    expect(status).toBe(403)
+    await handler({ ...request, headers: { host: 'localhost', 'sec-fetch-site': 'cross-site' } }, response)
+    expect(status).toBe(403)
+    await handler({ ...request, method: 'POST' }, response)
+    expect(status).toBe(405)
   })
 
   it('keeps the profile half unmounted when features.profile is false', () => {
@@ -140,6 +163,8 @@ describe('the volatile feature gate', () => {
     config.features.multiProject.set(false)
     fire()
     expect(unrouted).toContain('/codex-project/api/ping')
+    expect(unrouted).not.toContain(ENVIRONMENT_PATH)
+    expect(routes.filter(path => path === ENVIRONMENT_PATH)).toHaveLength(1)
 
     config.features.multiProject.set(true)
     fire()

@@ -6,6 +6,8 @@
  * @module dsh-workplace-pro/client/api
  */
 
+import { DIRS_API_BASE, PLUGIN_API_BASE } from '../api-paths.ts'
+import type { EnvironmentSnapshot } from '../environment-probe.ts'
 import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectLeadMode, ProjectOrchestration, ProjectWorkbench } from '../project-board-types.ts'
 import { notifyProjectLeadsChanged } from './lead-session-mark.tsx'
 
@@ -167,7 +169,11 @@ async function request<T>(base: string, method: string, path: string, body?: unk
   return (await response.json()) as T
 }
 
-export function createProjectBoardApi(base = '/codex-project/api') {
+export function fetchEnvironment(refresh = false): Promise<EnvironmentSnapshot> {
+  return request(PLUGIN_API_BASE, 'GET', refresh ? '/environment?refresh=1' : '/environment')
+}
+
+export function createProjectBoardApi(base = DIRS_API_BASE) {
   const path = '/project-board'
   return {
     preview(scope: ProjectFileScope, path: string, cwd: string): Promise<{ path: string; members: string[] }> {
@@ -200,7 +206,7 @@ export function createProjectBoardApi(base = '/codex-project/api') {
 export interface ProjectFileScope { workspaceId: string; projectId: string }
 
 /** Create the dirs API client against one base path. */
-export function createSpacesApi(base = '/codex-project/api', scope?: ProjectFileScope): SpacesApi {
+export function createSpacesApi(base = DIRS_API_BASE, scope?: ProjectFileScope): SpacesApi {
   const enc = encodeURIComponent
   const scoped = scope ? `&${new URLSearchParams({ ...scope })}` : ''
   const folderRouteMissing = '文件夹会话服务尚未加载。请完全退出并重新打开 DSH 后再试。'
