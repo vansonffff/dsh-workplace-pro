@@ -2,7 +2,7 @@
 
 > 状态：方案评审稿（尚未修改业务代码）
 > 协作前提：与 `dsh-runtime-bridge@0.1.0-dev.9`（AGY / Codex / WorkBuddy 多 CLI Runtime + 原生 `subagent_*`）协同，形成「`dsh-workplace-pro` 管项目与编排 + `dsh-runtime-bridge` 管多 Runtime 执行」的清晰上下层分工。
-> 设计基线：严格遵循 `/Users/vanson/Documents/DSH/docs/DSH-PLUGIN-DESIGN-SYSTEM-4.0-SIDEBAR.md`（60px 单标题头、16px 主 Rail、4/8/16/24 垂直节奏、12px 无阴影卡片、保留已批准的访达蓝文件夹例外）。
+> 设计基线：严格遵循 工作区 `docs/DSH-PLUGIN-DESIGN-SYSTEM-4.0-SIDEBAR.md`（60px 单标题头、16px 主 Rail、4/8/16/24 垂直节奏、12px 无阴影卡片、保留已批准的访达蓝文件夹例外）。
 
 ---
 
