@@ -1054,7 +1054,17 @@ button.dsh-cxp-work-entry:hover .dsh-cxp-work-entry-title { text-decoration: und
 .dsh-cxp-work-calendar-count { color: var(--board-secondary); padding-inline: 4px; }
 .dsh-cxp-work-edit label, .dsh-cxp-work-sync label { display: grid; min-width: 0; gap: 4px; }
 .dsh-cxp-work-date-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
-.dsh-cxp-work-date-picker { z-index: 2147483646; width: 248px; box-sizing: border-box; padding: 8px; border-radius: 12px; }
+.dsh-cxp-work-date-picker {
+  z-index: 2147483646;
+  width: 248px;
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  border: 1px solid var(--dsw-alias-border-l2, rgba(15, 23, 42, 0.12));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-alias-shadow-m, 0 12px 32px rgba(15, 23, 42, 0.14));
+}
 .dsh-cxp-work-date-picker :is(header, footer) { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
 .dsh-cxp-work-date-picker header button { width: 28px; min-width: 28px; height: 28px; padding: 0; }
 .dsh-cxp-work-date-picker footer button { flex: 1; }
@@ -1156,7 +1166,7 @@ button.dsh-cxp-work-entry:hover .dsh-cxp-work-entry-title { text-decoration: und
 .dsh-cxp-board-table :is(th, td):last-child { padding-inline-end: 0; }
 .dsh-cxp-board-table th { color: var(--board-secondary); font-size: 13px; line-height: 18px; font-weight: 500; text-align: start; border-bottom: 1px solid var(--board-edge); }
 .dsh-cxp-board-table .dsh-cxp-board-model-column { width: 20%; color: var(--board-secondary); }
-.dsh-cxp-board-table .dsh-cxp-board-state-column { width: 112px; }
+.dsh-cxp-board-table .dsh-cxp-board-state-column { width: 120px; }
 .dsh-cxp-board-table .dsh-cxp-board-due-column { width: 96px; font-variant-numeric: tabular-nums; }
 .dsh-cxp-board-table .dsh-cxp-board-sync-column { width: 88px; }
 .dsh-cxp-work-sync-target { display: block; }
@@ -1179,8 +1189,9 @@ button.dsh-cxp-work-entry:hover .dsh-cxp-work-entry-title { text-decoration: und
 .dsh-cxp-board-task-error { margin-top: 4px; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; }
 .dsh-cxp-board-model-inline, .dsh-cxp-board-due-inline { display: none; }
 .dsh-cxp-board-state { position: relative; }
-.dsh-cxp-board-state::before { position: absolute; inset-inline-start: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
-.dsh-cxp-board-state-select, .dsh-cxp-board-state-label { padding-inline-start: 24px; }
+.dsh-cxp-board-state::before { position: absolute; inset-inline-start: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; z-index: 1; }
+.dsh-cxp-board-state-select { padding-left: 26px !important; padding-inline-start: 26px !important; }
+.dsh-cxp-board-state-label { padding-inline-start: 26px; }
 .dsh-cxp-board-state-label { display: block; padding-block: 8px; font-size: 13px; }
 @container workplace-overview (width < 680px) {
   .dsh-cxp-board-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -1638,10 +1649,10 @@ button.dsh-cxp-work-entry:hover .dsh-cxp-work-entry-title { text-decoration: und
   padding: 4px;
 }
 .dsh-cxp-board-state-column {
-  min-width: 112px;
+  min-width: 120px;
 }
 .dsh-cxp-board-state-select {
-  min-width: 100px;
+  min-width: 108px;
 }
 .dsh-cxp-work-scope {
   display: inline-flex;

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { createPortal } from 'react-dom'
 import {
   Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconEllipsisOutlineRegular,
-  IconRightUpOutlineRegular, IconSearchOutlineRegular, Menu, MenuSurface, Tag, useAnchoredPosition, useDismissOnOutsidePointer,
+  IconRightUpOutlineRegular, IconSearchOutlineRegular, Menu, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { projectTaskSyncKey } from '../project-board-types.ts'
 import type { ProjectSyncResult, ProjectBoardChange, ProjectCalendarEvent, ProjectLeadMode, ProjectTask, ProjectWorkbench } from '../project-board-types.ts'
@@ -369,6 +369,43 @@ function ProjectCalendar({ items, select, date, setDate, sync, results, newEvent
   </section>
 }
 
+function useDatePickerPosition(
+  open: boolean,
+  anchorRef: { current: HTMLElement | null },
+  panelRef: { current: HTMLElement | null },
+): { top: number; left: number } {
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 })
+  useEffect(() => {
+    if (!open) return
+    const update = () => {
+      const anchor = anchorRef.current
+      if (!anchor) return
+      const rect = anchor.getBoundingClientRect()
+      const panelWidth = panelRef.current?.offsetWidth || 248
+      const panelHeight = panelRef.current?.offsetHeight || 280
+      const margin = 8
+      const gap = 4
+      const vw = window.innerWidth || 1024
+      const vh = window.innerHeight || 768
+      const left = Math.max(margin, Math.min(rect.left, vw - panelWidth - margin))
+      const below = rect.bottom + gap
+      const above = rect.top - panelHeight - gap
+      const top = below + panelHeight <= vh - margin || above < margin
+        ? Math.max(margin, Math.min(below, vh - panelHeight - margin))
+        : above
+      setPos({ top, left })
+    }
+    update()
+    window.addEventListener('resize', update)
+    window.addEventListener('scroll', update, true)
+    return () => {
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update, true)
+    }
+  }, [open, anchorRef, panelRef])
+  return pos
+}
+
 function WorkbenchDateField({ value, label, required, disabled, change }: {
   value: string; label: string; required: boolean; disabled: boolean; change(date: string): void
 }) {
@@ -377,8 +414,18 @@ function WorkbenchDateField({ value, label, required, disabled, change }: {
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const dialogId = useId()
-  const position = useAnchoredPosition({ open, anchorRef: trigger, panelRef: panel, gap: 4, margin: 8 })
-  useDismissOnOutsidePointer(trigger, open, setOpen, panel)
+  const position = useDatePickerPosition(open && !disabled, trigger, panel)
+  useEffect(() => {
+    if (!open || disabled) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (!target) return
+      if (trigger.current?.contains(target) || panel.current?.contains(target)) return
+      setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [open, disabled])
   useEffect(() => {
     if (!open || disabled) return
     const selected = panel.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
@@ -399,7 +446,7 @@ function WorkbenchDateField({ value, label, required, disabled, change }: {
         <rect x="2.5" y="3.5" width="11" height="10" rx="2" /><path d="M5 2v3m6-3v3M3 7h10" />
       </svg>
     </button>
-    {open && !disabled && createPortal(<MenuSurface ref={panel} id={dialogId} className="dsh-cxp-work-date-picker"
+    {open && !disabled && createPortal(<div ref={panel} id={dialogId} className="dsh-cxp-work-date-picker"
       role="dialog" aria-label={label} style={{ position: 'fixed', ...position }}
       onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) setOpen(false)
@@ -424,7 +471,7 @@ function WorkbenchDateField({ value, label, required, disabled, change }: {
         <Button type="button" size="sm" variant="ghost" onClick={() => choose(today())}>今天</Button>
         {!required && <Button type="button" size="sm" variant="ghost" onClick={() => choose('')}>清除</Button>}
       </footer>
-    </MenuSurface>, document.body)}
+    </div>, document.body)}
   </div>
 }
 
