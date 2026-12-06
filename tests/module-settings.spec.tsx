@@ -29,16 +29,16 @@ describe('插件详情页模块设置', () => {
   }
   it('使用宿主表单和读取到的 revision 保存开关，状态由表单回读更新', async () => {
     const { container, root, writes } = await mount(true)
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="启用多目录"]')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="启用项目工作台与多目录编排"]')!.click())
     expect(writes).toEqual([{ ops: [{ op: 'set', path: ['features', 'multiProject'], value: false }], revision: 7 }])
-    expect(container.querySelector('[aria-label="启用多目录"]')!.getAttribute('aria-checked')).toBe('false')
+    expect(container.querySelector('[aria-label="启用项目工作台与多目录编排"]')!.getAttribute('aria-checked')).toBe('false')
     await act(async () => root.unmount());container.remove()
   })
   it('宿主拒绝保存时显示错误并保持原开关状态', async () => {
     const { container, root } = await mount(false)
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="启用工作区配置"]')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="启用工作区规则与角色"]')!.click())
     expect(container.textContent).toContain('保存未成功')
-    expect(container.querySelector('[aria-label="启用工作区配置"]')!.getAttribute('aria-checked')).toBe('true')
+    expect(container.querySelector('[aria-label="启用工作区规则与角色"]')!.getAttribute('aria-checked')).toBe('true')
     await act(async () => root.unmount());container.remove()
   })
 })

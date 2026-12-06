@@ -15,8 +15,8 @@ export interface ModuleConfigForm {
 }
 
 const MODULES = [
-  { key: 'profile', title: '工作区配置', description: 'Profile、视角、技能策略与子智能体' },
-  { key: 'multiProject', title: '多目录', description: '附加目录、项目文件夹与多根目录授权' },
+  { key: 'profile', title: '工作区规则与角色', description: '工作区类型（Profile）、立场视角、预设提示词、技能目录与专家角色模板' },
+  { key: 'multiProject', title: '项目工作台与多目录编排', description: '工作区总览（指挥台/会话/文件/日程与任务）、主会话 /lead 编排与自动回流、附加可写目录与项目文件夹' },
 ] as const
 
 /** 插件详情页的模块开关，保存与 revision 围栏均由宿主表单负责。 */

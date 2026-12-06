@@ -82,7 +82,7 @@ export function mountLeadSessionMark(
       role: 'img',
       'aria-label': label,
       'data-dsh-lead-mark': mode,
-      style: { display: 'block', flex: '0 0 14px', color: isLeadMode ? 'var(--dsw-alias-brand-primary, #4D6BFE)' : 'currentColor', opacity: isLeadMode ? 1 : 0.72 },
+      style: { display: 'block', flex: '0 0 14px', color: isLeadMode ? 'var(--dsw-alias-state-business-primary, #4D6BFE)' : 'currentColor', opacity: isLeadMode ? 1 : 0.72 },
     },
       createElement('title', null, label),
       createElement('path', {

@@ -2,6 +2,7 @@ import type { FolderSessionNavigation } from './folder-sessions.tsx'
 import { mountFolderSplit, type SplitLayout, type SplitSessionService } from './folder-session-split.tsx'
 import { mountProjectBoard, projectForPath } from './project-board.tsx'
 import { mountLeadSessionMark } from './lead-session-mark.tsx'
+import { OverviewIcon } from './overview-icon.tsx'
 import { createProjectBoardApi, type ProjectFileScope } from './api.ts'
 import type { ProjectTask } from '../project-board-types.ts'
 /**
@@ -264,11 +265,16 @@ export function apply(ctx: Context): void {
         })
         return () => { overview?.dispose(); overview = undefined }
       })
+      if (overview && slots !== undefined) mount('工作区总览右键图标', () =>
+        (slots as any).inject?.('contextMenu.icon', () =>
+          (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.overview' }, () => createElement(OverviewIcon)),
+        ) ?? (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.overview' }, () => createElement(OverviewIcon)),
+      )
       if (overview) mount('原生工作区总览菜单', () => {
         const menus = probeService(ctx, 'contextMenus') as {
           register(provider: {
             id: string; target: 'workspace'; order: number
-            resolve(value: { workspaceId: string; path: string; displayTitle: string }): { id: string; label: string; run(): void }[]
+            resolve(value: { workspaceId: string; path: string; displayTitle: string }): { id: string; label: string; icon?: { key: string }; run(): void }[]
           }): () => void
         } | undefined
         return menus?.register({
@@ -276,7 +282,7 @@ export function apply(ctx: Context): void {
           resolve(value) {
             const { workspaceId, path } = value
             if (!workspaceId || !path) return []
-            return [{ id: 'workspace-overview', label: '工作区总览', run: () => overview?.show(workspaceId, path) }]
+            return [{ id: 'workspace-overview', label: '工作区总览', icon: { key: 'dsh-workplace-pro.overview' }, run: () => overview?.show(workspaceId, path) }]
           },
         })
       })

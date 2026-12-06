@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import type { ProjectSyncResult, ProjectBoardChange, ProjectLeadMode, ProjectTask, ProjectWorkbench } from '../project-board-types.ts';
 import type { createProjectBoardApi } from './api.ts';
-export declare const projectPages: readonly [readonly ["command", "指挥台"], readonly ["sessions-files", "会话与文件"], readonly ["schedule-tasks", "日程与任务"]];
+export declare const projectPages: readonly [readonly ["command", "指挥台"], readonly ["sessions", "会话"], readonly ["files", "文件"], readonly ["schedule-tasks", "日程与任务"]];
 export type ProjectPage = typeof projectPages[number][0];
 declare const types: {
     event: string;

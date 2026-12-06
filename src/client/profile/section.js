@@ -186,6 +186,14 @@ import { PromptPresetEditor } from './prompt-presets.js';
       const dirty = selected !== null && draft !== null && policy !== null
         && (draft.profile !== policy.profile || draft.defaultPerspective !== policy.defaultPerspective);
 
+      useEffect(() => {
+        if (notice?.kind !== 'success') return undefined;
+        const timer = setTimeout(() => {
+          setNotice((current) => (current?.kind === 'success' ? null : current));
+        }, 2500);
+        return () => { clearTimeout(timer); };
+      }, [notice]);
+
       /** Apply a write result: success reloads, refusal is reported in place. */
       const applyResult = useCallback((result) => {
         if (result && result.saved === true && result.snapshot) {
@@ -621,7 +629,37 @@ import { PromptPresetEditor } from './prompt-presets.js';
               onRefresh: () => setSkillRefresh((value) => value + 1),
             }) })
 
-          : jsx('div', { ...panel('subagents'), children: jsxs(Card, { children: [
+          : jsx('div', { ...panel('subagents'), children: controlledTab === 'subagents'
+            ? jsxs('section', { className: 'dsh-cxp-settings-group', 'aria-label': '专用子代理模板', children: [
+                jsxs('div', { className: 'dsh-cxp-settings-group-head', children: [
+                  jsx('h4', { children: '专用子代理模板' }),
+                  jsx('button', {
+                    type: 'button',
+                    className: 'dsh-cxp-dialog-add-compact dsh-cxp-subagent-add-btn',
+                    disabled: busy,
+                    onClick: () => setDialog({ mode: 'create', subagent: null }),
+                    children: '+ ' + t('addSubagent'),
+                  }),
+                ] }),
+                jsxs(Card, { children: [
+                  subagents.length === 0
+                    ? jsx('div', { className: C.subDesc, children: t('noSubagents') })
+                    : subagents.map((definition) => jsx(SubagentCard, {
+                        key: definition.id,
+                        t,
+                        definition,
+                        busy,
+                        onEdit: () => setDialog({ mode: 'edit', subagent: definition }),
+                        onToggle: () => putSubagent(Object.assign({}, definition, { id: definition.id, enabled: !definition.enabled })),
+                        onDuplicate: () => duplicateSubagent(definition.id),
+                        onRemove: () => {
+                          if (typeof window !== 'undefined' && !window.confirm(t('deleteConfirm'))) return;
+                          removeSubagent(definition.id);
+                        },
+                      })),
+                ] }),
+              ] })
+            : jsxs(Card, { children: [
               // Deliberately NOT `grow`. The card used to stretch to the panel's
               // 569px while holding a single row, so the tab read as one large empty
               // box. It now hugs its content; the space below is the panel's own

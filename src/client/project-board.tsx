@@ -9,6 +9,7 @@ import type { FolderSessionNavigation } from './folder-sessions.tsx'
 import { guarded } from './guarded.tsx'
 import { isPathInside, resolvePath, samePath } from './paths.ts'
 import { ProjectFolderIcon } from './project-folder-icon.tsx'
+import { OverviewIcon } from './overview-icon.tsx'
 import { ProjectModeButtons } from './project-directory-settings.tsx'
 import { Select } from './profile/index.js'
 import { Block, projectPages, WorkbenchSync, WorkbenchEditor, WorkbenchPages, taskTitle, today, type AgendaItem, type ProjectEditor, type ProjectPage } from './project-workbench.tsx'
@@ -51,7 +52,7 @@ function folderLabel(folder: string): string { return folder === WORKSPACE_ROOT_
 function savedProjectPage(id: string): ProjectPage {
   try {
     const saved = localStorage.getItem(`${panel}:${id}:page`)
-    if (saved === 'sessions' || saved === 'files') return 'sessions-files'
+    if (saved === 'sessions-files') return 'sessions'
     if (saved === 'calendar' || saved === 'tasks') return 'schedule-tasks'
     return projectPages.find(row => row[0] === saved)?.[0] ?? 'command'
   } catch { return 'command' }
@@ -203,6 +204,8 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   const form = useRef<HTMLFormElement>(null)
   const formTrigger = useRef<HTMLButtonElement | null>(null)
   const projectList = useRef<HTMLUListElement>(null)
+  const [leadMenuOpen, setLeadMenuOpen] = useState(false)
+  const leadMenuAnchor = useRef<HTMLButtonElement>(null)
   const statusesStore = services.status ?? emptyStore
   const statuses = useSyncExternalStore(useCallback(fn => statusesStore.subscribe(fn), [statusesStore]), useCallback(() => statusesStore.getSnapshot(), [statusesStore]))
   const locatingTarget = folder === undefined && targetPath !== undefined && !samePath(workspace.path, targetPath)
@@ -282,7 +285,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
     if (registerOpen) registerForm.current?.querySelector<HTMLElement>('[aria-haspopup="listbox"]')?.focus()
   }, [registerOpen])
   useEffect(() => {
-    if (!projectId || current?.missing || page === 'sessions-files') return
+    if (!projectId || current?.missing || page === 'files') return
     let active = true
     void api.detail(workspaceId, projectId).then(value => {
       if (active) setLoaded({ id: projectId, value })
@@ -426,12 +429,20 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   }
   const newSession = <Button type="button" variant="primary" size="sm" icon={<IconPlusOutlineRegular />}
     disabled={busy || !data.canCreate} onClick={() => void change({ action: 'new-session' })}>新建会话</Button>
-  const leadControl = <div className="dsh-cxp-board-actions dsh-cxp-work-lead-actions">
-    <Button type="button" size="sm" variant="ghost" disabled={busy || current.members.length === 0} onClick={event => configureLead(lead, event.currentTarget)}>{lead ? '配置主会话' : '设置主会话'}</Button>
-    {lead && !current.teamEnabled && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void change({ action: 'enable-team' })}>启用官方 Team</Button>}
-    {page === 'command' && newSession}
-    {leadMeta && <span className="dsh-cxp-board-meta">{leadMeta}</span>}
-  </div>
+  const leadControl = lead ? <Menu open={leadMenuOpen} onClose={() => setLeadMenuOpen(false)} align="end" portal dense
+    anchor={<Button ref={leadMenuAnchor} type="button" size="sm" variant="ghost" className="dsh-cxp-board-more"
+      aria-label="主会话更多操作" title="主会话更多操作" aria-haspopup="menu" aria-expanded={leadMenuOpen} disabled={busy}
+      onClick={() => setLeadMenuOpen(open => !open)}><IconEllipsisOutlineRegular size={16} /></Button>}
+    items={[
+      { id: 'configure', label: '配置主会话' },
+      ...(!current.teamEnabled ? [{ id: 'team', label: '启用官方 Team' }] : []),
+    ]}
+    onSelect={action => {
+      setLeadMenuOpen(false)
+      if (action === 'configure') configureLead(lead, leadMenuAnchor.current ?? undefined)
+      if (action === 'team') void change({ action: 'enable-team' })
+    }} /> : <Button type="button" size="sm" variant="outline" disabled={busy || current.members.length === 0}
+      onClick={event => configureLead(lead, event.currentTarget)}>设置主会话</Button>
   return <div className={`dsh-cxp-board-layout${settings?.mode === 'single' ? ' dsh-cxp-board-single' : ''}`}>
     {settings?.mode !== 'single' && <nav className="dsh-cxp-board-projects" aria-label="项目文件夹">
       <div className="dsh-cxp-board-projects-heading"><h3>项目</h3>{registerButton}</div>
@@ -448,10 +459,27 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
           const projectCounts = project === current ? counts : countTasks(project.tasks)
           const total = Object.values(projectCounts).reduce((sum, count) => sum + count, 0)
           return <li key={project.projectId ?? project.folder}><button type="button" disabled={busy} aria-pressed={project.folder === currentFolder}
-            data-subdirectory={project.folder !== WORKSPACE_ROOT_FOLDER || undefined} onClick={() => selectFolder(project.folder)}>
+            data-subdirectory={project.folder !== WORKSPACE_ROOT_FOLDER || undefined} onClick={() => selectFolder(project.folder)}
+            onMouseEnter={event => {
+              const box = event.currentTarget.querySelector<HTMLElement>('.dsh-cxp-board-project-name')
+              const inner = box?.querySelector<HTMLElement>('.dsh-cxp-board-project-name-text')
+              if (!box || !inner) return
+              const overflow = Math.ceil(inner.scrollWidth - box.clientWidth)
+              if (overflow > 2) {
+                inner.style.setProperty('--marquee-shift', `-${overflow}px`)
+                inner.style.setProperty('--marquee-duration', `${Math.max(2.4, overflow / 34).toFixed(2)}s`)
+                box.dataset.marquee = 'true'
+              }
+            }}
+            onMouseLeave={event => {
+              const box = event.currentTarget.querySelector<HTMLElement>('.dsh-cxp-board-project-name')
+              if (box) delete box.dataset.marquee
+            }}>
             <ProjectFolderIcon />
             <span className="dsh-cxp-board-project-label">
-              <span className="dsh-cxp-board-project-name" title={project.folder === WORKSPACE_ROOT_FOLDER ? project.path : project.folder}>{folderLabel(project.folder)}</span>
+              <span className="dsh-cxp-board-project-name" title={project.folder === WORKSPACE_ROOT_FOLDER ? project.path : project.folder}>
+                <span className="dsh-cxp-board-project-name-text">{folderLabel(project.folder)}</span>
+              </span>
               {project.missing && <span className="dsh-cxp-board-meta">目录待关联</span>}
               {projectCounts.review > 0 && <span className="dsh-cxp-board-project-review dsh-cxp-board-meta" data-task-state="review">{projectCounts.review} 项待验收</span>}
             </span>
@@ -467,11 +495,13 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
         <div className="dsh-cxp-board-inner dsh-cxp-board-project-intro">
           <div className="dsh-cxp-board-project-identity">
             <ProjectFolderIcon size={24} />
-            <div><h3>{settings?.mode === 'single' ? workspace.title : folderLabel(current.folder)}</h3><p>{current.members.length} 个项目会话</p></div>
+            <div><h3>{settings?.mode === 'single' ? workspace.title : folderLabel(current.folder)}</h3><p>{current.members.length} 个项目会话{leadMeta ? ` · ${leadMeta}` : ''}</p></div>
           </div>
-          {current.missing && <Button type="button" variant="outline" disabled={busy} onClick={event => {
-            setMember(''); openForm('reattach', event.currentTarget)
-          }}>重新关联目录</Button>}
+          <div className="dsh-cxp-board-actions">
+            {current.missing ? <Button type="button" variant="outline" disabled={busy} onClick={event => {
+              setMember(''); openForm('reattach', event.currentTarget)
+            }}>重新关联目录</Button> : page === 'command' && newSession}
+          </div>
         </div>
         {!current.missing && <ProjectPageTabs page={page} busy={busy} onChange={changePage} />}
       </div>
@@ -480,9 +510,12 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
         {statusMessage && <p role="status" className="dsh-cxp-board-meta">{statusMessage}</p>}
         {locatingTarget && !requestedProject && <p role="status" className="dsh-cxp-board-meta">找不到该文件夹对应的项目，已显示列表中的第一个项目。</p>}
         {current.missing && !mode && <p className="dsh-cxp-work-empty">原目录暂时不可用。重新关联同一工作区内的目录后，可以继续处理该项目。</p>}
-        {editor && <WorkbenchEditor key={`${projectId}:${editor.id}`} editor={editor} members={current.members} sessionName={sessionName}
-          busy={busy} onSave={action => void change(action)} onClose={() => setEditor(undefined)} />}
-        {mode && <form ref={form} className="dsh-cxp-board-form" aria-label={mode === 'reattach' ? '重新关联目录' : mode === 'bind' ? '关联会话' : '配置主会话'} onSubmit={event => {
+        {editor && <div className="dsh-cxp-work-modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) setEditor(undefined) }}>
+          <WorkbenchEditor key={`${projectId}:${editor.id}`} editor={editor} members={current.members} sessionName={sessionName}
+            busy={busy} onSave={action => void change(action)} onClose={() => setEditor(undefined)} />
+        </div>}
+        {mode && <div className="dsh-cxp-work-modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) { setMode(undefined); setActionError(undefined); formTrigger.current?.focus() } }}>
+          <form ref={form} className="dsh-cxp-board-form dsh-cxp-work-modal-card" aria-label={mode === 'reattach' ? '重新关联目录' : mode === 'bind' ? '关联会话' : '配置主会话'} onSubmit={event => {
           event.preventDefault()
           if (mode === 'reattach' && projectId && member) void change({ action: 'reattach', projectId, destination: member })
           if (mode === 'bind' && choices.includes(member)) void change({ action: 'bind', sessionId: member })
@@ -517,10 +550,13 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
             }}>取消</Button>
             <Button type="submit" disabled={busy || (mode === 'reattach' ? !member : !choices.includes(member) || (mode === 'lead' && strict && roleKeys.length === 0))} variant="primary">保存</Button>
           </div>
-        </form>}
-        {syncing && projectId && <WorkbenchSync key={JSON.stringify([syncing.item, syncing.teamRoot, syncing.id])} item={syncing}
-          api={api} scope={{ workspaceId, projectId }} busy={busy} close={() => setSyncing(undefined)} change={change}
-          results={detail?.syncResults} />}
+        </form>
+        </div>}
+        {syncing && projectId && <div className="dsh-cxp-work-modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) setSyncing(undefined) }}>
+          <WorkbenchSync key={JSON.stringify([syncing.item, syncing.teamRoot, syncing.id])} item={syncing}
+            api={api} scope={{ workspaceId, projectId }} busy={busy} close={() => setSyncing(undefined)} change={change}
+            results={detail?.syncResults} />
+        </div>}
         {!current.missing && <WorkbenchPages key={projectId ?? currentFolder} page={page} detail={detail} detailError={detailError}
           tasks={tasks} lead={lead} leadStatus={leadStatus} busy={busy}
           leadMode={current.leadMode ?? 'work'}
@@ -538,7 +574,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
           leadControl={leadControl}
           syncEvent={item => { setEditor(undefined); setSyncing({ ...item, item: 'event' }) }}
           openFile={services.openFile ? path => openProjectFile(resolvePath(current.path, path)) : undefined}
-          files={page === 'sessions-files' ? services.renderFiles?.(workspace, current, openProjectFile) : undefined}
+          files={page === 'files' ? services.renderFiles?.(workspace, current, openProjectFile) : undefined}
           sessionActions={<div className="dsh-cxp-board-actions">
             {settings?.mode !== 'single' && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={event => {
               setMember(''); openForm('bind', event.currentTarget)
@@ -633,7 +669,7 @@ export function mountProjectBoard(slots: ClientSlotsService, layout: SplitLayout
   const main = slots.inject('main', () => slots.register({ name: 'main', key: panel },
     () => guarded('工作区总览', <ProjectBoard services={services} navigation={navigation} />)))
   const nav = slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: panel, order: 30, label: () => '工作区总览' } satisfies ClientSlotRegistration,
-    IconWorkspaceTreeOutlineRegular))
+    OverviewIcon))
   return {
     show(workspaceId: string, path: string): void {
       services.cancelPreview?.()

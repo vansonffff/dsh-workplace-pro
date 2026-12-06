@@ -287,10 +287,10 @@ describe('项目工作台', () => {
     }
   }
 
-  it('指挥台显示三页入口、主会话和活跃任务，并保留项目登记及新建会话', async () => {
+  it('指挥台显示四页入口、主会话和活跃任务，并保留项目登记及新建会话', async () => {
     await withBoard(async ({ container, change, click }) => {
       const nav = container.querySelector('[aria-label="项目页面"]')!
-      expect([...nav.querySelectorAll('button')].map(node => node.textContent)).toEqual(['指挥台', '会话与文件', '日程与任务'])
+      expect([...nav.querySelectorAll('button')].map(node => node.textContent)).toEqual(['指挥台', '会话', '文件', '日程与任务'])
       expect(nav.querySelector('[aria-current]')?.textContent).toBe('指挥台')
       const rows = [...container.querySelectorAll('.dsh-cxp-work-dispatch')]
       expect(rows.map(row => row.querySelector('.dsh-cxp-board-task')?.textContent)).toEqual(['文书起草', '核对租金', '主办会话', '完成对账'])
@@ -314,13 +314,13 @@ describe('项目工作台', () => {
   it('切换主会话模式、进入分派会话、原生打开产出文件并快捷验收', async () => {
     await withBoard(async ({ container, change, click, openFile, openSession }) => {
       const lead = container.querySelector('[aria-label="主会话编排"]')!
-      expect(lead.textContent).toContain('○ 一般工作模式（/work）')
-      await click('切换至 /lead', lead)
+      expect(lead.textContent).toContain('一般工作模式 · /work')
+      await click('一般工作模式 · /work', lead)
       expect(change).toHaveBeenLastCalledWith('w1', path, { action: 'configure-orchestration', leadMode: 'lead' })
-      expect(lead.textContent).toContain('● 任务拆解模式（/lead）')
-      await click('切换至 /work', lead)
+      expect(lead.textContent).toContain('任务拆解模式 · /lead')
+      await click('任务拆解模式 · /lead', lead)
       expect(change).toHaveBeenLastCalledWith('w1', path, { action: 'configure-orchestration', leadMode: 'work' })
-      expect(lead.textContent).toContain('○ 一般工作模式（/work）')
+      expect(lead.textContent).toContain('一般工作模式 · /work')
       await click('进入主会话 ↗', lead)
       expect(openSession).toHaveBeenLastCalledWith('lead')
       const row = container.querySelector('.dsh-cxp-work-dispatch')!
@@ -373,10 +373,11 @@ describe('项目工作台', () => {
     })
   })
 
-  it('会话按标题搜索，支持主会话筛选和行菜单操作', async () => {
+  it('会话按标题搜索，支持主会话筛选和行菜单操作，文件页独立渲染', async () => {
     await withBoard(async ({ container, click, unlinkSession }) => {
-      await click('会话与文件', container.querySelector('[aria-label="项目页面"]')!)
+      await click('文件', container.querySelector('[aria-label="项目页面"]')!)
       expect(container.textContent).toContain('项目文件树')
+      await click('会话', container.querySelector('[aria-label="项目页面"]')!)
       expect(container.querySelector('svg[data-runtime-provider="codex-runtime"]')).not.toBeNull()
       const search = container.querySelector<HTMLInputElement>('[aria-label="搜索会话标题"]')!
       const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
@@ -520,7 +521,7 @@ describe('workspace … menu injection', () => {
     expect(dialog!.textContent).toContain('管理工作区')
     expect(dialog!.textContent).toContain('proj-a')
     const tabLabels = [...dialog!.querySelectorAll('[role="tab"]')].map(el => el.textContent)
-    expect(tabLabels).toEqual(['项目与目录', '规则与技能', '编排与执行器'])
+    expect(tabLabels).toEqual(['项目与目录', '规则与技能', '编排与多智能体'])
     dispose()
   })
 
@@ -670,7 +671,7 @@ describe('WorkspaceDialog', () => {
       }))
     })
     await act(async () => {})
-    expect(container.textContent).toContain('还没有附加可写目录')
+    expect(container.querySelectorAll('.dsh-cxp-dialog-row').length).toBe(0)
     clickButton(container, '添加附加目录')
     await act(async () => {})
     // The in-page picker opened (no OS dialog), listing ROOT_A's subdirs.
@@ -1020,14 +1021,13 @@ it('管理工作区切换三个页签并保存所选项目的编排策略', asyn
     await click('规则与技能')
     expect(container.querySelector('#workspace-profile-panel-rules')?.textContent).toContain('editPromptPresets')
     expect(remote.skills).toHaveBeenCalledWith({ workspaceId: 'w1' })
-    await click('编排与执行器')
-    expect(container.querySelector('#workspace-profile-panel-orchestration')?.textContent).toContain('专家角色模板')
+    await click('编排与多智能体')
+    expect(container.querySelector('#workspace-profile-panel-orchestration')?.textContent).toContain('专用子代理模板')
     await click('配置项目')
     await click('选中项目', document.body)
-    await click('主会话模式')
-    await click('任务拆解模式（/lead）', document.body)
-    for (const checkbox of container.querySelectorAll<HTMLInputElement>('form[aria-label="主会话编排策略"] input[type=checkbox]')) {
-      await act(async () => checkbox.click())
+    await click('任务拆解 (/lead)')
+    for (const toggle of container.querySelectorAll<HTMLButtonElement>('form[aria-label="主会话编排策略"] button[role="switch"]')) {
+      await act(async () => toggle.click())
     }
     await click('添加规则')
     await input('规则 2 场景名称', '债权审查')

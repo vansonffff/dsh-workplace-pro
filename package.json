@@ -1,6 +1,7 @@
 {
   "name": "dsh-workplace-pro",
-  "version": "0.1.2-rc.5",
+  "version": "0.2.0-rc.1",
+  "icon": "./icon.svg",
   "description": "Workspace Composition and multi-root sharing for DeepSeek Harness — per-Workspace Profile, default Perspective, native workspace Skills and reusable Workspace Subagent definitions (the former dsh-workspace-profile), plus additional writable directories with the add_dir tool, /adddir command, multi-root sandbox and fs write grant (the former dsh-multi-project). One plugin, two switchable halves; one manage entry: the workspace row menu manage dialog.",
   "type": "module",
   "main": "lib/index.js",
@@ -20,6 +21,7 @@
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
+    "./icon": "./icon.svg",
     "./typert": {
       "default": "./typert.host.js"
     },
@@ -53,6 +55,7 @@
     "typert.remote-client.js",
     "cordis.patch.yml",
     "README.md",
+    "icon.svg",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],

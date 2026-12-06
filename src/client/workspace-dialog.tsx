@@ -13,7 +13,7 @@
  * @module dsh-workplace-pro/client/workspace-dialog
  */
 
-import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IconCloseOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 import type { createProjectBoardApi, SpacesApi } from './api.ts'
@@ -34,7 +34,7 @@ type DialogTab = 'dirs' | 'rules' | 'orchestration'
 const TAB_DEFS: ReadonlyArray<{ id: DialogTab; label: string }> = [
   { id: 'dirs', label: '项目与目录' },
   { id: 'rules', label: '规则与技能' },
-  { id: 'orchestration', label: '编排与执行器' },
+  { id: 'orchestration', label: '编排与多智能体' },
 ]
 
 const FEATURE_LABEL: Record<'profile' | 'multiProject', string> = {
@@ -85,7 +85,35 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
   const [orchestrationVisited, setOrchestrationVisited] = useState(false)
   const [features, setFeatures] = useState<FeatureState | null>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
+  const tabsWrapRef = useRef<HTMLDivElement>(null)
+  const [tabIndicator, setTabIndicator] = useState<{ left: number; width: number; animated: boolean } | undefined>(undefined)
   useEffect(() => { closeButton.current?.focus({ preventScroll: true }) }, [])
+  useLayoutEffect(() => {
+    if (picking) return
+    const host = tabsWrapRef.current
+    if (!host) return
+    const measure = (animated: boolean) => {
+      const list = host.querySelector<HTMLElement>('[role="tablist"]')
+      const active = host.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      if (!list || !active || active.offsetWidth === 0) {
+        setTabIndicator(undefined)
+        return
+      }
+      const hostRect = host.getBoundingClientRect()
+      const activeRect = active.getBoundingClientRect()
+      const left = activeRect.left - hostRect.left
+      const width = activeRect.width
+      setTabIndicator(prev => {
+        if (prev && Math.abs(prev.left - left) < 0.5 && Math.abs(prev.width - width) < 0.5) return prev
+        return { left, width, animated: animated && Boolean(prev) }
+      })
+    }
+    measure(true)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => measure(false))
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [tab, picking])
 
   // Memoized: `getRemote()` may build a fresh face per call (test fakes do),
   // and an unstable `remote` identity would re-fire the features effect below
@@ -187,46 +215,58 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
         {dirs === null && <div className="dsh-cxp-dialog-empty">加载中…</div>}
 
         {dirs !== null && (
-          <div className="dsh-cxp-dialog-content" aria-busy={busy}>
-            <div className="dsh-cxp-dialog-section">工作区</div>
-            <div className="dsh-cxp-primary-directory">
-              <div className="dsh-cxp-root-info">
-                <span className="dsh-cxp-root-label">{workspace.title} · 主目录</span>
-                <span className="dsh-cxp-root-path">{workspace.path}</span>
+          <div className="dsh-cxp-dialog-content dsh-cxp-settings-stack" aria-busy={busy}>
+            <section className="dsh-cxp-settings-group" aria-label="工作区与项目模式">
+              <div className="dsh-cxp-settings-group-head">
+                <h4>工作区与项目模式</h4>
               </div>
-            </div>
-            {props.projectApi && <ProjectDirectorySettings api={props.projectApi} workspace={workspace}
-              onModeChanged={() => setProjectModeRevision(value => value + 1)} />}
-            <div className="dsh-cxp-dialog-section">附加可写目录</div>
-            <div className="dsh-cxp-dialog-hint">当前工作区内的会话可读写这些目录。</div>
-            {/* 附加目录是连续同类对象：Row 序列（行间 4px），不逐项套 Card。 */}
-            <div className="dsh-cxp-dialog-rows">
-              {dirs.map(root => (
-                <div key={root} className="dsh-cxp-dialog-row">
+              <div className="dsh-cxp-settings-card">
+                <div className="dsh-cxp-primary-directory">
                   <div className="dsh-cxp-root-info">
-                    <span className="dsh-cxp-root-label">{basename(root)}</span>
-                    <span className="dsh-cxp-root-path">{root}</span>
+                    <span className="dsh-cxp-root-label">{workspace.title} · 主目录</span>
+                    <span className="dsh-cxp-root-path">{workspace.path}</span>
                   </div>
-                  <button
-                    type="button"
-                    className="dsh-cxp-icon-btn"
-                    title="移除附加目录"
-                    aria-label={`移除附加目录 ${basename(root)}`}
-                    disabled={busy}
-                    onClick={() => { void removeDirectory(root) }}
-                  >
-                    <IconTrashOutlineRegular />
-                  </button>
                 </div>
-              ))}
-            </div>
-            {busy && <div role="status" className="dsh-cxp-dialog-hint">正在更新目录…</div>}
-            {dirs.length === 0 && (
-              <div className="dsh-cxp-dialog-empty">还没有附加可写目录。</div>
-            )}
-            <Button variant="primary" className="dsh-cxp-dialog-add" disabled={busy} onClick={() => setPicking(true)}>
-              <IconPlusOutlineRegular /> 添加附加目录
-            </Button>
+                {props.projectApi && <>
+                  <div className="dsh-cxp-settings-divider" />
+                  <ProjectDirectorySettings api={props.projectApi} workspace={workspace}
+                    onModeChanged={() => setProjectModeRevision(value => value + 1)} />
+                </>}
+              </div>
+            </section>
+
+            <section className="dsh-cxp-settings-group" aria-label="附加可写目录">
+              <div className="dsh-cxp-settings-group-head">
+                <h4>附加可写目录</h4>
+                <Button variant="outline" size="sm" className="dsh-cxp-dialog-add dsh-cxp-dialog-add-compact" disabled={busy} onClick={() => setPicking(true)}>
+                  <IconPlusOutlineRegular size={13} /> 添加附加目录
+                </Button>
+              </div>
+              <div className="dsh-cxp-settings-card">
+                <span className="dsh-cxp-settings-row-desc">当前工作区内的会话可读写这些目录。</span>
+                {dirs.length > 0 && <div className="dsh-cxp-dialog-rows">
+                  {dirs.map(root => (
+                    <div key={root} className="dsh-cxp-dialog-row">
+                      <div className="dsh-cxp-root-info">
+                        <span className="dsh-cxp-root-label">{basename(root)}</span>
+                        <span className="dsh-cxp-root-path">{root}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="dsh-cxp-icon-btn"
+                        title="移除附加目录"
+                        aria-label={`移除附加目录 ${basename(root)}`}
+                        disabled={busy}
+                        onClick={() => { void removeDirectory(root) }}
+                      >
+                        <IconTrashOutlineRegular />
+                      </button>
+                    </div>
+                  ))}
+                </div>}
+                {busy && <div role="status" className="dsh-cxp-dialog-hint">正在更新目录…</div>}
+              </div>
+            </section>
           </div>
         )}
       </>
@@ -265,7 +305,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
           </Button>
         </div>
         {!picking && (
-          <div className="dsh-cxp-dialog-tabs">
+          <div ref={tabsWrapRef} className="dsh-cxp-dialog-tabs" data-indicator={tabIndicator ? 'ready' : undefined}>
             {createElement(SectionTabs, {
               tabs: TAB_DEFS.map(def => ({ id: def.id, label: def.label })),
               activeId: tab,
@@ -274,6 +314,9 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
                 if (next === 'orchestration') setOrchestrationVisited(true)
               },
             })}
+            {tabIndicator && <span aria-hidden="true" className="dsh-cxp-dialog-tab-indicator"
+              data-animated={tabIndicator.animated ? 'true' : undefined}
+              style={{ transform: `translateX(${tabIndicator.left}px)`, width: `${tabIndicator.width}px` }} />}
           </div>
         )}
         <div className={`dsh-cxp-dialog-body${picking ? ' dsh-cxp-dialog-picking' : ''}`}>
@@ -299,7 +342,6 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
                       : <div className="dsh-cxp-dialog-empty">项目编排服务不可用。</div>)}
                 </div>
                 <div className="dsh-cxp-dialog-profile">
-                  {tab === 'orchestration' && <h4>专家角色模板</h4>}
                   {profilePanel(tab === 'orchestration' ? 'subagents' : 'rules', tab === 'rules')}
                 </div>
               </div>

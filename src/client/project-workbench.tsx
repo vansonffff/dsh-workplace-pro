@@ -12,9 +12,33 @@ import { RuntimeIcon } from './runtime-icon.tsx'
 import { Select } from './profile/index.js'
 
 export const projectPages = [
-  ['command', '指挥台'], ['sessions-files', '会话与文件'], ['schedule-tasks', '日程与任务'],
+  ['command', '指挥台'], ['sessions', '会话'], ['files', '文件'], ['schedule-tasks', '日程与任务'],
 ] as const
 export type ProjectPage = typeof projectPages[number][0]
+
+function stripMarkdown(value: string): string {
+  return value
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function FileChipIcon() {
+  return <svg className="dsh-cxp-work-file-chip-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <path d="M4 2.5h5.2L12.5 5.8V13a.8.8 0 0 1-.8.8H4.3a.8.8 0 0 1-.8-.8V3.3a.8.8 0 0 1 .5-.8Z" strokeLinejoin="round" />
+    <path d="M9 2.5V6h3.5" strokeLinejoin="round" />
+  </svg>
+}
+
+function LeadStar({ active }: { active: boolean }) {
+  return <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"
+    style={{ display: 'block', flex: '0 0 15px', color: active ? 'var(--dsw-alias-state-business-primary, #4D6BFE)' : 'var(--board-secondary)' }}>
+    <path d="M12 2.5 14.7 9.3 21.5 12 14.7 14.7 12 21.5 9.3 14.7 2.5 12 9.3 9.3Z"
+      fill={active ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={active ? 1.2 : 1.7} strokeLinejoin="round" />
+  </svg>
+}
 
 const projectTimeZone = 'Asia/Shanghai'
 const projectDay = new Intl.DateTimeFormat('en-CA', { timeZone: projectTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -136,17 +160,18 @@ export function WorkbenchPages(props: PageProps) {
     }
   }
 
-  if (page === 'sessions-files') return <div className="dsh-cxp-work-columns">
+  if (page === 'sessions') return <div className="dsh-cxp-work-stack">
     <ProjectSessions rows={props.sessions} lead={lead} actions={props.sessionActions}
       open={props.openSession} configureLead={props.configureLead} unlink={props.unlinkSession} busy={props.busy} />
+  </div>
+
+  if (page === 'files') return <div className="dsh-cxp-work-stack">
     <Block title="项目文件">{props.files}</Block>
   </div>
 
-  if (page === 'schedule-tasks') return <div className="dsh-cxp-work-stack">
-    <Block title="项目日程" button={props.newEvent}>
-      <ProjectCalendar items={agenda} select={visitAgenda} date={props.calendarDate} setDate={props.onCalendarDate}
-        sync={props.syncEvent} results={detail?.syncResults} />
-    </Block>
+  if (page === 'schedule-tasks') return <div className="dsh-cxp-work-schedule-grid">
+    <ProjectCalendar items={agenda} select={visitAgenda} date={props.calendarDate} setDate={props.onCalendarDate}
+      sync={props.syncEvent} results={detail?.syncResults} newEvent={props.newEvent} />
     {props.taskList}
   </div>
 
@@ -171,19 +196,21 @@ export function WorkbenchPages(props: PageProps) {
   return <div className="dsh-cxp-work-stack">
     <section className="dsh-cxp-work-lead" aria-label="主会话编排">
       <div className="dsh-cxp-work-lead-copy">
-        <h4>{lead ? props.sessionName(lead) : '主会话'}</h4>
-        {lead ? <div className="dsh-cxp-work-lead-meta">
-          <Tag tone="neutral">{inLeadMode ? '● 任务拆解模式（/lead）' : '○ 一般工作模式（/work）'}</Tag>
-          {props.leadStatus && <span className="dsh-cxp-board-meta">{props.leadStatus}</span>}
-        </div> : <span className="dsh-cxp-board-meta">尚未设置主会话</span>}
+        <div className="dsh-cxp-work-lead-title-row">
+          <LeadStar active={Boolean(lead && inLeadMode)} />
+          <h4>{lead ? props.sessionName(lead) : '尚未设置主会话'}</h4>
+          {lead && <button type="button" className="dsh-cxp-mode-pill" data-lead-mode={props.leadMode}
+            disabled={props.busy} title={inLeadMode ? '点击切换至一般工作模式 (/work)' : '点击切换至任务拆解模式 (/lead)'}
+            onClick={props.toggleLeadMode}>
+            <span className="dsh-cxp-mode-dot" aria-hidden="true" />
+            {inLeadMode ? '任务拆解模式 · /lead' : '一般工作模式 · /work'}
+          </button>}
+          {lead && props.leadStatus && <span className="dsh-cxp-board-meta">{props.leadStatus}</span>}
+        </div>
+        {!lead && <span className="dsh-cxp-board-meta">指定一条主会话后，可在此一键切换 /lead 拆解并自动回流产出。</span>}
       </div>
       <div className="dsh-cxp-work-lead-control">
-        {lead && <div className="dsh-cxp-board-actions">
-          <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={props.toggleLeadMode}>
-            {inLeadMode ? '切换至 /work' : '切换至 /lead'}
-          </Button>
-          <Button type="button" size="sm" variant="primary" onClick={() => props.openSession(lead)}>进入主会话 ↗</Button>
-        </div>}
+        {lead && <Button type="button" size="sm" variant="primary" onClick={() => props.openSession(lead)}>进入主会话 ↗</Button>}
         {props.leadControl}
       </div>
     </section>
@@ -193,7 +220,7 @@ export function WorkbenchPages(props: PageProps) {
         const title = taskTitle(task, props.sessionName)
         const carrier = task.dispatchKind === 'subagent' || task.child ? '子代理'
           : task.dispatchKind === 'session' || task.source === 'delegated' ? '独立会话' : '手动任务'
-        const summary = task.callbackSummary?.replace(/\s+/g, ' ').trim()
+        const summary = task.callbackSummary ? stripMarkdown(task.callbackSummary) : undefined
         return <article key={projectTaskSyncKey(task)} className="dsh-cxp-work-dispatch">
           <div className="dsh-cxp-work-dispatch-row">
             <div className="dsh-cxp-work-dispatch-title">
@@ -201,23 +228,25 @@ export function WorkbenchPages(props: PageProps) {
               <button type="button" className="dsh-cxp-board-task" onClick={() => visitTask(task)}>{title}</button>
             </div>
             <div className="dsh-cxp-work-dispatch-meta">
-              <span className="dsh-cxp-board-meta">{carrier}</span>
-              <Tag tone="neutral">{taskStates[task.state]}</Tag>
+              <span className="dsh-cxp-work-carrier">{carrier}</span>
+              <span className="dsh-cxp-state-pill" data-task-state={task.state}>{taskStates[task.state]}</span>
               {task.dueDate && <time className="dsh-cxp-board-meta" dateTime={task.dueDate}>{dateLabel(task.dueDate)}到期</time>}
             </div>
             <div className="dsh-cxp-board-actions dsh-cxp-work-dispatch-actions">
-              {props.openTask && (task.sessionId || task.child) && <Button type="button" size="sm" variant="ghost"
+              {props.openTask && (task.sessionId || task.child) && <Button type="button" size="sm" variant="outline"
                 onClick={() => props.openTask?.(task)}>进入会话</Button>}
               {task.state === 'review' && props.acceptTask && (task.source !== 'team' || (task.teamRoot && task.revision !== undefined))
-                && <Button type="button" size="sm" variant="outline" disabled={props.busy}
+                && <Button type="button" size="sm" variant="primary" disabled={props.busy}
                   onClick={() => props.acceptTask?.(task)}>通过</Button>}
             </div>
           </div>
           {summary && <p className="dsh-cxp-work-callback" title={summary}>{summary}</p>}
           {!!task.artifactsJson?.length && <div className="dsh-cxp-work-artifacts" aria-label="产出文件">
             {task.artifactsJson.map(path => openFile
-              ? <Button type="button" key={path} size="sm" variant="outline" title={path} onClick={() => openFile(path)}>{basename(path)}</Button>
-              : <span key={path} title={path}>{basename(path)}</span>)}
+              ? <button type="button" key={path} className="dsh-cxp-work-file-chip" title={path} onClick={() => openFile(path)}>
+                  <FileChipIcon /><span>{basename(path)}</span>
+                </button>
+              : <span key={path} className="dsh-cxp-work-file-chip" title={path}><FileChipIcon /><span>{basename(path)}</span></span>)}
           </div>}
         </article>
       })}</div> : <Empty>暂无进行中、待验收或最近完成的任务。</Empty>}
@@ -288,9 +317,9 @@ function ProjectSessions({ rows, lead, open, configureLead, unlink, busy, action
   </Block>
 }
 
-function ProjectCalendar({ items, select, date, setDate, sync, results }: {
+function ProjectCalendar({ items, select, date, setDate, sync, results, newEvent }: {
   items: AgendaItem[]; select(item: AgendaItem): void; date: string; setDate(date: string): void
-  sync(item: AgendaItem): void; results?: ProjectSyncResult[]
+  sync(item: AgendaItem): void; results?: ProjectSyncResult[]; newEvent: ReactNode
 }) {
   const now = today()
   const month = date.slice(0, 7)
@@ -307,31 +336,37 @@ function ProjectCalendar({ items, select, date, setDate, sync, results }: {
       <Button type="button" size="sm" variant="ghost" onClick={() => sync(item)}>同步…</Button>
     </div>}
   </div>)
-  return <div className="dsh-cxp-work-calendar-page">
-    <Block title={`${month.slice(0, 4)}年${Number(month.slice(5))}月`} button={<div className="dsh-cxp-board-actions">
-      <Button type="button" size="sm" variant="ghost" onClick={() => setDate(`${moveMonth(month, -1)}-01`)}>上月</Button>
-      <Button type="button" size="sm" variant="ghost" onClick={() => setDate(now)}>今天</Button>
-      <Button type="button" size="sm" variant="ghost" onClick={() => setDate(`${moveMonth(month, 1)}-01`)}>下月</Button>
-    </div>}>
-      <div className="dsh-cxp-work-calendar">
-        {week.map(day => <span key={day} className="dsh-cxp-work-weekday">{day}</span>)}
-        {calendarDays(month).map(day => {
-          const entries = grouped.get(day) ?? []
-          return <button type="button" key={day} aria-label={`${day}${entries.length ? `，${entries.length} 项` : ''}`}
-            aria-pressed={day === date} aria-current={day === now ? 'date' : undefined}
-            data-outside={day.slice(0, 7) !== month || undefined} onClick={() => setDate(day)}>
-            <span>{Number(day.slice(8))}</span>
-            {entries.slice(0, 2).map(item => <span key={agendaKey(item)} className="dsh-cxp-work-calendar-event"
-              title={`${types[item.kind]} · ${item.title}`}>{item.title}</span>)}
-            {entries.length > 2 && <span className="dsh-cxp-work-calendar-count">+{entries.length - 2}</span>}
-          </button>
-        })}
+  return <section className="dsh-cxp-work-section dsh-cxp-work-calendar-card" aria-label="项目日程">
+    <header className="dsh-cxp-work-calendar-head">
+      <div className="dsh-cxp-work-calendar-nav">
+        <h4>{month.slice(0, 4)}年{Number(month.slice(5))}月</h4>
+        <div className="dsh-cxp-board-actions">
+          <Button type="button" size="sm" variant="ghost" onClick={() => setDate(`${moveMonth(month, -1)}-01`)}>上月</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setDate(now)}>今天</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setDate(`${moveMonth(month, 1)}-01`)}>下月</Button>
+        </div>
       </div>
-    </Block>
-    <Block title={dateLabel(date)}>
+      {newEvent}
+    </header>
+    <div className="dsh-cxp-work-calendar">
+      {week.map(day => <span key={day} className="dsh-cxp-work-weekday">{day}</span>)}
+      {calendarDays(month).map(day => {
+        const entries = grouped.get(day) ?? []
+        return <button type="button" key={day} aria-label={`${day}${entries.length ? `，${entries.length} 项` : ''}`}
+          aria-pressed={day === date} aria-current={day === now ? 'date' : undefined}
+          data-outside={day.slice(0, 7) !== month || undefined} onClick={() => setDate(day)}>
+          <span>{Number(day.slice(8))}</span>
+          {entries.slice(0, 2).map(item => <span key={agendaKey(item)} className="dsh-cxp-work-calendar-event"
+            title={`${types[item.kind]} · ${item.title}`}>{item.title}</span>)}
+          {entries.length > 2 && <span className="dsh-cxp-work-calendar-count">+{entries.length - 2}</span>}
+        </button>
+      })}
+    </div>
+    <div className="dsh-cxp-work-calendar-day">
+      <h5>{dateLabel(date)}</h5>
       {grouped.get(date)?.length ? rows(grouped.get(date)!) : <Empty>当天暂无安排。可用右上角「新建日程」添加。</Empty>}
-    </Block>
-  </div>
+    </div>
+  </section>
 }
 
 function WorkbenchDateField({ value, label, required, disabled, change }: {
