@@ -22,6 +22,7 @@
 
 import Schema from '@deepseek-ai/schemastery';
 
+import { RevisionConflictError } from './errors.js';
 import { SCHEMA_VERSION, SETTINGS_NS, emptyDocument, normalizeDocument } from './policy.js';
 
 /**
@@ -38,6 +39,8 @@ export const CompositionDocumentSchema = Schema.object({
   initializedAt: Schema.any().default(''),
   /** `WorkspaceId` → `WorkspacePolicyV1`. */
   workspaces: Schema.any().default({}),
+  /** Shared Markdown overrides keyed by type and stance. */
+  promptOverrides: Schema.any(),
 });
 
 export { SETTINGS_NS };
@@ -150,11 +153,16 @@ export class CompositionStore {
         'workspace-profile writes must carry the expectedRevision they read; an unconditional write would silently overwrite a concurrent edit',
       );
     }
-    await this.provider.mutate(
-      SETTINGS_NS,
-      ops.map((op) => ({ ...op, path: ['document', ...op.path] })),
-      expectedRevision,
-    );
+    try {
+      await this.provider.mutate(
+        SETTINGS_NS,
+        ops.map((op) => ({ ...op, path: ['document', ...op.path] })),
+        expectedRevision,
+      );
+    } catch (error) {
+      if (error?.code === 'SETTINGS_CONFLICT') throw new RevisionConflictError(expectedRevision, error.actual);
+      throw error;
+    }
     const next = this.revision();
     return next ?? expectedRevision + 1;
   }

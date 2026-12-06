@@ -188,7 +188,7 @@ export function mountProfileHost(ctx, config = {}, options = {}) {
     if (workspaceId === undefined) return { policy: undefined, configured: false, workspace: undefined };
     const document = store?.read().document ?? emptyDocument(now());
     const { policy, configured } = resolveWorkspacePolicy(document, workspaceId, now());
-    return { policy, configured, workspace: resolver.describe(workspaceId) };
+    return { policy, configured, workspace: resolver.describe(workspaceId), promptOverrides: document.promptOverrides };
   };
 
   /**

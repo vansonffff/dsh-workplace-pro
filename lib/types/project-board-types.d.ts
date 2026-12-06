@@ -1,16 +1,28 @@
 /** Workspace-relative key for the root itself. It cannot collide with a child name. */
 export declare const WORKSPACE_ROOT_FOLDER = ".";
 export type WorkspaceProjectMode = 'single' | 'multiple';
+export type ProjectLeadMode = 'work' | 'lead';
+export type ProjectDispatchMode = 'session' | 'subagent';
+export interface ProjectModelRoute {
+    provider: string;
+    model: string;
+    reasoningEffort?: string;
+    dispatchMode?: ProjectDispatchMode;
+}
+export interface ProjectOrchestration {
+    leadMode: ProjectLeadMode;
+    confirmBeforeDispatch: boolean;
+    autoCallback: boolean;
+    defaultRoutes?: Record<string, ProjectModelRoute>;
+}
+export interface ProjectOrchestrationChange extends Partial<Omit<ProjectOrchestration, 'defaultRoutes'>> {
+    defaultRoutes?: ProjectOrchestration['defaultRoutes'] | null;
+}
 export interface WorkspaceProjectSettings {
     mode: WorkspaceProjectMode | null;
-    archived: {
-        folder: string;
+    archived: (Pick<ProjectBoardFolder, 'folder' | 'tasks' | 'lead' | 'members' | 'missing'> & Partial<ProjectOrchestration> & {
         projectId: string;
-        tasks: ProjectTask[];
-        lead?: string;
-        members: string[];
-        missing?: boolean;
-    }[];
+    })[];
     candidates: {
         folder: string;
         path: string;
@@ -34,8 +46,18 @@ export interface ProjectTask {
     error?: string;
     dueDate?: string;
     implicit?: boolean;
+    dispatchKind?: 'session' | 'subagent' | 'manual';
+    runtimeProvider?: string;
+    runtimeModel?: string;
+    runtimeEffort?: string;
+    artifactsJson?: string[];
+    callbackPending?: 0 | 1;
+    callbackSummary?: string;
+    parentMainSessionId?: string;
+    childSessionId?: string;
+    routeDiagnostic?: string;
 }
-export interface ProjectBoardFolder {
+export interface ProjectBoardFolder extends Partial<ProjectOrchestration> {
     folder: string;
     path: string;
     members: string[];
@@ -80,7 +102,7 @@ export interface ProjectSyncResult {
     message: string;
 }
 export declare const projectTaskSyncKey: (task: Pick<ProjectTask, "id" | "teamRoot">) => string;
-export interface ProjectWorkbench {
+export interface ProjectWorkbench extends Partial<ProjectOrchestration> {
     events: ProjectCalendarEvent[];
     activity: ProjectActivity[];
     files: ProjectFile[];
@@ -93,8 +115,14 @@ export interface ProjectBoardSnapshot {
     folders: ProjectBoardFolder[];
     models: {
         provider: string;
+        providerLabel?: string;
         model: string;
         label: string;
+        efforts?: {
+            id: string;
+            name: string;
+        }[];
+        defaultEffort?: string;
     }[];
     canCreate: boolean;
     canRestrict: boolean;
@@ -104,7 +132,9 @@ export interface ProjectBoardSnapshot {
         name: string;
     }[];
 }
-export type ProjectBoardChange = {
+export type ProjectBoardChange = ({
+    action: 'configure-orchestration';
+} & ProjectOrchestrationChange) | {
     action: 'configure';
     mode: WorkspaceProjectMode;
 } | {

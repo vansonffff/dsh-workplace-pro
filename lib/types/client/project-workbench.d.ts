@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
-import type { ProjectSyncResult, ProjectBoardChange, ProjectFile, ProjectTask, ProjectWorkbench } from '../project-board-types.ts';
+import type { ProjectSyncResult, ProjectBoardChange, ProjectLeadMode, ProjectTask, ProjectWorkbench } from '../project-board-types.ts';
 import type { createProjectBoardApi } from './api.ts';
-export declare const projectPages: readonly [readonly ["home", "首页"], readonly ["calendar", "日程"], readonly ["tasks", "任务"], readonly ["review", "回顾"], readonly ["files", "文件"], readonly ["sessions", "会话"]];
+export declare const projectPages: readonly [readonly ["command", "指挥台"], readonly ["sessions-files", "会话与文件"], readonly ["schedule-tasks", "日程与任务"]];
 export type ProjectPage = typeof projectPages[number][0];
 declare const types: {
     event: string;
@@ -20,6 +20,11 @@ export type AgendaItem = {
 export declare function today(): string;
 export declare function activityTime(value: string | number): string;
 export declare function taskTitle(task: ProjectTask, sessionName: (id: string) => string): string;
+export declare function Block({ title, button, children }: {
+    title: string;
+    button?: ReactNode;
+    children: ReactNode;
+}): import("react").JSX.Element;
 interface PageProps {
     page: ProjectPage;
     detail?: ProjectWorkbench;
@@ -27,12 +32,15 @@ interface PageProps {
     tasks: ProjectTask[];
     lead?: string;
     leadStatus?: string;
+    leadMode: ProjectLeadMode;
+    toggleLeadMode(): void;
     calendarDate: string;
     onCalendarDate(date: string): void;
     sessions: {
         id: string;
         title: string;
         updatedAt?: number;
+        runtimeProvider?: string;
     }[];
     configureLead(id: string, trigger?: HTMLButtonElement): void;
     unlinkSession?(id: string): void;
@@ -45,10 +53,16 @@ interface PageProps {
     editEvent(event?: AgendaItem, date?: string): void;
     editReview(): void;
     syncEvent(item: AgendaItem): void;
-    openFile?(file: ProjectFile): void;
+    openFile?(path: string): void;
+    openTask?(task: ProjectTask): void;
+    acceptTask?(task: ProjectTask): void;
+    files: ReactNode;
+    newEvent: ReactNode;
+    taskList: ReactNode;
+    sessionActions: ReactNode;
     leadControl: ReactNode;
 }
-export declare function WorkbenchPages(props: PageProps): import("react").JSX.Element | null;
+export declare function WorkbenchPages(props: PageProps): import("react").JSX.Element;
 export type ProjectEditor = {
     kind: 'task';
     id: string;

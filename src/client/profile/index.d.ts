@@ -15,7 +15,8 @@ export interface WorkspaceCompositionSectionProps {
   /** Dialog mode: pin the panels to one workspace (hides the picker header). */
   fixedWorkspaceId?: string
   /** Dialog mode: the dialog's tab strip decides which panel shows. */
-  controlledTab?: 'workspace' | 'skills' | 'subagents'
+  controlledTab?: 'workspace' | 'skills' | 'subagents' | 'rules'
+  active?: boolean
 }
 
 /** Mount the always-on client runtime (Remote namespace + locale dictionaries). */
@@ -41,8 +42,6 @@ export const INVOCATIONS: readonly string[]
 export const SUBAGENT_TEMPLATES: ReadonlyArray<Record<string, unknown>>
 export function templateFormPatch(template: any): Record<string, unknown>
 export function subagentFormPayload(form: any, mode: string): Record<string, unknown>
-export function resolveTemplateRoute(template: any, models: any): any
-export function matchModelSpec(models: any, provider: string, model: string): any
 export function createMentionSource(deps: any): any
 export function mentionRows(snapshot: any): any[]
 export function matchMentionReference(line: string): any

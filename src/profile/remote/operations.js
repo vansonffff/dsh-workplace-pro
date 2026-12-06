@@ -57,6 +57,7 @@ import {
   composeAgentDirectorySection,
   composePerspectiveSection,
   composeProfileSection,
+  projectPromptPresets,
 } from '../profile-runtime.js';
 
 /**
@@ -274,6 +275,7 @@ export function createOperations({
         capabilities: caps,
         workspaces,
         orphans,
+        promptPresets: projectPromptPresets(getProfileTexts?.(), document.promptOverrides),
         vocabulary: {
           profiles: PROFILE_IDS.map((id) => ({ id, label: PROFILE_LABELS[id], perspectives: perspectivesFor(id).map((p) => ({ id: p, label: PERSPECTIVE_LABELS[p] ?? p })) })),
           skillStates: SKILL_STATES,
@@ -417,10 +419,11 @@ export function createOperations({
 
       const { document } = readDocument();
       const texts = getProfileTexts();
+      const promptOverrides = document.promptOverrides;
       const { policy, configured } = resolveWorkspacePolicy(document, workspaceId, now());
 
       const saved = summarizeInjection({
-        sections: composeInjectionSections({ policy, configured, workspace, texts }),
+        sections: composeInjectionSections({ policy, configured, workspace, texts, promptOverrides }),
         gate: configured === true ? 'ok' : policy.onboardingStatus === 'skipped' ? 'skipped' : 'unconfigured',
       });
 
@@ -440,6 +443,7 @@ export function createOperations({
                   configured: true,
                   workspace,
                   texts,
+                  promptOverrides,
                 }),
                 gate: 'ok',
               }),
@@ -596,6 +600,29 @@ export function createOperations({
         return { saved: false, code: 'empty-patch', message: 'nothing to save', revision: getStore().revision() ?? null };
       }
       return write({ ops, expectedRevision });
+    },
+
+    /** Save one shared Markdown body. A null value selects the bundled body. */
+    async savePromptPreset(args) {
+      const { profile, perspective, text, expectedRevision } = args ?? {};
+      const { document, revision, error } = readDocument();
+      if (error !== undefined) {
+        return { saved: false, code: 'settings-unavailable', message: error.message, revision: revision ?? null };
+      }
+      const problem = typeof profile === 'string' && typeof perspective === 'string'
+        ? validateProfilePerspective(profile, perspective)
+        : 'Choose a workspace type and a prompt preset.';
+      if (problem !== null || (text !== null && typeof text !== 'string')) {
+        return {
+          saved: false, code: 'invalid-prompt-preset', revision: revision ?? null,
+          message: problem ?? 'The prompt body must be text, or null to restore the bundled preset.',
+        };
+      }
+
+      const path = perspective === 'none'
+        ? ['promptOverrides', 'profiles', profile]
+        : ['promptOverrides', 'perspectives', profile, perspective];
+      return write({ ops: [...versionOps(document), set(path, text)], expectedRevision });
     },
 
     /**
@@ -883,20 +910,21 @@ function presetScopesFor(agents) {
  * @param {boolean} input.configured - whether Profile/Perspective may be injected.
  * @param {{ id: string, title: string, path: string }} input.workspace - the Workspace projection.
  * @param {any} input.texts - the loaded Profile and Perspective bodies.
+ * @param {any} [input.promptOverrides] - the local Markdown overrides shared by all Workspaces.
  * @param {string} [input.override] - a session Perspective override; omitted here.
  * @returns {Array<{ id: string, order: number, text: string }>} the three sections, in order.
  */
-function composeInjectionSections({ policy, configured, workspace, texts, override }) {
+function composeInjectionSections({ policy, configured, workspace, texts, override, promptOverrides }) {
   return [
     {
       id: PROFILE_SECTION_NAME,
       order: PROFILE_SECTION_ORDER,
-      text: composeProfileSection({ policy, configured, workspace, texts }),
+      text: composeProfileSection({ policy, configured, workspace, texts, promptOverrides }),
     },
     {
       id: PERSPECTIVE_SECTION_NAME,
       order: PERSPECTIVE_SECTION_ORDER,
-      text: composePerspectiveSection({ policy, configured, override, texts }),
+      text: composePerspectiveSection({ policy, configured, override, texts, promptOverrides }),
     },
     {
       id: AGENTS_SECTION_NAME,

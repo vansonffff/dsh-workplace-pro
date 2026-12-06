@@ -4,6 +4,7 @@ import type { createProjectBoardApi } from './api.ts';
 import type { ClientSlotsService, ClientWorkspacesService, ClientWorkspaceView } from './context.ts';
 import type { SplitLayout } from './folder-session-split.tsx';
 import type { FolderSessionNavigation } from './folder-sessions.tsx';
+export declare const projectFolderStorageKey: (workspaceId: string) => string;
 type SessionsSnapshot = {
     byId: Record<string, {
         displayTitle?: string;

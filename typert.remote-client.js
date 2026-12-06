@@ -79,6 +79,15 @@ export const INVOCATIONS = [
     ]
   },
   {
+    "method": "savePromptPreset",
+    "implementation": "remoteSavePromptPreset",
+    "parameters": [
+      {
+        "name": "args"
+      }
+    ]
+  },
+  {
     "method": "putSubagent",
     "implementation": "remotePutSubagent",
     "parameters": [

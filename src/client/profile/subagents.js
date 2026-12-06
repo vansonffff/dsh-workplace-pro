@@ -1,7 +1,7 @@
 import { jsxs, jsx } from 'react/jsx-runtime';
 import { C, s } from './styles.js';
 import { useState, useCallback, useEffect } from 'react';
-import { SUBAGENT_TEMPLATES, templateFormPatch, resolveTemplateRoute, subagentFormPayload } from './templates.js';
+import { SUBAGENT_TEMPLATES, templateFormPatch, subagentFormPayload } from './templates.js';
 import { unwrap, failureOf } from './helpers.js';
 import { Select } from './select.js';
 
@@ -117,22 +117,6 @@ import { Select } from './select.js';
        * form stays the single source of truth for what will be saved.
        */
       const [templateId, setTemplateId] = useState('');
-      /**
-       * The route a template's `modelSpec` was resolved to, when it was.
-       *
-       * `null` unless applying a template resolved its spec against the live
-       * catalog and wrote the answer into the form; then `{ detail }` holds the
-       * `provider/model` that was filled in, rendered under the form.
-       *
-       * **A failed match says nothing.** The route fields stay empty and the user
-       * picks from the Provider / Model lists, which is the whole remedy — the
-       * notice that used to name the four failure reasons was removed at the
-       * owner's request (CHANGELOG 0.6.0). The plan's 不猜 / 不 fallback rule is
-       * unchanged: nothing is guessed, nothing is substituted; it is now enforced
-       * by the empty fields and the save button's own required-route check.
-       */
-      const [templateNote, setTemplateNote] = useState(null);
-
       const providers = (models && models.providers) || [];
       const provider = providers.find((entry) => entry.provider === form.provider) || null;
       const modelEntry = provider ? (provider.models || []).find((entry) => entry.id === form.model) || null : null;
@@ -147,31 +131,11 @@ import { Select } from './select.js';
 
       const update = useCallback((patch) => setForm((current) => Object.assign({}, current, patch)), []);
 
-      /**
-       * Apply a factory template to the form.
-       *
-       * The patch itself comes from {@link templateFormPatch}, which the tests
-       * assert directly: this dialog only exists while it is open, so a rule
-       * living only here would be unobservable to anything but a real browser.
-       */
       const applyTemplate = useCallback((id) => {
         setTemplateId(id);
-        setTemplateNote(null);
         const template = SUBAGENT_TEMPLATES.find((entry) => entry.id === id);
-        // Choosing the placeholder clears the selection without touching what
-        // was typed: there is nothing to restore it from.
-        if (template === undefined) return;
-        update(templateFormPatch(template, models));
-        if (typeof template.modelSpec !== 'string') return;
-        const resolved = resolveTemplateRoute(models ?? null, template.modelSpec, template.reasoningEffort);
-        // Only the answer that was written in is announced. Every failure reason
-        // (`no-catalog`, `not-found`, `ambiguous`, `no-effort`) leaves the route
-        // empty **and silent**: the notice that explained the mismatch was removed
-        // at the owner's request. Nothing falls back to another model, and the save
-        // button still refuses an empty route for a spawn definition.
-        if (!resolved.ok) return;
-        setTemplateNote({ detail: resolved.provider + '/' + resolved.model });
-      }, [update, models]);
+        if (template !== undefined) update(templateFormPatch(template));
+      }, [update]);
 
       // Live route verdict. Cheap, and the difference between finding out here and
       // finding out when a delegation has already been paid for.
@@ -271,22 +235,6 @@ import { Select } from './select.js';
               jsx('div', { className: C.fieldStackHint, children: created ? t('keyHint') : t('keyLocked') }),
             ] }),
           ] }),
-
-          // The one notice a template can still raise, and it is green: the route
-          // the live catalog answered with. A template that resolved nothing
-          // raises none — see `applyTemplate`.
-          //
-          // It used to render inside the 执行方式 field group, which 0.6.1 removed
-          // along with the control. It is a statement about the route, so it now
-          // stands directly above the route group instead of belonging to a group
-          // that no longer exists.
-          templateNote !== null
-            ? jsx('div', {
-                className: C.notice + ' ' + C.noticeOk,
-                children: t('templateModelResolved')
-                  + (templateNote.detail === '' ? '' : ' ' + templateNote.detail),
-              })
-            : null,
 
           // The route is one concept — three selects that only mean anything
           // together — so it gets one row and one label instead of three rows.

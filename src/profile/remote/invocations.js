@@ -74,6 +74,8 @@ export const REMOTE_INVOCATIONS = Object.freeze([
   { method: 'subagentsForSession', implementation: 'remoteSubagentsForSession', parameters: [{ name: 'args' }], cancellable: true },
   /** Profile / Perspective / onboarding write for one Workspace. */
   { method: 'savePolicy', implementation: 'remoteSavePolicy', parameters: [{ name: 'args' }] },
+  /** Shared Profile or Perspective Markdown override. */
+  { method: 'savePromptPreset', implementation: 'remoteSavePromptPreset', parameters: [{ name: 'args' }] },
   /** Create or replace one Subagent definition. */
   { method: 'putSubagent', implementation: 'remotePutSubagent', parameters: [{ name: 'args' }] },
   /** Duplicate a definition under a new key. */

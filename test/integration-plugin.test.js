@@ -19,7 +19,7 @@ import { Context } from '@deepseek-ai/cordis';
 import { SettingsForms } from '@deepseek-ai/dsh-settings';
 import { SkillRegistry } from '@deepseek-ai/dsh-skill';
 import { createScope } from '@deepseek-ai/dsh-scope';
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt';
+import { renderPrompt, SystemPrompt } from '@deepseek-ai/dsh-system-prompt';
 import { CommandRuntime } from '@deepseek-ai/dsh-commands';
 import { ToolRuntime } from '@deepseek-ai/dsh-tools';
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry';
@@ -145,6 +145,33 @@ function makeAgent(ctx, cwd = CWD) {
   agent.ctx = agent.scope.ctx;
   return agent;
 }
+
+test('saved prompt presets render literally and match the profile and stance previews', async () => {
+  const profileBody = '## 示例工作原则\n\n保留 `{{example-profile}}`';
+  const stanceBody = '以 `{{example-stance}}` 核对材料。';
+  const { ctx, systemPrompt } = makeComposition({ document: {
+    [SETTINGS_NS]: {
+      schemaVersion: 1,
+      workspaces: { 'ws-1': { onboardingStatus: 'configured', profile: 'litigation', defaultPerspective: 'plaintiff' } },
+      promptOverrides: { profiles: { litigation: profileBody }, perspectives: { litigation: { plaintiff: stanceBody } } },
+    },
+  } });
+  applyPlugin(ctx);
+  await settle();
+  const agent = makeAgent(ctx);
+  ctx.emit('agent/created', { agent });
+  await settle();
+
+  const assembly = await systemPrompt.assemble({ agent, scope: agent });
+  const prompt = renderPrompt(assembly);
+  assert.ok(prompt.includes(profileBody));
+  assert.ok(prompt.includes(stanceBody));
+  assert.ok(prompt.includes('AGENTS.md'));
+  const preview = await ctx.get('workspaceProfile').previewInjection({ workspaceId: 'ws-1' });
+  for (const section of preview.saved.sections) {
+    assert.equal(section.text, assembly.sections.find((entry) => entry.name === section.id)?.text, section.id);
+  }
+});
 
 test('旧技能开关不改变真实宿主 Agent 层或全局层的技能', async () => {
   const { ctx, skills } = makeComposition({ document: {

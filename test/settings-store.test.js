@@ -9,6 +9,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { SettingsConflictError } from '@deepseek-ai/dsh-settings';
 
 import { CompositionStore } from '../src/profile/settings.js';
 import { SETTINGS_NS } from '../src/profile/policy.js';
@@ -31,10 +32,10 @@ function makeProvider(options = {}) {
     },
     mutate: async (ns, ops, expectedRevision) => {
       calls.mutate.push({ ns, ops, expectedRevision });
-      if (options.conflict === true) throw new RevisionConflictError(expectedRevision, revision + 1);
+      if (options.conflict === true) throw new SettingsConflictError(ns, expectedRevision, revision + 1);
       if (options.mutateThrows !== undefined) throw new Error(options.mutateThrows);
       assert.equal(ns, SETTINGS_NS);
-      if (expectedRevision !== revision) throw new RevisionConflictError(expectedRevision, revision);
+      if (expectedRevision !== revision) throw new SettingsConflictError(ns, expectedRevision, revision);
       section = applyOps({ document: section }, ops).document;
       revision += 1;
     },

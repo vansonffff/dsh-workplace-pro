@@ -5,12 +5,14 @@ import {
   IconRightUpOutlineRegular, IconSearchOutlineRegular, Menu, MenuSurface, Tag, useAnchoredPosition, useDismissOnOutsidePointer,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { projectTaskSyncKey } from '../project-board-types.ts'
-import type { ProjectSyncResult, ProjectBoardChange, ProjectCalendarEvent, ProjectFile, ProjectTask, ProjectWorkbench } from '../project-board-types.ts'
+import type { ProjectSyncResult, ProjectBoardChange, ProjectCalendarEvent, ProjectLeadMode, ProjectTask, ProjectWorkbench } from '../project-board-types.ts'
 import type { createProjectBoardApi } from './api.ts'
+import { basename } from './paths.ts'
+import { RuntimeIcon } from './runtime-icon.tsx'
 import { Select } from './profile/index.js'
 
 export const projectPages = [
-  ['home', '首页'], ['calendar', '日程'], ['tasks', '任务'], ['review', '回顾'], ['files', '文件'], ['sessions', '会话'],
+  ['command', '指挥台'], ['sessions-files', '会话与文件'], ['schedule-tasks', '日程与任务'],
 ] as const
 export type ProjectPage = typeof projectPages[number][0]
 
@@ -59,15 +61,16 @@ function agendaItems(tasks: ProjectTask[], events: ProjectCalendarEvent[], sessi
     a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '') || a.title.localeCompare(b.title))
 }
 
-function Block({ title, button, children }: { title: string; button?: ReactNode; children: ReactNode }) {
+export function Block({ title, button, children }: { title: string; button?: ReactNode; children: ReactNode }) {
   return <section className="dsh-cxp-work-section">
     <header><h4>{title}</h4>{button}</header>
     {children}
   </section>
 }
 
-function Entry({ title, meta, onClick, badge }: { title: string; meta?: string; onClick?(): void; badge?: string }) {
+function Entry({ title, meta, onClick, badge, icon }: { title: string; meta?: string; onClick?(): void; badge?: string; icon?: ReactNode }) {
   const inner = <>
+    {icon}
     <span className="dsh-cxp-work-entry-copy">
       <span className="dsh-cxp-work-entry-title">{title}{badge && <Tag tone="neutral" className="dsh-cxp-work-entry-badge">{badge}</Tag>}</span>
       {meta && <small>{meta}</small>}
@@ -89,9 +92,11 @@ interface PageProps {
   tasks: ProjectTask[]
   lead?: string
   leadStatus?: string
+  leadMode: ProjectLeadMode
+  toggleLeadMode(): void
   calendarDate: string
   onCalendarDate(date: string): void
-  sessions: { id: string; title: string; updatedAt?: number }[]
+  sessions: { id: string; title: string; updatedAt?: number; runtimeProvider?: string }[]
   configureLead(id: string, trigger?: HTMLButtonElement): void
   unlinkSession?(id: string): void
   busy: boolean
@@ -103,20 +108,21 @@ interface PageProps {
   editEvent(event?: AgendaItem, date?: string): void
   editReview(): void
   syncEvent(item: AgendaItem): void
-  openFile?(file: ProjectFile): void
+  openFile?(path: string): void
+  openTask?(task: ProjectTask): void
+  acceptTask?(task: ProjectTask): void
+  files: ReactNode
+  newEvent: ReactNode
+  taskList: ReactNode
+  sessionActions: ReactNode
   leadControl: ReactNode
 }
 
 export function WorkbenchPages(props: PageProps) {
   const { page, detail, tasks, lead, changePage, editTask, editEvent, openFile } = props
   const agenda = agendaItems(tasks, detail?.events ?? [], props.sessionName)
-  const upcoming = agenda.filter(item => item.date >= today()).slice(0, 5)
-  const recentFiles = [...(detail?.files ?? [])].filter(file => file.modifiedAt).sort((a, b) =>
-    b.modifiedAt!.localeCompare(a.modifiedAt!)).slice(0, 4)
-  const nextTasks = [...tasks].filter(task => task.state !== 'done').sort((a, b) =>
-    Number(b.state === 'review') - Number(a.state === 'review') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999')).slice(0, 5)
   const visitTask = (task: ProjectTask) => {
-    changePage('tasks')
+    changePage('schedule-tasks')
     if (props.canUpdateTask(task)) editTask(task)
   }
   const visitAgenda = (item: AgendaItem) => {
@@ -124,63 +130,120 @@ export function WorkbenchPages(props: PageProps) {
       const task = tasks.find(row => row.id === item.id && row.teamRoot === item.teamRoot)
       if (task) visitTask(task)
     } else {
-      changePage('calendar')
+      changePage('schedule-tasks')
+      props.onCalendarDate(item.date)
       editEvent(item)
     }
   }
-  const taskDue = (task: ProjectTask) => task.dueDate ? `${dateLabel(task.dueDate)}到期` : undefined
-  const menu = (label: string, to: ProjectPage) => <Button type="button" size="sm" variant="ghost" onClick={() => changePage(to)}>{label}</Button>
 
-  if (page === 'home') return <div className="dsh-cxp-work-home">
-    <Block title="近期截止" button={menu('全部日程', 'calendar')}>
-      {upcoming.length === 0 ? <Empty>{props.detailError ? '日程暂时无法读取' : detail ? '近期暂无日程' : '正在读取日程…'}</Empty>
-        : upcoming.map(item => <Entry key={agendaKey(item)} title={item.title}
-          meta={`${dateLabel(item.date)}${item.time ? ` ${item.time}` : ''} · ${types[item.kind]}`} onClick={() => visitAgenda(item)} />)}
-    </Block>
-    <Block title="待处理" button={menu('全部任务', 'tasks')}>
-      {nextTasks.length ? nextTasks.map(task => <Entry key={`${task.teamRoot ?? ''}:${task.id}`}
-        title={taskTitle(task, props.sessionName)} badge={taskStates[task.state]} meta={taskDue(task)} onClick={() => visitTask(task)} />) : <Empty>暂无待处理任务</Empty>}
-    </Block>
-    <Block title="主会话" button={menu('全部会话', 'sessions')}>
-      {lead && <Entry title={props.sessionName(lead)} meta={props.leadStatus ?? '已设为主会话'} onClick={() => props.openSession(lead)} />}
-      {!lead && <Empty>设置一个主会话，集中处理项目沟通和任务分派。</Empty>}
-      {props.leadControl}
-    </Block>
-    <Block title="最近文件" button={menu('全部文件', 'files')}>
-      {recentFiles.length ? recentFiles.map(file => <Entry key={file.path} title={file.name}
-        meta={activityTime(file.modifiedAt!)} onClick={openFile ? () => openFile(file) : undefined} />)
-        : <Empty>{props.detailError || detail?.fileError || (detail ? '暂无可显示的文件' : '正在读取文件…')}</Empty>}
-    </Block>
+  if (page === 'sessions-files') return <div className="dsh-cxp-work-columns">
+    <ProjectSessions rows={props.sessions} lead={lead} actions={props.sessionActions}
+      open={props.openSession} configureLead={props.configureLead} unlink={props.unlinkSession} busy={props.busy} />
+    <Block title="项目文件">{props.files}</Block>
   </div>
 
-  if (page === 'calendar') return <ProjectCalendar items={agenda} select={visitAgenda}
-    date={props.calendarDate} setDate={props.onCalendarDate} sync={props.syncEvent} results={detail?.syncResults} />
+  if (page === 'schedule-tasks') return <div className="dsh-cxp-work-stack">
+    <Block title="项目日程" button={props.newEvent}>
+      <ProjectCalendar items={agenda} select={visitAgenda} date={props.calendarDate} setDate={props.onCalendarDate}
+        sync={props.syncEvent} results={detail?.syncResults} />
+    </Block>
+    {props.taskList}
+  </div>
 
-  if (page === 'sessions') return <ProjectSessions rows={props.sessions} lead={lead}
-    open={props.openSession} configureLead={props.configureLead} unlink={props.unlinkSession} busy={props.busy} />
-
-  if (page === 'review') {
-    const pending = tasks.filter(task => task.state === 'review')
-    return <>
-      <Block title="待验收" button={<Button type="button" variant="outline" size="sm" onClick={props.editReview}>记录审阅</Button>}>
-        {pending.length ? pending.map(task => <Entry key={`${task.teamRoot ?? ''}:${task.id}`} title={task.title}
-          badge={taskStates[task.state]} meta={taskDue(task)} onClick={() => visitTask(task)} />) : <Empty>暂无待验收事项。任务进入「待验收」状态后会显示在这里。</Empty>}
-      </Block>
-      <Block title="项目动态">
-        {detail?.activity.length ? detail.activity.map(item => {
-          const task = item.kind === 'task' ? tasks.find(row => row.id === item.target) : undefined
-          const event = item.kind === 'calendar' ? agenda.find(row => row.kind !== 'task' && row.id === item.target) : undefined
-          return <Entry key={item.id} title={item.title} meta={activityTime(item.at)} onClick={task ? () => visitTask(task) : event ? () => visitAgenda(event) : undefined} />
-        }) : <Empty>{props.detailError || (detail ? '暂无项目记录' : '正在读取项目记录…')}</Empty>}
-      </Block>
-    </>
+  const upcoming = agenda.filter(item => item.date >= today()).slice(0, 5)
+  const completions = new Map<string, string>()
+  for (const item of detail?.activity ?? []) {
+    if (item.kind === 'task' && item.target && item.title.startsWith('已完成 · ') && !completions.has(item.target)) {
+      completions.set(item.target, item.at)
+    }
   }
-  return null
+  const recent = tasks.filter(task => task.state === 'done').reverse().sort((a, b) =>
+    (completions.get(b.id) ?? '').localeCompare(completions.get(a.id) ?? '')).slice(0, 3)
+  const dispatches = [...tasks.filter(task => task.state === 'review'), ...tasks.filter(task => task.state === 'active'), ...recent]
+  const activity = detail?.activity ?? []
+  const activityEntry = (item: ProjectWorkbench['activity'][number]) => {
+    const task = item.kind === 'task' ? tasks.find(row => row.id === item.target) : undefined
+    const event = item.kind === 'calendar' ? agenda.find(row => row.kind !== 'task' && row.id === item.target) : undefined
+    return <Entry key={item.id} title={item.title} meta={activityTime(item.at)}
+      onClick={task ? () => visitTask(task) : event ? () => visitAgenda(event) : undefined} />
+  }
+  const inLeadMode = props.leadMode === 'lead'
+  return <div className="dsh-cxp-work-stack">
+    <section className="dsh-cxp-work-lead" aria-label="主会话编排">
+      <div className="dsh-cxp-work-lead-copy">
+        <h4>{lead ? props.sessionName(lead) : '主会话'}</h4>
+        {lead ? <div className="dsh-cxp-work-lead-meta">
+          <Tag tone="neutral">{inLeadMode ? '● 任务拆解模式（/lead）' : '○ 一般工作模式（/work）'}</Tag>
+          {props.leadStatus && <span className="dsh-cxp-board-meta">{props.leadStatus}</span>}
+        </div> : <span className="dsh-cxp-board-meta">尚未设置主会话</span>}
+      </div>
+      <div className="dsh-cxp-work-lead-control">
+        {lead && <div className="dsh-cxp-board-actions">
+          <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={props.toggleLeadMode}>
+            {inLeadMode ? '切换至 /work' : '切换至 /lead'}
+          </Button>
+          <Button type="button" size="sm" variant="primary" onClick={() => props.openSession(lead)}>进入主会话 ↗</Button>
+        </div>}
+        {props.leadControl}
+      </div>
+    </section>
+    <Block title="活跃分派流" button={<Button type="button" size="sm" variant="ghost"
+      onClick={() => changePage('schedule-tasks')}>全部任务</Button>}>
+      {dispatches.length ? <div className="dsh-cxp-work-dispatches">{dispatches.map(task => {
+        const title = taskTitle(task, props.sessionName)
+        const carrier = task.dispatchKind === 'subagent' || task.child ? '子代理'
+          : task.dispatchKind === 'session' || task.source === 'delegated' ? '独立会话' : '手动任务'
+        const summary = task.callbackSummary?.replace(/\s+/g, ' ').trim()
+        return <article key={projectTaskSyncKey(task)} className="dsh-cxp-work-dispatch">
+          <div className="dsh-cxp-work-dispatch-row">
+            <div className="dsh-cxp-work-dispatch-title">
+              <RuntimeIcon provider={task.runtimeProvider} />
+              <button type="button" className="dsh-cxp-board-task" onClick={() => visitTask(task)}>{title}</button>
+            </div>
+            <div className="dsh-cxp-work-dispatch-meta">
+              <span className="dsh-cxp-board-meta">{carrier}</span>
+              <Tag tone="neutral">{taskStates[task.state]}</Tag>
+              {task.dueDate && <time className="dsh-cxp-board-meta" dateTime={task.dueDate}>{dateLabel(task.dueDate)}到期</time>}
+            </div>
+            <div className="dsh-cxp-board-actions dsh-cxp-work-dispatch-actions">
+              {props.openTask && (task.sessionId || task.child) && <Button type="button" size="sm" variant="ghost"
+                onClick={() => props.openTask?.(task)}>进入会话</Button>}
+              {task.state === 'review' && props.acceptTask && (task.source !== 'team' || (task.teamRoot && task.revision !== undefined))
+                && <Button type="button" size="sm" variant="outline" disabled={props.busy}
+                  onClick={() => props.acceptTask?.(task)}>通过</Button>}
+            </div>
+          </div>
+          {summary && <p className="dsh-cxp-work-callback" title={summary}>{summary}</p>}
+          {!!task.artifactsJson?.length && <div className="dsh-cxp-work-artifacts" aria-label="产出文件">
+            {task.artifactsJson.map(path => openFile
+              ? <Button type="button" key={path} size="sm" variant="outline" title={path} onClick={() => openFile(path)}>{basename(path)}</Button>
+              : <span key={path} title={path}>{basename(path)}</span>)}
+          </div>}
+        </article>
+      })}</div> : <Empty>暂无进行中、待验收或最近完成的任务。</Empty>}
+    </Block>
+    <div className="dsh-cxp-work-columns dsh-cxp-work-summaries">
+      <Block title="近期截止与日程" button={<Button type="button" size="sm" variant="ghost"
+        onClick={() => changePage('schedule-tasks')}>日程与任务 ↗</Button>}>
+        {upcoming.length === 0 ? <Empty>{props.detailError ? '日程暂时无法读取' : detail ? '近期暂无日程' : '正在读取日程…'}</Empty>
+          : upcoming.map(item => <Entry key={agendaKey(item)} title={item.title}
+            meta={`${dateLabel(item.date)}${item.time ? ` ${item.time}` : ''} · ${types[item.kind]}`} onClick={() => visitAgenda(item)} />)}
+      </Block>
+      <Block title="项目动态与回顾" button={<Button type="button" variant="ghost" size="sm" onClick={props.editReview}>记录审阅</Button>}>
+        {activity.length ? activity.slice(0, 5).map(activityEntry)
+          : <Empty>{props.detailError || (detail ? '暂无项目记录' : '正在读取项目记录…')}</Empty>}
+        {activity.length > 5 && <details className="dsh-cxp-work-history">
+          <summary>查看较早动态</summary>
+          {activity.slice(5).map(activityEntry)}
+        </details>}
+      </Block>
+    </div>
+  </div>
 }
 
-function ProjectSessions({ rows, lead, open, configureLead, unlink, busy }: {
+function ProjectSessions({ rows, lead, open, configureLead, unlink, busy, actions }: {
   rows: PageProps['sessions']; lead?: string; open(id: string): void; configureLead: PageProps['configureLead']
-  unlink?: PageProps['unlinkSession']; busy: boolean
+  unlink?: PageProps['unlinkSession']; busy: boolean; actions: ReactNode
 }) {
   const [query, setQuery] = useState('')
   const [leadOnly, setLeadOnly] = useState(false)
@@ -188,7 +251,7 @@ function ProjectSessions({ rows, lead, open, configureLead, unlink, busy }: {
   const trigger = useRef<HTMLButtonElement | null>(null)
   const needle = query.trim().toLocaleLowerCase()
   const visible = rows.filter(row => (!leadOnly || row.id === lead) && row.title.toLocaleLowerCase().includes(needle))
-  return <Block title="项目会话">
+  return <Block title="项目会话" button={actions}>
     <div className="dsh-cxp-work-toolbar">
       <label className="dsh-cxp-work-search">
         <IconSearchOutlineRegular size={16} />
@@ -204,7 +267,7 @@ function ProjectSessions({ rows, lead, open, configureLead, unlink, busy }: {
       const isLead = row.id === lead
       const time = row.updatedAt && row.updatedAt > 0 ? `更新于 ${activityTime(row.updatedAt)}` : undefined
       return <div className="dsh-cxp-work-action-row" key={row.id}>
-        <Entry title={row.title} badge={isLead ? '主会话' : undefined} meta={time} onClick={() => open(row.id)} />
+        <Entry title={row.title} icon={<RuntimeIcon provider={row.runtimeProvider} />} badge={isLead ? '主会话' : undefined} meta={time} onClick={() => open(row.id)} />
         <Menu open={menu === row.id} onClose={() => setMenu(undefined)} align="end" portal dense
           anchor={<Button type="button" size="sm" variant="ghost" className="dsh-cxp-board-more" aria-label={label} title={label}
             aria-haspopup="menu" aria-expanded={menu === row.id} disabled={busy}

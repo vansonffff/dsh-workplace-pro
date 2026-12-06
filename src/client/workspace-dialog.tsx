@@ -2,17 +2,8 @@
  * The 管理工作区 dialog: the unified workspace-configuration surface of
  * dsh-workplace-pro (merged 2026-10).
  *
- * One dialog, four horizontal tabs (Design System 4.0 §0.7: transparent tab
- * strip, active = text state + accent underline, the strip's bottom rule is
- * the header/content divider):
- *
- *   目录      — the multi-root half: the workspace's own path plus its
- *               additional writable directories (add via the in-page
- *               FolderPicker, remove per row).
- *   配置/技能/子智能体 — the Workspace Composition half (the former
- *               dsh-workspace-profile settings section), pinned to this
- *               dialog's workspace (`fixedWorkspaceId`) with the dialog's tab
- *               strip driving `controlledTab`.
+ * 项目与目录管理项目模式和附加可写目录，规则与技能承接工作区配置，
+ * 编排与执行器管理项目策略及工作区专家模板。
  *
  * 模块开关位于插件设置页。停用模块的 tab 显示提示，已保存的数据保留。
  *
@@ -28,6 +19,7 @@ import { Button, IconCloseOutlineRegular, IconPlusOutlineRegular, IconTrashOutli
 import type { createProjectBoardApi, SpacesApi } from './api.ts'
 import type { ClientWorkspacesService, ClientWorkspaceView } from './context.ts'
 import { ProjectDirectorySettings } from './project-directory-settings.tsx'
+import { ProjectOrchestrationSettings } from './project-orchestration-settings.tsx'
 import { FolderPicker } from './folder-picker.tsx'
 import { basename, samePath } from './paths.ts'
 import {
@@ -37,14 +29,12 @@ import {
   unwrap,
 } from './profile/index.js'
 
-/** The dialog's tabs. `workspace` is the profile half's 配置 panel. */
-type DialogTab = 'dirs' | 'workspace' | 'skills' | 'subagents'
+type DialogTab = 'dirs' | 'rules' | 'orchestration'
 
 const TAB_DEFS: ReadonlyArray<{ id: DialogTab; label: string }> = [
-  { id: 'dirs', label: '目录' },
-  { id: 'workspace', label: '配置' },
-  { id: 'skills', label: '工作区技能' },
-  { id: 'subagents', label: '子智能体' },
+  { id: 'dirs', label: '项目与目录' },
+  { id: 'rules', label: '规则与技能' },
+  { id: 'orchestration', label: '编排与执行器' },
 ]
 
 const FEATURE_LABEL: Record<'profile' | 'multiProject', string> = {
@@ -91,6 +81,8 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
   // When true the in-page folder picker replaces the 目录 tab body.
   const [picking, setPicking] = useState(false)
   const [tab, setTab] = useState<DialogTab>('dirs')
+  const [projectModeRevision, setProjectModeRevision] = useState(0)
+  const [orchestrationVisited, setOrchestrationVisited] = useState(false)
   const [features, setFeatures] = useState<FeatureState | null>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   useEffect(() => { closeButton.current?.focus({ preventScroll: true }) }, [])
@@ -170,7 +162,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
     </div>
   )
 
-  const profilePanel = (controlledTab: 'workspace' | 'skills' | 'subagents'): ReactNode => {
+  const profilePanel = (controlledTab: 'rules' | 'subagents', active: boolean): ReactNode => {
     if (features !== null && features.profile === false) return disabledNotice('profile')
     if (remote === undefined || remote === null) {
       return <div className="dsh-cxp-dialog-empty">Remote 通道不可用，无法读取工作区配置。</div>
@@ -183,6 +175,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
           remote.validateRoute({ provider, model, reasoningEffort }),
         fixedWorkspaceId: workspace.workspaceId,
         controlledTab,
+        active,
       }),
     })
   }
@@ -202,7 +195,8 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
                 <span className="dsh-cxp-root-path">{workspace.path}</span>
               </div>
             </div>
-            {props.projectApi && <ProjectDirectorySettings api={props.projectApi} workspace={workspace} />}
+            {props.projectApi && <ProjectDirectorySettings api={props.projectApi} workspace={workspace}
+              onModeChanged={() => setProjectModeRevision(value => value + 1)} />}
             <div className="dsh-cxp-dialog-section">附加可写目录</div>
             <div className="dsh-cxp-dialog-hint">当前工作区内的会话可读写这些目录。</div>
             {/* 附加目录是连续同类对象：Row 序列（行间 4px），不逐项套 Card。 */}
@@ -275,7 +269,10 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
             {createElement(SectionTabs, {
               tabs: TAB_DEFS.map(def => ({ id: def.id, label: def.label })),
               activeId: tab,
-              onSelect: (next: string) => setTab(next as DialogTab),
+              onSelect: (next: string) => {
+                setTab(next as DialogTab)
+                if (next === 'orchestration') setOrchestrationVisited(true)
+              },
             })}
           </div>
         )}
@@ -290,11 +287,21 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
             />
           ) : (
             <>
-              <div style={{ display: tab === 'dirs' ? undefined : 'none' }}>{dirsTab()}</div>
-              {/* The profile panels stay mounted across tab switches (display,
-                  not unmount): their snapshot, drafts and skill rows are kept. */}
-              <div style={{ display: tab === 'dirs' ? 'none' : undefined }}>
-                {profilePanel(tab === 'dirs' ? 'workspace' : tab)}
+              <div role="tabpanel" id="workspace-profile-panel-dirs" aria-labelledby="workspace-profile-tab-dirs" hidden={tab !== 'dirs'}>
+                {dirsTab()}
+              </div>
+              <div id={tab === 'orchestration' ? 'workspace-profile-panel-rules' : 'workspace-profile-panel-orchestration'} hidden />
+              <div role="tabpanel" id={`workspace-profile-panel-${tab === 'orchestration' ? 'orchestration' : 'rules'}`}
+                aria-labelledby={`workspace-profile-tab-${tab === 'orchestration' ? 'orchestration' : 'rules'}`} hidden={tab === 'dirs'}>
+                <div className="dsh-cxp-dialog-orchestration" hidden={tab !== 'orchestration'}>
+                  {orchestrationVisited && (features?.multiProject === false ? disabledNotice('multiProject')
+                    : props.projectApi ? <ProjectOrchestrationSettings key={projectModeRevision} api={props.projectApi} workspace={workspace} />
+                      : <div className="dsh-cxp-dialog-empty">项目编排服务不可用。</div>)}
+                </div>
+                <div className="dsh-cxp-dialog-profile">
+                  {tab === 'orchestration' && <h4>专家角色模板</h4>}
+                  {profilePanel(tab === 'orchestration' ? 'subagents' : 'rules', tab === 'rules')}
+                </div>
               </div>
             </>
           )}

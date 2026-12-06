@@ -31,6 +31,7 @@
  * @module dsh-workplace-pro/dirs-config
  */
 import { type WorkspaceProjectMode } from './project-board-types.ts';
+import type { ProjectOrchestration, ProjectOrchestrationChange } from './project-board-types.ts';
 /** One workspace's persisted record: main path + additional writable dirs. */
 export interface WorkspaceDirs {
     /** Canonical main workspace directory (the runner's matching anchor). */
@@ -76,6 +77,14 @@ export declare function bindFolderSession(workspaceId: string, folder: string, s
 export declare function unbindFolderSession(workspaceId: string, folder: string, sessionId: string): void;
 export declare function projectFoldersWithRecords(workspaceId: string): string[];
 export declare function projectIdentity(workspaceId: string, folder: string): string;
+export declare function readProjectOrchestration(workspaceId: string, folder: string): ProjectOrchestration;
+export declare function listAllProjectLeads(): {
+    workspaceId: string;
+    folder: string;
+    sessionId: string;
+    leadMode: ProjectOrchestration['leadMode'];
+}[];
+export declare function saveProjectOrchestration(workspaceId: string, folder: string, input: ProjectOrchestrationChange): ProjectOrchestration;
 export declare function registeredProjects(workspaceId: string): {
     id: string;
     folder: string;
@@ -107,6 +116,25 @@ export declare function readProjectRoleKeys(workspaceId: string, folder: string)
 export declare function saveProjectWork<T extends {
     id: string;
 }>(workspaceId: string, folder: string, record: T): void;
+export declare function claimProjectCallback<T>(sessionId: string, requestId: string, summary: string): {
+    workspaceId: string;
+    folder: string;
+    rowId: number;
+    record: T;
+} | undefined;
+export declare function queuedProjectCallbacks<T>(parentId: string): {
+    workspaceId: string;
+    folder: string;
+    rowId: number;
+    record: T;
+}[];
+export declare function readLocatedProjectWork<T>(rowId: number): {
+    workspaceId: string;
+    folder: string;
+    rowId: number;
+    record: T;
+} | undefined;
+export declare function takeQueuedProjectCallback(rowId: number): boolean;
 /**
  * Canonicalize one directory, failing loud when it does not exist.
  * @param label - what the directory is, for the error.

@@ -7,18 +7,17 @@ import type { ClientSlotRegistration, ClientSlotsService, ClientWorkspacesServic
 import type { SplitLayout } from './folder-session-split.tsx'
 import type { FolderSessionNavigation } from './folder-sessions.tsx'
 import { guarded } from './guarded.tsx'
-import { isPathInside, samePath } from './paths.ts'
+import { isPathInside, resolvePath, samePath } from './paths.ts'
 import { ProjectFolderIcon } from './project-folder-icon.tsx'
 import { ProjectModeButtons } from './project-directory-settings.tsx'
 import { Select } from './profile/index.js'
-import { projectPages, WorkbenchSync, WorkbenchEditor, WorkbenchPages, taskTitle, today, type AgendaItem, type ProjectEditor, type ProjectPage } from './project-workbench.tsx'
+import { Block, projectPages, WorkbenchSync, WorkbenchEditor, WorkbenchPages, taskTitle, today, type AgendaItem, type ProjectEditor, type ProjectPage } from './project-workbench.tsx'
 
 const panel = 'dsh-workplace-pro/project-board'
+export const projectFolderStorageKey = (workspaceId: string) => `${panel}:${workspaceId}:folder`
 const states: { id: ProjectTaskState; label: string }[] = [
   { id: 'todo', label: '待开始' }, { id: 'active', label: '进行中' }, { id: 'review', label: '待验收' }, { id: 'done', label: '已完成' },
 ]
-
-const taskStatusFilters = states.filter(state => state.id !== 'todo')
 
 const emptyStore = { subscribe: () => () => {}, getSnapshot: () => undefined }
 type SessionsSnapshot = { byId: Record<string, { displayTitle?: string; updatedAt?: number; running?: boolean; retainedBy?: { mainView?: number } } | undefined> }
@@ -50,8 +49,12 @@ function taskKey(task: ProjectTask): string { return JSON.stringify([task.teamRo
 function getSavedWorkspace(): string { try { return localStorage.getItem(panel) ?? '' } catch { return '' } }
 function folderLabel(folder: string): string { return folder === WORKSPACE_ROOT_FOLDER ? '根目录' : folder }
 function savedProjectPage(id: string): ProjectPage {
-  try { return projectPages.find(row => row[0] === localStorage.getItem(`${panel}:${id}:page`))?.[0] ?? 'home' }
-  catch { return 'home' }
+  try {
+    const saved = localStorage.getItem(`${panel}:${id}:page`)
+    if (saved === 'sessions' || saved === 'files') return 'sessions-files'
+    if (saved === 'calendar' || saved === 'tasks') return 'schedule-tasks'
+    return projectPages.find(row => row[0] === saved)?.[0] ?? 'command'
+  } catch { return 'command' }
 }
 function canUpdateTask(task: ProjectTask) {
   return task.source === 'manual' && !task.implicit && /^[a-zA-Z0-9_-]{8,95}$/.test(task.id)
@@ -171,7 +174,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   const { api, openSession, openChild } = services
   const { workspaceId } = workspace
   const [data, setData] = useState<ProjectBoardSnapshot>()
-  const folderStorageKey = `${panel}:${workspaceId}:folder`
+  const folderStorageKey = projectFolderStorageKey(workspaceId)
   const [folder, setFolder] = useState<string | undefined>(() => {
     if (targetPath !== undefined) return undefined
     try { return localStorage.getItem(folderStorageKey) ?? '' } catch { return '' }
@@ -210,7 +213,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   const currentFolder = current?.folder ?? folder ?? ''
   const projectId = current?.projectId
   const page = projectId && pageState?.id === projectId ? pageState.page
-    : projectId && targetPath === undefined && data?.settings?.mode !== 'single' ? savedProjectPage(projectId) : 'home'
+    : projectId && targetPath === undefined && data?.settings?.mode !== 'single' ? savedProjectPage(projectId) : 'command'
   const detail = projectId === loaded?.id ? loaded?.value : undefined
   const detailError = projectId === loaded?.id ? loaded?.error : undefined
   const changePage = (next: ProjectPage) => {
@@ -262,7 +265,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
     const read = async () => {
       try {
         const snapshot = await api.read(workspaceId, currentFolder, false)
-        if (active) { setData(snapshot); setReadError(undefined) }
+        if (active && !mutation.current) { setData(snapshot); setReadError(undefined) }
       } catch (error) {
         if (active) setReadError(errorMessage(error))
       } finally {
@@ -279,7 +282,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
     if (registerOpen) registerForm.current?.querySelector<HTMLElement>('[aria-haspopup="listbox"]')?.focus()
   }, [registerOpen])
   useEffect(() => {
-    if (!projectId || current?.missing || page === 'sessions' || (page === 'files' && services.renderFiles)) return
+    if (!projectId || current?.missing || page === 'sessions-files') return
     let active = true
     void api.detail(workspaceId, projectId).then(value => {
       if (active) setLoaded({ id: projectId, value })
@@ -287,7 +290,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
       if (active) setLoaded({ id: projectId, error: errorMessage(error) })
     })
     return () => { active = false }
-  }, [api, workspaceId, projectId, page, reload, current?.missing, services.renderFiles])
+  }, [api, workspaceId, projectId, page, reload, current?.missing])
 
   const change = async (action: ProjectBoardChange | { action: 'unlink'; sessionId: string }) => {
     if (mutation.current || !current) return false
@@ -304,6 +307,10 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
         result = await api.change(workspaceId, current.path, action)
       }
       if (!mounted.current) return false
+      const orchestration = result.orchestration
+      if (orchestration) setData(snapshot => snapshot && ({
+        ...snapshot, folders: snapshot.folders.map(folder => folder.path === current.path ? { ...folder, ...orchestration } : folder),
+      }))
       setMode(undefined)
       setEditor(undefined)
       if (result.folder !== undefined) selectFolder(result.folder)
@@ -388,6 +395,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
     if (result.ok) summary.targets.add(result.method === 'calendar' ? 'Apple 日历' : '滴答清单')
     taskSyncResults.set(result.item, summary)
   }
+  const sessionRuntimes = new Map(tasks.flatMap(task => task.sessionId && task.runtimeProvider ? [[task.sessionId, task.runtimeProvider] as const] : []))
   const lead = current.lead
   const leadRuntime = lead ? statuses?.get(lead) : undefined
   const leadStatus = leadRuntime?.pendingInteraction !== undefined ? '待处理'
@@ -400,8 +408,8 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   }
   const leadMeta = [current.teamEnabled && '官方 Team 已启用', current.strictRoles && '限工作区角色'].filter(Boolean).join(' · ')
   const notice = actionError || readError || current.teamError
-  const editTask = (task?: ProjectTask) => { setMode(undefined); setEditor({ kind: 'task', id: task?.id ?? crypto.randomUUID(), task }) }
-  const editEvent = (event?: AgendaItem, date?: string) => { setMode(undefined); setEditor({ kind: 'event', id: event?.id ?? crypto.randomUUID(), event, date }) }
+  const editTask = (task?: ProjectTask) => { setMode(undefined); setSyncing(undefined); setEditor({ kind: 'task', id: task?.id ?? crypto.randomUUID(), task }) }
+  const editEvent = (event?: AgendaItem, date?: string) => { setMode(undefined); setSyncing(undefined); setEditor({ kind: 'event', id: event?.id ?? crypto.randomUUID(), event, date }) }
   const openProjectFile = (path: string) => {
     preview.current?.abort()
     const controller = new AbortController()
@@ -410,9 +418,18 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
       if (!controller.signal.aborted) setActionError(errorMessage(reason))
     })
   }
+  const openTask = (task: ProjectTask) => {
+    try {
+      if (task.child && services.openChild) services.openChild(task.child)
+      else if (task.sessionId && current.members.includes(task.sessionId)) openSession(task.sessionId)
+    } catch (error) { setActionError(errorMessage(error)) }
+  }
+  const newSession = <Button type="button" variant="primary" size="sm" icon={<IconPlusOutlineRegular />}
+    disabled={busy || !data.canCreate} onClick={() => void change({ action: 'new-session' })}>新建会话</Button>
   const leadControl = <div className="dsh-cxp-board-actions dsh-cxp-work-lead-actions">
     <Button type="button" size="sm" variant="ghost" disabled={busy || current.members.length === 0} onClick={event => configureLead(lead, event.currentTarget)}>{lead ? '配置主会话' : '设置主会话'}</Button>
     {lead && !current.teamEnabled && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void change({ action: 'enable-team' })}>启用官方 Team</Button>}
+    {page === 'command' && newSession}
     {leadMeta && <span className="dsh-cxp-board-meta">{leadMeta}</span>}
   </div>
   return <div className={`dsh-cxp-board-layout${settings?.mode === 'single' ? ' dsh-cxp-board-single' : ''}`}>
@@ -452,22 +469,9 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
             <ProjectFolderIcon size={24} />
             <div><h3>{settings?.mode === 'single' ? workspace.title : folderLabel(current.folder)}</h3><p>{current.members.length} 个项目会话</p></div>
           </div>
-          <div className="dsh-cxp-board-actions">
-            {current.missing ? <Button type="button" variant="outline" disabled={busy} onClick={event => {
-              setMember(''); openForm('reattach', event.currentTarget)
-            }}>重新关联目录</Button> :
-              page === 'sessions' ? <>
-                {settings?.mode !== 'single' && <Button type="button" variant="outline" disabled={busy} onClick={event => {
-                  setMember(''); openForm('bind', event.currentTarget)
-                }}>关联会话</Button>}
-                <Button type="button" variant="primary" icon={<IconPlusOutlineRegular />} disabled={busy || !data.canCreate} onClick={() => void change({ action: 'new-session' })}>新建会话</Button>
-              </> : page === 'calendar'
-                ? <Button type="button" variant="primary" disabled={busy} icon={<IconPlusOutlineRegular />} onClick={() => editEvent(undefined, calendarDate)}>新建日程</Button>
-                : page === 'home' ? <Button type="button" variant="primary" icon={<IconPlusOutlineRegular />}
-                  disabled={busy || !data.canCreate} onClick={() => void change({ action: 'new-session' })}>新建会话</Button>
-                : page === 'tasks' && tasks.length > 0 && <Button type="button" variant="primary" disabled={busy || !projectId} icon={<IconPlusOutlineRegular />}
-                    onClick={() => { changePage('tasks'); editTask() }}>新建任务</Button>}
-          </div>
+          {current.missing && <Button type="button" variant="outline" disabled={busy} onClick={event => {
+            setMember(''); openForm('reattach', event.currentTarget)
+          }}>重新关联目录</Button>}
         </div>
         {!current.missing && <ProjectPageTabs page={page} busy={busy} onChange={changePage} />}
       </div>
@@ -517,20 +521,35 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
         {syncing && projectId && <WorkbenchSync key={JSON.stringify([syncing.item, syncing.teamRoot, syncing.id])} item={syncing}
           api={api} scope={{ workspaceId, projectId }} busy={busy} close={() => setSyncing(undefined)} change={change}
           results={detail?.syncResults} />}
-        {!current.missing && page === 'files' && services.renderFiles?.(workspace, current, openProjectFile)}
-        {!current.missing && page !== 'tasks' && page !== 'files' && <WorkbenchPages key={projectId ?? currentFolder} page={page} detail={detail} detailError={detailError}
+        {!current.missing && <WorkbenchPages key={projectId ?? currentFolder} page={page} detail={detail} detailError={detailError}
           tasks={tasks} lead={lead} leadStatus={leadStatus} busy={busy}
+          leadMode={current.leadMode ?? 'work'}
+          toggleLeadMode={() => void change({ action: 'configure-orchestration', leadMode: current.leadMode === 'lead' ? 'work' : 'lead' })}
           calendarDate={calendarDate} onCalendarDate={setCalendarDate}
-          sessions={current.members.map(id => ({ id, title: sessionName(id), updatedAt: sessions?.[id]?.updatedAt }))}
+          sessions={current.members.map(id => ({
+            id, title: sessionName(id), updatedAt: sessions?.[id]?.updatedAt, runtimeProvider: sessionRuntimes.get(id),
+          }))}
           configureLead={configureLead} unlinkSession={services.unlinkSession && settings?.mode === 'multiple'
             ? id => void change({ action: 'unlink', sessionId: id }) : undefined}
-          sessionName={sessionName} openSession={openSession}
+          sessionName={sessionName} openSession={openSession} openTask={openTask}
+          acceptTask={task => void change({ action: 'state', id: task.id, state: 'done', revision: task.revision, teamRoot: task.teamRoot })}
           changePage={changePage} editTask={editTask} canUpdateTask={canUpdateTask} editEvent={editEvent}
-          editReview={() => setEditor({ kind: 'review', id: crypto.randomUUID() })}
+          editReview={() => { setMode(undefined); setSyncing(undefined); setEditor({ kind: 'review', id: crypto.randomUUID() }) }}
           leadControl={leadControl}
           syncEvent={item => { setEditor(undefined); setSyncing({ ...item, item: 'event' }) }}
-          openFile={services.openFile ? file => openProjectFile(file.path) : undefined} />}
-        {!current.missing && page === 'tasks' && <>
+          openFile={services.openFile ? path => openProjectFile(resolvePath(current.path, path)) : undefined}
+          files={page === 'sessions-files' ? services.renderFiles?.(workspace, current, openProjectFile) : undefined}
+          sessionActions={<div className="dsh-cxp-board-actions">
+            {settings?.mode !== 'single' && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={event => {
+              setMember(''); openForm('bind', event.currentTarget)
+            }}>关联会话</Button>}
+            {newSession}
+          </div>}
+          newEvent={<Button type="button" size="sm" variant="primary" disabled={busy} icon={<IconPlusOutlineRegular />}
+            onClick={() => editEvent(undefined, calendarDate)}>新建日程</Button>}
+          taskList={page === 'schedule-tasks' && <Block title="项目任务" button={<Button type="button" size="sm" variant="primary"
+            disabled={busy || !projectId || editor?.kind === 'task'} icon={<IconPlusOutlineRegular />}
+            onClick={() => editTask()}>新建任务</Button>}>
         {tasks.length > 0 && <section className="dsh-cxp-board-progress">
           <div className="dsh-cxp-board-progress-heading"><h4>完成进度</h4><span><strong>{counts.done}</strong> / {tasks.length}</span></div>
           <progress aria-label="任务完成进度" value={counts.done} max={tasks.length} />
@@ -541,13 +560,11 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
         </section>}
         {tasks.length > 0 && <div className="dsh-cxp-work-scope" role="group" aria-label="任务状态筛选">
           <button type="button" aria-pressed={taskFilter === 'all'} onClick={() => setTaskFilter('all')}>全部</button>
-          {taskStatusFilters.map(state => <button type="button" key={state.id} aria-pressed={taskFilter === state.id}
+          {states.map(state => <button type="button" key={state.id} aria-pressed={taskFilter === state.id}
             onClick={() => setTaskFilter(state.id)}>{state.label}</button>)}
         </div>}
         {tasks.length === 0 ? <div className="dsh-cxp-board-empty">
           <IconFlatListOutlineRegular size={24} /><p>暂无项目任务。可新建任务来跟进项目事项。</p>
-          <Button type="button" variant="primary" disabled={busy || !projectId || editor?.kind === 'task'}
-            icon={<IconPlusOutlineRegular />} onClick={() => editTask()}>新建任务</Button>
         </div> : !visibleTasks.length ? <p className="dsh-cxp-work-empty">当前状态下暂无任务</p> : <div className="dsh-cxp-board-table-scroll"><table className="dsh-cxp-board-table">
           <thead><tr><th scope="col">任务</th><th className="dsh-cxp-board-model-column" scope="col">模型</th>
             <th className="dsh-cxp-board-due-column" scope="col">到期日</th><th className="dsh-cxp-board-state-column" scope="col">状态</th>
@@ -594,7 +611,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
             </td></tr>
           })}</tbody>
         </table></div>}
-        </>}
+        </Block>} />}
       </div>
     </div>
   </div>

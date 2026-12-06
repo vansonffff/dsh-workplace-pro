@@ -105,7 +105,8 @@ describe('the volatile feature gate', () => {
     expect(provided.has('workspaceDirs')).toBe(true)
     // The profile half's ensureReady hook and the multi half's reminder fold.
     expect(listeners('agent/pre-step')).toHaveLength(2)
-    expect(listeners('agent/created')).toHaveLength(1)
+    expect(listeners('agent/created')).toHaveLength(2)
+    expect(listeners('session/event')).toHaveLength(1)
   })
 
   it('keeps the multi-root half unmounted when features.multiProject is false', () => {
@@ -116,15 +117,16 @@ describe('the volatile feature gate', () => {
     // Only the profile half's pre-step hook mounts.
     expect(listeners('agent/pre-step')).toHaveLength(1)
     expect(listeners('agent/created')).toHaveLength(1)
+    expect(listeners('session/event')).toHaveLength(0)
   })
 
   it('keeps the profile half unmounted when features.profile is false', () => {
     const { ctx, routes, listeners } = fakeCtx()
     apply(ctx, configWith(false, true))
     expect(routes).toContain('/codex-project/api/ping')
-    // No profile Agent hooks; only the multi half's reminder fold remains.
+    // 多目录独立挂载编排回流与工作区提示。
     expect(listeners('agent/pre-step')).toHaveLength(1)
-    expect(listeners('agent/created')).toHaveLength(0)
+    expect(listeners('agent/created')).toHaveLength(1)
   })
 
   it('applies a volatile flip live: withdraw on off, remount on on', () => {

@@ -6,7 +6,8 @@
  * @module dsh-workplace-pro/client/api
  */
 
-import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectWorkbench } from '../project-board-types.ts'
+import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectLeadMode, ProjectOrchestration, ProjectWorkbench } from '../project-board-types.ts'
+import { notifyProjectLeadsChanged } from './lead-session-mark.tsx'
 
 /** A failed dirs call: HTTP status plus the host's error message. */
 export class SpacesApiError extends Error {
@@ -181,12 +182,17 @@ export function createProjectBoardApi(base = '/codex-project/api') {
       const query = new URLSearchParams(dida ? { ...dida, didaTargets: '1' } : { calendarTargets: '1' })
       return request(base, 'GET', `${path}?${query}`)
     },
+    leads(): Promise<{ [sessionId: string]: ProjectLeadMode }> {
+      return request<{ leads: { [sessionId: string]: ProjectLeadMode } }>(base, 'GET', `${path}?leads=1`).then(res => res.leads ?? {})
+    },
     read(workspaceId: string, folder: string, models: boolean): Promise<ProjectBoardSnapshot> {
       const query = new URLSearchParams({ workspaceId, folder, models: models ? '1' : '0' })
       return request(base, 'GET', `${path}?${query}`)
     },
-    change(workspaceId: string, projectPath: string, action: ProjectBoardChange): Promise<{ sessionId?: string; folder?: string }> {
-      return request(base, 'POST', path, { workspaceId, path: projectPath, ...action })
+    async change(workspaceId: string, projectPath: string, action: ProjectBoardChange): Promise<{ sessionId?: string; folder?: string; orchestration?: ProjectOrchestration }> {
+      const result = await request<{ sessionId?: string; folder?: string; orchestration?: ProjectOrchestration }>(base, 'POST', path, { workspaceId, path: projectPath, ...action })
+      if (action.action === 'lead' || action.action === 'configure-orchestration') notifyProjectLeadsChanged()
+      return result
     },
   }
 }

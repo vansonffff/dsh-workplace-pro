@@ -6,7 +6,8 @@ export declare function ProjectModeButtons({ value, busy, select }: {
     busy: boolean;
     select(mode: WorkspaceProjectMode): void;
 }): import("react").JSX.Element;
-export declare function ProjectDirectorySettings({ api, workspace }: {
+export declare function ProjectDirectorySettings({ api, workspace, onModeChanged }: {
     api: ReturnType<typeof createProjectBoardApi>;
     workspace: ClientWorkspaceView;
+    onModeChanged?(): void;
 }): import("react").JSX.Element;

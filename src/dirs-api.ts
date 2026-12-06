@@ -51,6 +51,8 @@ import { openPathRequest, type PathOpener } from './open-path.ts'
  *                                              fenced (bounded file count + total bytes)
  *
  *  - GET/POST /codex-project/api/folder-sessions → native Session bindings for a registered Workspace directory
+ *  - GET /codex-project/api/project-board → 项目总览或工作台，含编排配置
+ *  - POST /codex-project/api/project-board (configure-orchestration) → 更新项目编排配置
  *
  * Errors: 400 for invalid input (bad shape, missing dir, unknown workspace
  * cannot be resolved from the registry), 403 for a path outside a project's
@@ -121,7 +123,7 @@ function parsePut(body: unknown): { workspaceId: string; dirs: string[] } {
 
 /** 可信权限根来源；仅由 host 传入，不能从 HTTP JSON 获取。 */
 export interface DirsApiAuthority {
-  projectBoard?: Pick<ProjectBoardHost, 'read' | 'change' | 'detail' | 'calendarTargets'>
+  projectBoard?: Pick<ProjectBoardHost, 'read' | 'change' | 'detail' | 'calendarTargets' | 'leadsSummary'>
   sessionCwds?: () => readonly string[]
   createFolderSession?: (workspaceId: string, path: string) => Promise<string>
   /** 仅供宿主/测试注入，绝不读取 HTTP JSON 内的 opener。 */
@@ -249,6 +251,7 @@ export async function dirsApi(
       if (!board) return json(503, { ok: false, error: '项目总览服务尚未加载' })
       if (method === 'GET') {
         const query = new URL(pathname, 'http://127.0.0.1').searchParams
+        if (query.get('leads') === '1') return ok({ leads: board.leadsSummary() })
         const projectId = query.get('projectId')
         if (query.get('calendarTargets') === '1') return ok({ targets: await board.calendarTargets() })
         if (query.get('didaTargets') === '1' && projectId !== null) {

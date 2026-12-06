@@ -127,6 +127,26 @@ const PERSPECTIVE_FILES = Object.freeze(
   ),
 );
 
+/** The bundled and locally saved versions of one Profile or Perspective body. */
+export function readPromptPreset(texts, overrides, profile, perspective = 'none') {
+  const isProfile = perspective === 'none';
+  const builtIn = isProfile ? texts?.profiles?.[profile] : texts?.perspectives?.[profile]?.[perspective];
+  const override = isProfile ? overrides?.profiles?.[profile] : overrides?.perspectives?.[profile]?.[perspective];
+  return { builtIn: builtIn ?? '', override: typeof override === 'string' ? override : null };
+}
+
+/** Expose the existing vocabulary's editable bodies without exposing raw settings. */
+export function projectPromptPresets(texts, overrides) {
+  return {
+    ready: Object.keys(texts?.profiles ?? {}).length > 0,
+    profiles: Object.fromEntries(PROFILE_IDS.map((profile) => [profile, readPromptPreset(texts, overrides, profile)])),
+    perspectives: Object.fromEntries(Object.entries(PERSPECTIVE_FILES).map(([profile, ids]) => [
+      profile,
+      Object.fromEntries(ids.map((id) => [id, readPromptPreset(texts, overrides, profile, id)])),
+    ])),
+  };
+}
+
 /**
  * Load every Profile and Perspective body from the package.
  *
@@ -191,9 +211,10 @@ async function readText(path, logger) {
  * @param {boolean} input.configured - whether the user actually saved a policy.
  * @param {any} [input.workspace] - the Workspace projection, for the title.
  * @param {{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>>, shared?: { legalWritingStyle?: string } }} input.texts - loaded bodies.
+ * @param {any} [input.promptOverrides] - installation-wide Markdown overrides.
  * @returns {string} the section text, or `''`.
  */
-export function composeProfileSection({ policy, configured, workspace, texts }) {
+export function composeProfileSection({ policy, configured, workspace, texts, promptOverrides }) {
   if (policy === undefined || configured !== true) return '';
 
   const parts = [];
@@ -206,10 +227,9 @@ export function composeProfileSection({ policy, configured, workspace, texts }) 
     `## 当前工作区\n\n工作区：${title}\n类型（Profile）：${PROFILE_LABELS[policy.profile] ?? policy.profile}`,
   );
 
-  const profileBody = texts?.profiles?.[policy.profile];
-  if (typeof profileBody === 'string' && profileBody !== '') {
-    parts.push(profileBody);
-  }
+  const profileBody = readPromptPreset(texts, promptOverrides, policy.profile);
+  const body = profileBody.override ?? profileBody.builtIn;
+  if (body !== '') parts.push(body);
 
   // Conditional writing guidance shares the Profile gate, cache and precedence.
   // The model decides applicability; prompt assembly does not classify tasks.
@@ -271,9 +291,10 @@ export function composeProfileSection({ policy, configured, workspace, texts }) 
  * @param {boolean} input.configured - whether the user actually saved a policy.
  * @param {string|undefined} input.override - the session's `/perspective` override, if any.
  * @param {{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>> }} input.texts - loaded bodies.
+ * @param {any} [input.promptOverrides] - installation-wide Markdown overrides.
  * @returns {string} the section text, or `''`.
  */
-export function composePerspectiveSection({ policy, configured, override, texts }) {
+export function composePerspectiveSection({ policy, configured, override, texts, promptOverrides }) {
   if (policy === undefined || configured !== true) return '';
 
   const profile = policy.profile;
@@ -295,10 +316,9 @@ export function composePerspectiveSection({ policy, configured, override, texts 
 
   const parts = [`## 当前立场\n\n${label}（来源：${source}）`];
 
-  const body = texts?.perspectives?.[profile]?.[perspective];
-  if (typeof body === 'string' && body !== '') {
-    parts.push(body);
-  }
+  const stance = readPromptPreset(texts, promptOverrides, profile, perspective);
+  const body = stance.override ?? stance.builtIn;
+  if (body !== '') parts.push(body);
 
   parts.push(
     '> 立场是**本次工作的观察位置**，不是已核实的事实，也不改变任何事实认定要求。' +
@@ -380,7 +400,7 @@ export class ProfileRuntime {
   /**
    * @param {object} deps - dependencies.
    * @param {{ profiles: Record<string,string>, perspectives: Record<string, Record<string,string>> }} deps.texts - loaded bodies.
-   * @param {(agent: any) => { policy: any, configured: boolean, workspace: any }} deps.resolveFor - synchronous policy resolution per Agent.
+   * @param {(agent: any) => { policy: any, configured: boolean, workspace: any, promptOverrides?: any }} deps.resolveFor - synchronous policy resolution per Agent.
    * @param {(agent: any) => (string|undefined)} [deps.overrideFor] - synchronous per-Agent session Perspective override.
    * @param {{ warn: Function }} [deps.logger] - diagnostics sink.
    */
@@ -484,6 +504,7 @@ export class ProfileRuntime {
       systemPrompt.section({
         name: PROFILE_SECTION_NAME,
         order: PROFILE_SECTION_ORDER,
+        interpolate: false,
         text: (context) => this.textFor(context),
       }),
     );
@@ -491,6 +512,7 @@ export class ProfileRuntime {
       systemPrompt.section({
         name: PERSPECTIVE_SECTION_NAME,
         order: PERSPECTIVE_SECTION_ORDER,
+        interpolate: false,
         text: (context) => this.perspectiveTextFor(context),
       }),
     );

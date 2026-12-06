@@ -19,7 +19,6 @@ import { profileSource } from './helpers/profile-source.js';
  */
 
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -1705,161 +1704,38 @@ function dialogSource() {
   return slice;
 }
 
-/**
- * The `deepseek-official` model ids the local DSH installation declares.
- *
- * The catalogue is read at test time rather than copied into this file: a copy
- * would keep passing after the installation renamed a model, which is exactly
- * the failure the route preflight would then report in the browser.
- *
- * @returns {Promise<string[]|null>} the ids, or `null` when no local install is readable.
- */
-async function installationDeepSeekModelIds() {
-  let here;
-  try {
-    here = fileURLToPath(import.meta.url);
-  } catch {
-    return null;
-  }
-  const candidates = [
-    // A checkout of the DSH installation, when one is named.
-    process.env.DSH_CHECKOUT
-      ? path.join(process.env.DSH_CHECKOUT, 'node_modules', '@deepseek-ai', 'dsh-llm-deepseek', 'lib', 'index.js')
-      : null,
-    // The platform packages this repository links for its tests, and the two
-    // places a working installation actually keeps them: the global npm prefix
-    // and the DSH home's own profile node_modules.
-    path.join(path.dirname(here), '..', 'node_modules', '@deepseek-ai', 'dsh-llm-deepseek', 'lib', 'index.js'),
-    path.join(path.dirname(here), '..', '..', '..', '.npm-global', 'lib', 'node_modules', '@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-llm-deepseek', 'lib', 'index.js'),
-    path.join(process.env.HOME ?? '', '.dsh', 'profiles', 'node_modules', '@deepseek-ai', 'dsh-llm-deepseek', 'lib', 'index.js'),
-  ].filter((candidate) => candidate !== null);
-  for (const candidate of candidates) {
-    try {
-      const text = await readFile(candidate, 'utf8');
-      const ids = [...text.matchAll(/id: "(deepseek-[a-z0-9-]+)"/g)].map((match) => match[1]);
-      if (ids.length > 0) return [...new Set(ids)];
-    } catch {
-      // Try the next candidate; `null` is reported as "covered by the live
-      // preflight" rather than as a failure of the template.
-    }
-  }
-  return null;
-}
-
-test('a template is a form preset, never a stored definition', () => {
+test('all role templates clear any previously selected model route', () => {
+  const { templateFormPatch, subagentFormPayload } = loadBundle().exports;
   const list = templates();
-  assert.ok(list.length > 0, 'there is at least one template');
+  assert.deepEqual(Array.from(list, (template) => [template.key, template.name]), [
+    ['code-architect', '规划师'],
+    ['coding', '主力码农'],
+    ['code-expert', '复合校验'],
+    ['assist', '律师助理'],
+    ['reviewer', '诉讼合伙人'],
+  ]);
+
   for (const template of list) {
-    // `id` here names the *template* in the dropdown. The definition's id is the
-    // Host's to assign, asserted where it matters: the form patch must not carry
-    // one, or "create from template" would become an edit.
-    assert.match(template.id, /^[a-z0-9][a-z0-9-]{0,63}$/, 'a template id is a stable, addressable name');
-    assert.equal('enabled' in template, false, `${template.id}: enabled is the user's answer, not a preset's`);
-    assert.match(template.key, /^[a-z0-9][a-z0-9-]{0,63}$/, `${template.id}: key must satisfy the Host's key grammar`);
-    assert.ok(template.name.trim() !== '', `${template.id}: name is required by createDefinition`);
-    assert.ok(template.description.trim() !== '', `${template.id}: description is what the model reads when choosing`);
-    assert.ok(template.label.trim() !== '', `${template.id}: label is what the dropdown shows`);
-    // Every preset runs on `spawn`. Since 0.6.1 the editor has no 执行方式 control,
-    // so a template naming `codex` could not be produced by any path the user has —
-    // this is the assertion that fails if one comes back through a data edit alone.
-    assert.equal(template.backend, 'spawn', `${template.id}: no preset names a backend the editor cannot produce`);
-    // A spawn template either writes a fixed route down or asks the live catalog
-    // for one. Anything else would be a template that cannot be saved.
-    const fixed = typeof template.model === 'string' && typeof template.provider === 'string';
-    const bySpec = typeof template.modelSpec === 'string' && template.modelSpec.trim() !== '';
-    assert.ok(fixed || bySpec, `${template.id}: a spawn template must fix its route or name a model spec`);
-    assert.equal(fixed && bySpec, false, `${template.id}: a template must not both fix a route and name a spec`);
+    assert.ok(template.description.trim());
+    assert.ok(template.instructions.trim());
+    assert.equal(template.backend, 'spawn');
+    assert.equal(template.id, template.key);
+    for (const field of ['provider', 'model', 'modelSpec', 'reasoningEffort']) {
+      assert.equal(Object.hasOwn(template, field), false, template.key + ' ' + field);
+    }
+
+    const patch = templateFormPatch(template);
+    const form = { provider: 'before', model: 'before', reasoningEffort: 'high', enabled: false, ...patch };
+    assert.equal(form.provider, '');
+    assert.equal(form.model, '');
+    assert.equal(form.reasoningEffort, '');
+    assert.equal(form.enabled, false);
+
+    const submitted = subagentFormPayload({ ...form, provider: 'chosen-provider', model: 'chosen-model' }, true, false);
+    assert.equal(submitted.provider, 'chosen-provider');
+    assert.equal(submitted.model, 'chosen-model');
+    assert.equal(submitted.reasoningEffort, undefined);
   }
-  const ids = list.map((template) => template.id);
-  // JSON round-trip: the bundle runs in its own vm realm, so its arrays fail
-  // `deepEqual` on prototype identity rather than on content.
-  assert.deepEqual(JSON.parse(JSON.stringify(ids)), [...new Set(ids)], 'template ids are unique');
-});
-
-test('the configured templates keep the routes they were given', () => {
-  const list = templates();
-  const reviewer = list.find((template) => template.id === 'reviewer');
-  const assist = list.find((template) => template.id === 'assist');
-  const coding = list.find((template) => template.id === 'coding');
-  const expert = list.find((template) => template.id === 'code-expert');
-  const architect = list.find((template) => template.id === 'code-architect');
-  assert.ok(reviewer !== undefined, 'the independent reviewer template exists');
-  assert.ok(assist !== undefined, 'the legal assistant template exists');
-  assert.ok(coding !== undefined, 'the coding template exists');
-  assert.ok(expert !== undefined, 'the 代码专家 template exists');
-  assert.ok(architect !== undefined, 'the code-architect template exists');
-
-  assert.deepEqual(
-    { key: reviewer.key, name: reviewer.name, backend: reviewer.backend, provider: reviewer.provider, model: reviewer.model, effort: reviewer.reasoningEffort },
-    { key: 'reviewer', name: '诉讼合伙人', backend: 'spawn', provider: 'kimi-coding', model: 'k3', effort: 'max' },
-  );
-  // `deepseek-flash` is the model id; "DeepSeek-V41-Flash" is only its display
-  // name. Writing the display name in a template is the mistake this pins down:
-  // it looks right on the Models page and then fails the preflight.
-  assert.deepEqual(
-    { key: assist.key, name: assist.name, backend: assist.backend, provider: assist.provider, model: assist.model, effort: assist.reasoningEffort },
-    { key: 'assist', name: '律师助理', backend: 'spawn', provider: 'deepseek-official', model: 'deepseek-flash', effort: 'max' },
-  );
-  assert.deepEqual(
-    { key: coding.key, name: coding.name, backend: coding.backend, provider: coding.provider, model: coding.model, effort: coding.reasoningEffort },
-    { key: 'coding', name: '主力码农', backend: 'spawn', provider: 'deepseek-official', model: 'deepseek-flash', effort: 'max' },
-  );
-  assert.deepEqual(
-    { key: expert.key, name: expert.name, backend: expert.backend, provider: expert.provider, model: expert.model, effort: expert.reasoningEffort },
-    { key: 'code-expert', name: '复合校验', backend: 'spawn', provider: 'kimi-coding', model: 'k3', effort: 'max' },
-  );
-  assert.equal(expert.modelSpec, undefined, 'a fixed route, not a spec to resolve');
-  // The planner stays on spawn, and its model is a **spec**, never an id: the
-  // real provider/model of "GPT-6.1 Sol" is not knowable from source, so writing
-  // one here would be the hard-coding the plan forbids.
-  assert.equal(architect.name, '规划师');
-  assert.match(architect.description, /拆解任务、依赖与风险/);
-  assert.match(coding.description, /主要工程实现/);
-  assert.match(expert.instructions, /正常与反例/);
-  assert.match(assist.description, /搜索、整理.*OCR/);
-  assert.match(reviewer.description, /最终专业复核/);
-  assert.equal(architect.backend, 'spawn');
-  assert.equal(architect.model, undefined, 'the architect template must not hard-code a model id');
-  assert.equal(architect.provider, undefined, 'the architect template must not hard-code a provider id');
-  assert.equal(architect.modelSpec, 'GPT-6.1 Sol');
-  assert.equal(architect.reasoningEffort, 'high');
-});
-
-test('a template route names a model the installation actually declares', async () => {
-  const ids = await installationDeepSeekModelIds();
-  if (ids === null) return; // no local catalogue to read; the live preflight still covers it
-  for (const template of templates()) {
-    if (template.provider !== 'deepseek-official') continue;
-    assert.ok(ids.includes(template.model),
-      `${template.id}: "${template.model}" is not one of the deepseek-official model ids (${ids.join(', ')})`);
-  }
-});
-
-test('applying a template overwrites the fields it owns and nothing else', () => {
-  const entry = loadBundle();
-  const patch = entry.exports.templateFormPatch;
-  assert.equal(typeof patch, 'function', 'the bundle exports the form patch builder');
-  const assist = templates().find((template) => template.id === 'assist');
-  const result = patch(assist);
-
-  assert.deepEqual(JSON.parse(JSON.stringify(result)), {
-    backend: 'spawn',
-    key: 'assist',
-    name: '律师助理',
-    description: assist.description,
-    provider: 'deepseek-official',
-    model: 'deepseek-flash',
-    reasoningEffort: 'max',
-    instructions: assist.instructions,
-  });
-  // The two fields a preset must never carry. `id` would turn a create into an
-  // edit of whichever definition already holds it; `enabled` would overrule the
-  // person creating the agent on a question only they are answering.
-  assert.equal('id' in result, false, 'a template cannot turn a create into an edit');
-  assert.equal('enabled' in result, false, 'a template cannot choose whether the agent starts enabled');
-  // Empty is a value, not "leave it alone": a template that adds no extra
-  // guidance has to be able to say so.
-  assert.equal(patch({ ...assist, instructions: '' }).instructions, '', 'an empty template field clears the field');
 });
 
 test('the create dialog offers the templates and the edit dialog does not', () => {
@@ -2097,153 +1973,6 @@ test('editing a stored Codex definition from the real dialog writes no backend',
   assert.equal(payload.key, 'code-expert');
   assert.equal(payload.name, '代码专家');
   assert.equal(payload.enabled, true);
-});
-
-test('the architect template resolves its model from the live catalog, or fills nothing', () => {
-  const entry = loadBundle();
-  const patch = entry.exports.templateFormPatch;
-  const resolve = entry.exports.resolveTemplateRoute;
-  assert.equal(typeof resolve, 'function');
-
-  const catalog = {
-    available: true,
-    providers: [
-      { provider: 'openai-codex', providerName: 'OpenAI', models: [
-        { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: [{ id: 'low' }, { id: 'high' }] },
-        { id: 'gpt-6.1-mini', name: 'GPT-6.1 Mini', efforts: [{ id: 'low' }] },
-      ] },
-    ],
-  };
-  const architect = templates().find((template) => template.id === 'code-architect');
-
-  // A unique match that supports the effort: filled in.
-  assert.deepEqual(JSON.parse(JSON.stringify(resolve(catalog, 'GPT-6.1 Sol', 'high'))), {
-    ok: true, provider: 'openai-codex', model: 'gpt-6.1-sol', reasoningEffort: 'high',
-  });
-  assert.deepEqual(JSON.parse(JSON.stringify(patch(architect, catalog))), {
-    backend: 'spawn', key: 'code-architect', name: '规划师', description: architect.description,
-    provider: 'openai-codex', model: 'gpt-6.1-sol', reasoningEffort: 'high', instructions: architect.instructions,
-  });
-
-  // No catalog: nothing filled, and the reason names the missing service.
-  const noCatalog = resolve(null, 'GPT-6.1 Sol', 'high');
-  assert.equal(noCatalog.ok, false);
-  assert.equal(noCatalog.reason, 'no-catalog');
-  assert.deepEqual(JSON.parse(JSON.stringify(patch(architect, null))).provider, '');
-  assert.equal(JSON.parse(JSON.stringify(patch(architect, null))).model, '');
-
-  // A model that is not there: nothing filled, and no other GPT substituted.
-  const missing = resolve(catalog, 'GPT-7 Sol', 'high');
-  assert.equal(missing.ok, false);
-  assert.equal(missing.reason, 'not-found');
-  // Two entries claiming the same display name: not guessed.
-  const twin = {
-    available: true,
-    providers: [
-      { provider: 'a', models: [{ id: 'x', name: 'GPT-6.1 Sol', efforts: [{ id: 'high' }] }] },
-      { provider: 'b', models: [{ id: 'y', name: 'GPT-6.1 Sol', efforts: [{ id: 'high' }] }] },
-    ],
-  };
-  const ambiguous = resolve(twin, 'GPT-6.1 Sol', 'high');
-  assert.equal(ambiguous.ok, false);
-  assert.equal(ambiguous.reason, 'ambiguous');
-  assert.deepEqual(JSON.parse(JSON.stringify(ambiguous.candidates)), ['a/x', 'b/y']);
-  // A match that cannot take the effort the template asks for: also not filled,
-  // because filling it would save a route its own preflight rejects.
-  const noEffort = resolve(catalog, 'GPT-6.1 Mini', 'high');
-  assert.equal(noEffort.ok, false);
-  assert.equal(noEffort.reason, 'no-effort');
-
-  // And a near miss is not a match: the comparison is the whole normalized name.
-  assert.equal(resolve(catalog, 'GPT-6.1', 'high').ok, false);
-  assert.equal(resolve(catalog, 'Sol', 'high').ok, false);
-
-  // What each of those four failures leaves in the form, driven through the very
-  // catalogue shape the dialog hands over. This is the state the owner saw: both
-  // route fields empty, ready for a manual pick — and, since the notice was
-  // removed, the empty selects are the entire answer. The effort goes with the
-  // model it was asked for, so a failed match cannot leave `high` behind either.
-  const unanswered = {
-    'no catalogue': patch(architect, null),
-    'not found': patch(architect, {
-      available: true,
-      providers: [{ provider: 'openai-codex', models: [
-        { id: 'gpt-6.1-sol-mini', name: 'GPT-6.1 Sol Mini', efforts: [{ id: 'high' }] },
-      ] }],
-    }),
-    ambiguous: patch(architect, twin),
-    'no effort': patch(architect, {
-      available: true,
-      providers: [{ provider: 'openai-codex', models: [
-        { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: [{ id: 'low' }] },
-      ] }],
-    }),
-  };
-  for (const [reason, result] of Object.entries(unanswered)) {
-    const plain = JSON.parse(JSON.stringify(result));
-    assert.equal(plain.provider, '', `${reason}: a failed match fills no provider`);
-    assert.equal(plain.model, '', `${reason}: a failed match fills no model`);
-    assert.equal(plain.reasoningEffort, '', `${reason}: a failed match fills no reasoning effort`);
-  }
-});
-
-test('a model spec that does not resolve leaves the route empty and says nothing', () => {
-  // The orange banner the owner asked to remove: a template whose `modelSpec` had
-  // no unique catalog match used to explain itself under the form. Its copy keys
-  // are gone from **both** dictionaries, so a re-added notice cannot borrow one and
-  // come back in a single language; the panel-copy parity test would catch a
-  // half-restore, this catches the whole thing.
-  for (const key of [
-    'templateNeedsModel',
-    'templateModelNoCatalog',
-    'templateModelNotFound',
-    'templateModelAmbiguous',
-    'templateModelNoEffort',
-  ]) {
-    assert.equal(SOURCE.includes(key), false,
-      `${key}: the failed-match notice was removed at the owner's request — see CHANGELOG 0.6.0`);
-  }
-
-  // Source-level by necessity, exactly like the template control: the dialog only
-  // renders while it is open, so what the browser would show is asserted here.
-  const source = dialogSource();
-  assert.match(source, /if \(!resolved\.ok\) return;/,
-    'the failure path returns without setting a note');
-  assert.equal(/resolved\.reason/.test(source), false,
-    'the dialog no longer branches on why a spec did not resolve');
-  assert.equal(source.includes('templateNote.prefix'), false,
-    'there is no warning variant of the template notice left');
-  assert.match(source, /setTemplateNote\(\{ detail: resolved\.provider \+ '\/' \+ resolved\.model \}\);/,
-    'only a resolved route sets a note');
-
-  // The notice's own render block. `dialogSource()`'s 9000 characters stop short of
-  // it, and a whole-file match would let an unrelated notice satisfy the assertion —
-  // so it is sliced from the marker that starts it.
-  const at = SOURCE.indexOf('templateNote !== null');
-  assert.ok(at !== -1, 'the resolved route is still announced');
-  const end = SOURCE.indexOf('isCodex', at);
-  assert.ok(end > at, 'the notice block is still followed by the route row');
-  const notice = SOURCE.slice(at, end);
-  // The one notice a template can raise is the green "filled in from the live
-  // catalog"; the warning colour is no longer reachable from a template, and the
-  // key it reads is still used — a key nothing reads is copy the next person
-  // deletes by accident.
-  assert.match(notice, /className: C\.notice \+ ' ' \+ C\.noticeOk,/);
-  assert.equal(notice.includes('noticeWarn'), false, 'a failed match has no colour of its own any more');
-  assert.match(notice, /t\('templateModelResolved'\)/);
-});
-
-test('the 复合校验 template fills a plain spawn route', () => {
-  const entry = loadBundle();
-  const expert = templates().find((template) => template.id === 'code-expert');
-  const patch = entry.exports.templateFormPatch(expert, { available: true, providers: [] });
-  assert.deepEqual(JSON.parse(JSON.stringify(patch)), {
-    backend: 'spawn', key: 'code-expert', name: '复合校验', description: expert.description,
-    provider: 'kimi-coding', model: 'k3', reasoningEffort: 'max', instructions: expert.instructions,
-  });
-  // The catalog is not consulted: this route is written down, not looked up. A
-  // `modelSpec` here would be the architect's mechanism, which this preset does not use.
-  assert.equal(expert.modelSpec, undefined);
 });
 
 test('the name column carries the same hint line as the Key column', () => {

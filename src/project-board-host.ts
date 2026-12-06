@@ -2,6 +2,9 @@ import { readdir, stat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
+import { ReasoningEffortId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { WorkspaceRegistryFace } from './dirs-store.ts'
 import { DirsStoreError } from './dirs-store.ts'
 import { bindFolderSession, explicitlyRegisteredFolders, findProjectLead, listFolderSessions, projectMemberIds, projectEntries, projectFoldersWithRecords, projectIdentity, readProjectLead, readProjectRoleKeys, readProjectWork, reattachProject, registeredProjects, registerProjectFolder, saveProjectEntry, saveProjectLead, saveProjectWork, saveWorkspaceProjectMode, workspaceProjectMode } from './dirs-config.ts'
@@ -11,11 +14,19 @@ import type { ProjectActivity, ProjectBoardFolder, ProjectBoardSnapshot, Project
 import { ProjectCalendarSync } from './project-calendar-sync.ts'
 import { folderSessionCreator } from './folder-session-host.ts'
 import { ProjectDidaSync } from './project-dida-sync.ts'
+import { claimProjectCallback, listAllProjectLeads, queuedProjectCallbacks, readLocatedProjectWork, readProjectOrchestration, saveProjectOrchestration, takeQueuedProjectCallback } from './dirs-config.ts'
+import type { ProjectLeadMode, ProjectModelRoute, ProjectOrchestration, ProjectOrchestrationChange } from './project-board-types.ts'
+import { callbackContext, collectProjectArtifacts, delegationBrief, expectedProjectArtifacts, orchestrationPrompt, steerProjectAgent, type RuntimeCatalogSummary } from './project-orchestration.ts'
 
 type Workspace = ReturnType<WorkspaceRegistryFace['list']>[number]
-type Route = { provider: string; model: string }
-type LaunchRequest = { id: string; title: string; source: 'manual' | 'delegated'; route?: Route; brief?: string; targetSessionId?: string }
-type TaskRecord = Omit<ProjectTask, 'source'> & Pick<LaunchRequest, 'source' | 'route' | 'brief' | 'targetSessionId'> & { delivered?: boolean }
+type Route = ProjectModelRoute
+type LaunchRequest = {
+  id: string; title: string; source: 'manual' | 'delegated'; route?: Route; brief?: string; targetSessionId?: string
+  parentMainSessionId?: string; expectedArtifacts?: string[]
+}
+type TaskRecord = ProjectTask & Omit<LaunchRequest, 'id' | 'title'> & {
+  delivered?: boolean; callbackRequestId?: string; callbackQueued?: boolean
+}
 type Record = TaskRecord | { id: string; kind: 'root'; sessionId: string } | { id: string; kind: 'acceptance'; revision: number } | { id: 'roles'; kind: 'roles'; keys?: string[] }
 interface TeamTask { id: string; subject: string; revision: number; status: 'pending' | 'in_progress' | 'completed'; ownerId?: string }
 interface Selection { provider?: string; model: string }
@@ -27,7 +38,17 @@ interface SessionController {
   rename(input: { sessionId: string; title: string }): Promise<unknown>
   selectModel(input: Route & { sessionId: string }): Promise<unknown>
   prompt(input: { sessionId: string; requestId: string; content: [{ type: 'text'; text: string }] }, signal: AbortSignal): Promise<unknown>
-  modelCatalog(): Promise<{ groups: { id: string; models: { id: string; name?: string }[] }[] }>
+  modelCatalog(): Promise<{
+    groups: {
+      id: string
+      name?: string
+      models: {
+        id: string
+        name?: string
+        reasoning?: { efforts?: { id: string; name?: string }[]; defaultEffort?: string }
+      }[]
+    }[]
+  }>
 }
 
 async function projectDirectory(workspace: Workspace, path: string): Promise<{ path: string; folder: string }> {
@@ -47,6 +68,37 @@ function field(input: { [key: string]: unknown }, key: string, limit = 512): str
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error) }
 const acceptanceKey = (root: string, task: string) => `accept:${JSON.stringify([root, task])}`
 const states = new Set(['todo', 'active', 'review', 'done'])
+const dispatchRequestPrefix = 'workplace-delegate-'
+const callbackReplyLimit = 24_000
+
+function orchestrationChange(input: { [key: string]: unknown }): ProjectOrchestrationChange {
+  const { leadMode, confirmBeforeDispatch, autoCallback, defaultRoutes } = input
+  if (leadMode !== undefined && leadMode !== 'work' && leadMode !== 'lead') throw new DirsStoreError('invalid', '无效的主会话模式')
+  if (confirmBeforeDispatch !== undefined && typeof confirmBeforeDispatch !== 'boolean') throw new DirsStoreError('invalid', '派发前确认须为布尔值')
+  if (autoCallback !== undefined && typeof autoCallback !== 'boolean') throw new DirsStoreError('invalid', '自动回流须为布尔值')
+  if (defaultRoutes === undefined || defaultRoutes === null) return { leadMode, confirmBeforeDispatch, autoCallback, defaultRoutes }
+  if (typeof defaultRoutes !== 'object' || Array.isArray(defaultRoutes) || Object.keys(defaultRoutes).length > 20) {
+    throw new DirsStoreError('invalid', '默认路由须为最多 20 项的对象')
+  }
+  const routes = Object.entries(defaultRoutes).map(([rawKind, value]) => {
+    const kind = rawKind.trim()
+    if (!kind || kind.length > 40 || /[\x00-\x1f\x7f]/.test(kind) || !value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new DirsStoreError('invalid', '无效的任务场景或分流规则')
+    }
+    const rawDispatch = (value as { dispatchMode?: unknown }).dispatchMode
+    if (rawDispatch !== undefined && rawDispatch !== 'session' && rawDispatch !== 'subagent') {
+      throw new DirsStoreError('invalid', '执行方式须为独立会话或子代理')
+    }
+    const dispatchMode: ProjectModelRoute['dispatchMode'] = rawDispatch
+    return [kind, {
+      provider: field(value as { [key: string]: unknown }, 'provider', 128),
+      model: field(value as { [key: string]: unknown }, 'model', 128),
+      reasoningEffort: optionalText(value as { [key: string]: unknown }, 'reasoningEffort', 128),
+      ...(dispatchMode ? { dispatchMode } : {}),
+    } satisfies ProjectModelRoute] as const
+  })
+  return { leadMode, confirmBeforeDispatch, autoCallback, defaultRoutes: Object.fromEntries(routes) }
+}
 
 function calendarDate(value: string): string {
   const time = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value) : new Date(NaN)
@@ -74,8 +126,40 @@ function activity(projectId: string, kind: ProjectActivity['kind'], title: strin
   saveProjectEntry(projectId, 'activity', { id: crypto.randomUUID(), kind, title, at: new Date().toISOString(), target } satisfies ProjectActivity)
 }
 
+const providerAliases: { [key: string]: string } = {
+  codex: 'codex-runtime',
+  'codex-cli': 'codex-runtime',
+  'openai-codex': 'codex-runtime',
+  'codex-runtime': 'codex-runtime',
+  agy: 'agy-runtime',
+  antigravity: 'agy-runtime',
+  'agy-cli': 'agy-runtime',
+  'agy-runtime': 'agy-runtime',
+  workbuddy: 'workbuddy-runtime',
+  codebuddy: 'workbuddy-runtime',
+  'workbuddy-cli': 'workbuddy-runtime',
+  'workbuddy-runtime': 'workbuddy-runtime',
+}
+
+function normalizeProvider(raw: string, catalogProviders: string[]): string {
+  const trimmed = raw.trim()
+  if (catalogProviders.includes(trimmed)) return trimmed
+  const lower = trimmed.toLowerCase()
+  const exactInsensitive = catalogProviders.find(candidate => candidate.toLowerCase() === lower)
+  if (exactInsensitive) return exactInsensitive
+  const aliased = providerAliases[lower]
+  if (aliased && (catalogProviders.length === 0 || catalogProviders.includes(aliased))) return aliased
+  return aliased ?? trimmed
+}
+
 export class ProjectBoardHost {
   private launching = new Map<string, { fingerprint: string; pending: Promise<string> }>()
+  private readonly delegatedTurns = new WeakMap<Session, { requests: Set<string>; reply: string }>()
+  private readonly flushing = new Set<string>()
+  private cachedRuntimes: RuntimeCatalogSummary[] = []
+  private catalogRefreshAt = 0
+  private catalogLoading?: Promise<void>
+  private disposed = false
   private calendar: ProjectCalendarSync
   private dida: ProjectDidaSync
 
@@ -86,6 +170,20 @@ export class ProjectBoardHost {
 
   private controller(): SessionController | undefined { return this.ctx.get('sessionController') as SessionController | undefined }
 
+  private refreshRuntimeCatalog(force = false): void {
+    const controller = this.controller()
+    if (typeof controller?.modelCatalog !== 'function') return
+    const now = Date.now()
+    if (!force && (this.catalogLoading || (this.cachedRuntimes.length > 0 && now - this.catalogRefreshAt < 30_000))) return
+    this.catalogLoading = controller.modelCatalog().then(catalog => {
+      if (this.disposed) return
+      this.cachedRuntimes = (catalog?.groups ?? [])
+        .map(group => ({ provider: group.id, models: group.models.map(item => item.id).filter(Boolean) }))
+        .filter(group => group.provider && group.models.length > 0)
+      this.catalogRefreshAt = Date.now()
+    }).catch(() => {}).finally(() => { this.catalogLoading = undefined })
+  }
+
   private roles(workspaceId: string): ProjectBoardSnapshot['roles'] {
     const roles = this.ctx.get('workplaceSubagentRoles') as { list(workspaceId: string): ProjectBoardSnapshot['roles'] } | undefined
     return roles?.list(workspaceId) ?? []
@@ -95,6 +193,138 @@ export class ProjectBoardHost {
     const workspace = this.registry.list().find(row => row.id === workspaceId)
     if (!workspace) throw new DirsStoreError('not-found', '找不到工作区')
     return workspace
+  }
+
+  dispose(): void { this.disposed = true }
+
+  private activeLead(sessionId: string) {
+    const lead = findProjectLead(sessionId)
+    if (!lead) return undefined
+    const workspace = this.registry.list().find(row => row.id === lead.workspaceId)
+    return workspace?.sessionIds?.includes(sessionId) ? { ...lead, workspace } : undefined
+  }
+
+  setLeadMode(sessionId: string, leadMode: ProjectLeadMode): void {
+    const lead = this.activeLead(sessionId)
+    if (!lead) throw new DirsStoreError('forbidden', '请在项目主会话运行此命令。可先到项目总览设置主会话。')
+    saveProjectOrchestration(lead.workspaceId, lead.folder, { leadMode })
+    if (leadMode === 'lead') this.refreshRuntimeCatalog(true)
+  }
+
+  leadPrompt(sessionId: string): string {
+    const lead = this.activeLead(sessionId)
+    if (!lead) return ''
+    const settings = readProjectOrchestration(lead.workspaceId, lead.folder)
+    if (settings.leadMode === 'lead') this.refreshRuntimeCatalog(false)
+    return orchestrationPrompt(settings, lead.strictRoles, this.cachedRuntimes)
+  }
+
+  private delegatedRequest(message: UserMessage): string | undefined {
+    const { source } = message
+    if (source.kind === 'user' && 'rpcId' in source && typeof source.rpcId === 'string' && source.rpcId.startsWith(dispatchRequestPrefix)) {
+      return source.rpcId
+    }
+  }
+
+  claimDelegatedMessage(session: Session, message: UserMessage): void {
+    const id = this.delegatedRequest(message)
+    if (!id || this.disposed) return
+    const turn = this.delegatedTurns.get(session) ?? { requests: new Set<string>(), reply: '' }
+    turn.requests.add(id)
+    this.delegatedTurns.set(session, turn)
+  }
+
+  async discardDelegatedMessage(session: Session, message: UserMessage): Promise<void> {
+    const id = this.delegatedRequest(message)
+    if (id && !this.disposed) await this.completeDelegation(session.id, id, '', { kind: 'aborted', reason: { kind: 'user' } })
+  }
+
+  async sessionEvent(session: Session, event: SessionEvent): Promise<void> {
+    if (this.disposed) return
+    if (event.type === 'turn/start') this.delegatedTurns.delete(session)
+    if (event.type === 'user/message') {
+      this.claimDelegatedMessage(session, event.data)
+      return
+    }
+    const turn = this.delegatedTurns.get(session)
+    if (!turn) return
+    if (event.type === 'assistant/message') {
+      const text = event.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim()
+      if (text) turn.reply = text.length <= callbackReplyLimit ? text
+        : text.slice(0, 4000) + '\n…\n' + text.slice(4000 - callbackReplyLimit)
+    }
+    if (event.type !== 'turn/end') return
+    this.delegatedTurns.delete(session)
+    await Promise.all([...turn.requests].map(id => this.completeDelegation(session.id, id, turn.reply, event.data.reason)))
+  }
+
+  private async completeDelegation(sessionId: string, requestId: string, reply: string, reason: TurnEndReason): Promise<void> {
+    const success = reason.kind === 'completed'
+    const diagnostic = success ? undefined : `独立会话结束（${reason.kind}）${reason.kind === 'error' ? '：' + reason.error.message.slice(0, 500) : ''}`
+    const summary = reply.length > 1600 ? reply.slice(0, 1600) + '…' : reply || diagnostic || '本轮没有可回流的助手文本。'
+    const claimed = claimProjectCallback<TaskRecord>(sessionId, requestId, summary)
+    if (!claimed) return
+    const workspace = this.registry.list().find(row => row.id === claimed.workspaceId)
+    const target = workspace && await resolveWorkspaceFolder(workspace.path, resolve(workspace.path, claimed.folder)).catch(() => undefined)
+    const files = target?.folder === claimed.folder ? await collectProjectArtifacts(target.path, reply, claimed.record.expectedArtifacts) : []
+    // 派发答复与结束事件可能交错，文件检查后重读，保留用户已作的状态修改。
+    const current = readLocatedProjectWork<TaskRecord>(claimed.rowId)
+    if (!current || current.record.callbackRequestId !== requestId) return
+    const task = current.record
+    if (task.state === 'active') task.state = success ? 'review' : 'todo'
+    task.error = diagnostic
+    task.artifactsJson = current.folder === claimed.folder ? files : []
+    const parent = task.parentMainSessionId
+    const lead = parent && this.activeLead(parent)
+    const eligible = lead && parent !== sessionId && lead.workspaceId === current.workspaceId && lead.folder === current.folder
+      && projectMemberIds(lead.workspaceId, lead.folder, lead.workspace.sessionIds).includes(sessionId)
+      && readProjectOrchestration(lead.workspaceId, lead.folder).autoCallback
+    task.callbackQueued = eligible ? true : undefined
+    saveProjectWork(current.workspaceId, current.folder, task)
+    if (task.callbackQueued && parent && !this.disposed) {
+      const resolved = await this.controller()?.resolveAgent(parent)
+      if (resolved && 'agent' in resolved) await this.flushCallbacks(resolved.agent)
+    }
+  }
+
+  async flushCallbacks(agent: Agent): Promise<void> {
+    const parent = agent.session.id
+    if (this.disposed || this.flushing.has(parent) || agent.status !== 'idle') return
+    const lead = this.activeLead(parent)
+    if (!lead || !readProjectOrchestration(lead.workspaceId, lead.folder).autoCallback) return
+    const queued = queuedProjectCallbacks<TaskRecord>(parent)
+      .filter(item => item.workspaceId === lead.workspaceId && item.folder === lead.folder)
+    if (!queued.length) return
+    this.flushing.add(parent)
+    try {
+      const target = await resolveWorkspaceFolder(lead.workspace.path, resolve(lead.workspace.path, lead.folder))
+      if (!target || target.folder !== lead.folder) return
+      const receipts = []
+      for (const item of queued) {
+        const task = item.record
+        if (!task.sessionId || !projectMemberIds(lead.workspaceId, lead.folder, this.workspace(lead.workspaceId).sessionIds).includes(task.sessionId)) continue
+        const files = await collectProjectArtifacts(target.path, '', task.artifactsJson)
+        receipts.push({ item, text: callbackContext(task, target.path, files) })
+      }
+      const currentLead = this.activeLead(parent)
+      if (this.disposed || agent.status !== 'idle' || currentLead?.workspaceId !== lead.workspaceId || currentLead.folder !== lead.folder
+        || !readProjectOrchestration(lead.workspaceId, lead.folder).autoCallback
+        || typeof agent.inject !== 'function' || typeof agent.steer !== 'function') return
+      const accepted = receipts.filter(({ item }) => takeQueuedProjectCallback(item.rowId))
+      if (!accepted.length) return
+      try {
+        steerProjectAgent(agent, accepted.map(receipt => receipt.text).join('\n\n'),
+          '请向用户汇报已收到的项目任务回执，保留已验证的文件链接。仅作汇报及提出验收建议，不向任何会话或子代理追加派发。')
+      } catch (error) {
+        for (const { item } of accepted) {
+          const current = readLocatedProjectWork<TaskRecord>(item.rowId)
+          if (current) saveProjectWork(current.workspaceId, current.folder, { ...current.record, callbackQueued: true })
+        }
+        throw error
+      }
+    } finally {
+      this.flushing.delete(parent)
+    }
   }
 
   private async projections(id: string): Promise<Projections> {
@@ -123,13 +353,15 @@ export class ProjectBoardHost {
       if ('kind' in record) {
         if (record.kind === 'root' && members.includes(record.sessionId)) rootIds.add(record.sessionId)
       } else {
-        const { id, title, source, state, sessionId, model, error, dueDate } = record
-        tasks.push({ id, title, source, state, ...(sessionId && members.includes(sessionId) ? { sessionId } : {}), model, error, dueDate })
+        const { route: _route, brief: _brief, targetSessionId: _target, expectedArtifacts: _expected, delivered: _delivered,
+          callbackRequestId: _request, callbackQueued: _queued, parentMainSessionId, sessionId, childSessionId, ...task } = record
+        tasks.push({ ...task, ...(sessionId && members.includes(sessionId) ? { sessionId, childSessionId } : {}),
+          ...(parentMainSessionId && members.includes(parentMainSessionId) ? { parentMainSessionId } : {}) })
       }
     }
     const recorded = new Set(tasks.map(task => task.sessionId))
     for (const id of members) {
-      if (id !== lead && !recorded.has(id)) tasks.push({ id: `session:${id}`, title: '', source: 'manual', state: 'todo', sessionId: id, implicit: true })
+      if (id !== lead && !recorded.has(id)) tasks.push({ id: `session:${id}`, title: '', source: 'manual', state: 'todo', sessionId: id, implicit: true, dispatchKind: 'manual', callbackPending: 0 })
     }
     let teamEnabled = false
     let teamError: string | undefined
@@ -146,7 +378,7 @@ export class ProjectBoardHost {
           const child = children.find(entry => entry.id === item.ownerId && entry.mode === 'continuable')
           const accepted = records.some(record => 'kind' in record && record.kind === 'acceptance'
             && record.id === acceptanceKey(root, item.id) && record.revision === item.revision)
-          tasks.push({ id: item.id, title: item.subject, source: 'team', teamRoot: root, revision: item.revision,
+          tasks.push({ id: item.id, title: item.subject, source: 'team', teamRoot: root, revision: item.revision, dispatchKind: 'subagent', callbackPending: 0,
             state: item.status === 'completed' ? accepted ? 'done' : 'review' : item.status === 'in_progress' ? 'active' : 'todo',
             sessionId: item.ownerId, ...(child?.id ? { child: { parentSessionId: child.parentId, childSessionId: child.id, mode: 'continuable' } } : {}) })
         }
@@ -161,8 +393,17 @@ export class ProjectBoardHost {
         }))
       }
     }
-    return { folder, path, members, lead, strictRoles: lead !== undefined && configured?.strictRoles === true,
+    return { folder, path, members, lead, ...readProjectOrchestration(workspace.id, folder), strictRoles: lead !== undefined && configured?.strictRoles === true,
       roleKeys: readProjectRoleKeys(workspace.id, folder), tasks, teamEnabled, teamError }
+  }
+
+  leadsSummary(): { [sessionId: string]: ProjectLeadMode } {
+    const byWorkspace = new Map(this.registry.list().map(workspace => [workspace.id, new Set(workspace.sessionIds ?? [])]))
+    const result: { [sessionId: string]: ProjectLeadMode } = {}
+    for (const row of listAllProjectLeads()) {
+      if (byWorkspace.get(row.workspaceId)?.has(row.sessionId)) result[row.sessionId] = row.leadMode
+    }
+    return result
   }
 
   async read(workspaceId: string, selected?: string, includeModels = false): Promise<ProjectBoardSnapshot> {
@@ -190,9 +431,23 @@ export class ProjectBoardHost {
     }
     const controller = this.controller()
     const catalog = includeModels && typeof controller?.modelCatalog === 'function' ? await controller.modelCatalog().catch(() => undefined) : undefined
-    return { folders, settings, models: (catalog?.groups ?? []).flatMap(group => group.models.map(model => ({ provider: group.id, model: model.id, label: model.name ?? model.id }))),
-      canCreate: typeof controller?.create === 'function', canRestrict: typeof (this.ctx.get('tools') as { guard?: unknown } | undefined)?.guard === 'function',
-      roles: this.roles(workspaceId) }
+    return {
+      folders,
+      settings,
+      models: (catalog?.groups ?? []).flatMap(group => group.models.map(model => ({
+        provider: group.id,
+        ...(group.name ? { providerLabel: group.name } : {}),
+        model: model.id,
+        label: model.name ?? model.id,
+        ...(Array.isArray(model.reasoning?.efforts) && model.reasoning.efforts.length > 0
+          ? { efforts: model.reasoning.efforts.map(item => ({ id: item.id, name: item.name ?? item.id })) }
+          : {}),
+        ...(model.reasoning?.defaultEffort ? { defaultEffort: model.reasoning.defaultEffort } : {}),
+      }))),
+      canCreate: typeof controller?.create === 'function',
+      canRestrict: typeof (this.ctx.get('tools') as { guard?: unknown } | undefined)?.guard === 'function',
+      roles: this.roles(workspaceId),
+    }
   }
 
   async detail(workspaceId: string, projectId: string, directory?: string) {
@@ -218,6 +473,7 @@ export class ProjectBoardHost {
       fileError = '项目目录暂时无法读取'
     }
     return {
+      ...readProjectOrchestration(workspace.id, project.folder),
       events: projectEntries<ProjectCalendarEvent>(projectId, 'event'),
       activity: projectEntries<ProjectActivity>(projectId, 'activity').sort((left, right) => right.at.localeCompare(left.at)).slice(0, 75),
       files, fileError, canSyncCalendar: this.calendar.available(),
@@ -249,7 +505,7 @@ export class ProjectBoardHost {
     throw new DirsStoreError('invalid', '项目会话缺少所需的滴答清单 MCP 工具')
   }
 
-  async change(workspaceId: string, path: string, input: { [key: string]: unknown }): Promise<{ sessionId?: string; folder?: string }> {
+  async change(workspaceId: string, path: string, input: { [key: string]: unknown }): Promise<{ sessionId?: string; folder?: string; orchestration?: ProjectOrchestration }> {
     const workspace = this.workspace(workspaceId)
     const action = field(input, 'action')
     const mode = workspaceProjectMode(workspaceId)
@@ -292,6 +548,9 @@ export class ProjectBoardHost {
     }
     const members = () => projectMemberIds(workspaceId, folder, this.workspace(workspaceId).sessionIds)
     const projectId = projectIdentity(workspaceId, folder)
+    if (action === 'configure-orchestration') {
+      return { orchestration: saveProjectOrchestration(workspaceId, folder, orchestrationChange(input)) }
+    }
     if (action === 'new-session') {
       const create = folderSessionCreator(this.ctx)
       if (!create) throw new DirsStoreError('invalid', '当前宿主无法创建项目会话')
@@ -432,9 +691,10 @@ export class ProjectBoardHost {
       }
       saveProjectWork(workspaceId, folder, { id: acceptanceKey(current.teamRoot, id), kind: 'acceptance', revision: state === 'done' ? current.revision : -1 } satisfies Record)
     } else {
-      const stored = readProjectWork<Record>(workspaceId, folder).find(record => record.id === id)
+      const stored = readProjectWork<TaskRecord>(workspaceId, folder).find(record => record.id === id)
       const { implicit: _implicit, ...task } = current
-      saveProjectWork(workspaceId, folder, { ...stored, ...task, source: current.source, state } satisfies TaskRecord)
+      // 会话完成事件可能在查询 Team 投影期间更新了这条任务，只覆盖用户明确选择的状态。
+      saveProjectWork(workspaceId, folder, { ...task, ...stored, source: current.source, state } satisfies TaskRecord)
     }
     if (current.state !== state && current.title) {
       const label = { todo: '待开始', active: '进行中', review: '待验收', done: '已完成' }[state]
@@ -444,23 +704,35 @@ export class ProjectBoardHost {
   }
 
   async delegate(agent: Agent, request: Omit<LaunchRequest, 'source'> & { brief: string }, signal: AbortSignal): Promise<string> {
-    const lead = findProjectLead(agent.session.id)
+    const result = await this.delegateWithRoute(agent, request, signal)
+    return result.sessionId
+  }
+
+  async delegateWithRoute(agent: Agent, request: Omit<LaunchRequest, 'source'> & { brief: string }, signal: AbortSignal): Promise<{ sessionId: string; provider?: string; model?: string; reasoningEffort?: string }> {
+    const lead = this.activeLead(agent.session.id)
     if (!lead) throw new DirsStoreError('forbidden', '请从已设置的项目主会话发起交办')
-    const workspace = this.workspace(lead.workspaceId)
-    if (!workspace.sessionIds?.includes(agent.session.id)) throw new DirsStoreError('forbidden', '主会话已离开该工作区')
+    const { workspace } = lead
     const target = await projectDirectory(workspace, resolve(workspace.path, lead.folder))
+    if (target.folder !== lead.folder) throw new DirsStoreError('forbidden', '项目目录关联已变化，请先更新项目目录')
     if (request.targetSessionId !== undefined && (request.targetSessionId === agent.session.id || !workspace.sessionIds?.includes(request.targetSessionId)
         || !projectMemberIds(workspace.id, target.folder, workspace.sessionIds).includes(request.targetSessionId))) {
       throw new DirsStoreError('forbidden', '请选择当前项目内已关联的其他普通会话')
     }
-    if (request.targetSessionId !== undefined && request.route !== undefined) throw new DirsStoreError('invalid', '续派沿用该会话的模型配置')
-    return this.launch(workspace, target, { ...request, source: 'delegated' }, signal)
+    const expectedArtifacts = await expectedProjectArtifacts(target.path, request.expectedArtifacts)
+    const sessionId = await this.launch(workspace, target, { ...request, expectedArtifacts, parentMainSessionId: agent.session.id, source: 'delegated' }, signal)
+    const saved = readProjectWork<TaskRecord>(workspace.id, target.folder).find(task => task.id === `launch:${request.id}`)
+    return {
+      sessionId,
+      ...(saved?.runtimeProvider ? { provider: saved.runtimeProvider } : {}),
+      ...(saved?.runtimeModel ? { model: saved.runtimeModel } : {}),
+      ...(saved?.runtimeEffort ? { reasoningEffort: saved.runtimeEffort } : {}),
+    }
   }
 
   private launch(workspace: Workspace, target: { folder: string; path: string }, input: LaunchRequest, signal = new AbortController().signal, existingTask?: string): Promise<string> {
     if (!/^[a-zA-Z0-9_-]{8,100}$/.test(input.id)) throw new DirsStoreError('invalid', '无效的任务请求标识')
     const key = JSON.stringify([workspace.id, target.folder, input.id])
-    const fingerprint = JSON.stringify([input.title, input.brief, input.source, input.route?.provider, input.route?.model, input.targetSessionId])
+    const fingerprint = JSON.stringify([input.title, input.brief, input.source, input.route, input.targetSessionId, input.expectedArtifacts, input.parentMainSessionId])
     const running = this.launching.get(key)
     if (running) {
       if (running.fingerprint !== fingerprint) throw new DirsStoreError('conflict', '该请求标识已用于另一项任务')
@@ -472,6 +744,72 @@ export class ProjectBoardHost {
     return result
   }
 
+  private async resolveDelegatedRoute(controller: SessionController, route: Route): Promise<Route> {
+    const catalog = typeof controller.modelCatalog === 'function'
+      ? await controller.modelCatalog().catch(() => undefined)
+      : undefined
+    const groups = (catalog?.groups ?? [])
+      .map(group => ({ provider: group.id, models: group.models.map(item => item.id).filter(Boolean) }))
+      .filter(group => group.provider && group.models.length > 0)
+    if (groups.length > 0) {
+      this.cachedRuntimes = groups
+      this.catalogRefreshAt = Date.now()
+    }
+    const provider = normalizeProvider(route.provider, groups.map(group => group.provider))
+    const llm = this.ctx.get('llm') as Context['llm'] | undefined
+    const llmModels = typeof llm?.listModels === 'function'
+      ? await llm.listModels(provider).catch(() => [])
+      : []
+    const catalogModels = groups.find(group => group.provider === provider)?.models ?? []
+    const available = [...new Set([...llmModels.map(candidate => candidate.id), ...catalogModels])].filter(Boolean)
+    const requestedModel = route.model?.trim() ?? ''
+    const isProviderEcho = requestedModel === '' || requestedModel.toLowerCase() === route.provider.trim().toLowerCase()
+      || requestedModel.toLowerCase() === provider.toLowerCase()
+    if (isProviderEcho) {
+      if (available.length === 0) {
+        const hint = groups.length > 0
+          ? `当前可用执行器：${groups.map(group => `${group.provider}（${group.models[0]}）`).join('、')}`
+          : '请检查对应 Runtime 插件是否已启用。'
+        throw new Error(`未找到执行器 ${route.provider} 的可用模型。${hint}`)
+      }
+      return { provider, model: available[0]!, reasoningEffort: route.reasoningEffort }
+    }
+    if (available.length > 0) {
+      const exact = available.find(candidate => candidate === requestedModel)
+        ?? available.find(candidate => candidate.toLowerCase() === requestedModel.toLowerCase())
+      if (!exact) {
+        throw new Error(`执行器 ${provider} 未注册模型 ${requestedModel}（可用模型：${available.slice(0, 6).join('、')}）`)
+      }
+      return { provider, model: exact, reasoningEffort: route.reasoningEffort }
+    }
+    return { provider, model: requestedModel, reasoningEffort: route.reasoningEffort }
+  }
+
+  private async selectDelegatedModel(controller: SessionController, agent: Agent, route: Route, signal: AbortSignal): Promise<void> {
+    const assertIdle = () => {
+      if (agent.status === 'running') throw new Error('目标会话正在运行，暂不切换正在使用的模型')
+    }
+    assertIdle()
+    // Desktop 的会话级选择会追加 model/selection；控制器入口还会改写新会话的全局默认模型。
+    const model = (agent as Agent & { model?: { select(config: {
+      provider: string; model: string; reasoningEffort?: ReturnType<typeof ReasoningEffortId>
+    }): void } }).model
+    const llm = this.ctx.get('llm') as Context['llm'] | undefined
+    if (typeof model?.select === 'function' && typeof llm?.resolveCallConfig === 'function' && typeof llm.listModels === 'function') {
+      const models = await llm.listModels(route.provider)
+      if (!models.some(candidate => candidate.id === route.model)) throw new Error(`执行器 ${route.provider} 未注册模型 ${route.model}`)
+      const selection = { ...route, reasoningEffort: route.reasoningEffort === undefined ? undefined : ReasoningEffortId(route.reasoningEffort) }
+      await llm.resolveCallConfig(selection, signal)
+      signal.throwIfAborted()
+      assertIdle()
+      model.select(selection)
+    } else if (typeof controller.selectModel === 'function') {
+      await controller.selectModel({ ...route, sessionId: agent.session.id })
+    } else {
+      throw new Error('宿主未提供会话模型选择接口')
+    }
+  }
+
   private async launchOnce(workspace: Workspace, target: { folder: string; path: string }, input: LaunchRequest, signal: AbortSignal, existingTask?: string): Promise<string> {
     const controller = this.controller()
     const workingDirectory = this.ctx.get('workingDirectory') as { set(agent: Agent, path: string): Promise<string> } | undefined
@@ -479,13 +817,18 @@ export class ProjectBoardHost {
     const recordId = existingTask ?? `launch:${input.id}`
     const prior = readProjectWork<Record>(workspace.id, target.folder).find(record => record.id === recordId)
     if (prior && ('kind' in prior || prior.title !== input.title || prior.brief !== input.brief || prior.source !== input.source
-        || prior.route?.provider !== input.route?.provider || prior.route?.model !== input.route?.model || prior.targetSessionId !== input.targetSessionId)) {
+        || prior.route?.provider !== input.route?.provider || prior.route?.model !== input.route?.model
+        || prior.route?.reasoningEffort !== input.route?.reasoningEffort || prior.targetSessionId !== input.targetSessionId
+        || JSON.stringify(prior.expectedArtifacts) !== JSON.stringify(input.expectedArtifacts)
+        || (prior.parentMainSessionId !== undefined && prior.parentMainSessionId !== input.parentMainSessionId))) {
       throw new DirsStoreError('conflict', '该请求标识已用于另一项任务')
     }
     const record: TaskRecord = prior ?? { ...input, id: recordId, state: 'todo', model: input.route?.model }
-    if (record.delivered && record.sessionId && existingTask === undefined) return record.sessionId
+    if ((record.delivered || record.callbackSummary !== undefined) && record.sessionId && existingTask === undefined) return record.sessionId
     signal.throwIfAborted()
-    const save = () => saveProjectWork(workspace.id, target.folder, record)
+    const resolvedRoute = input.brief && input.route ? await this.resolveDelegatedRoute(controller, input.route) : undefined
+    const save = (task = record) => saveProjectWork(workspace.id, target.folder, task)
+    const latest = () => readProjectWork<TaskRecord>(workspace.id, target.folder).find(task => task.id === recordId) ?? record
     const wasReserved = record.sessionId !== undefined
     // Reserve a native id before the first await so a partial create can be recovered.
     record.sessionId ??= input.targetSessionId ?? crypto.randomUUID()
@@ -510,20 +853,50 @@ export class ProjectBoardHost {
       await workingDirectory.set(resolved.agent, target.path)
       if (!(workspaceProjectMode(workspace.id) === 'single' && target.folder === WORKSPACE_ROOT_FOLDER) && !bindFolderSession(workspace.id, target.folder, record.sessionId)) throw new Error('会话已关联其他项目')
       if (input.targetSessionId === undefined && typeof controller.rename === 'function') await controller.rename({ sessionId: record.sessionId, title: input.title })
-      if (input.route) await controller.selectModel({ ...input.route, sessionId: record.sessionId })
+      if (input.route && input.source === 'manual') await controller.selectModel({ ...input.route, sessionId: record.sessionId })
       if (input.brief) {
-        await controller.prompt({ sessionId: record.sessionId, requestId: input.id, content: [{ type: 'text', text: input.brief }] }, signal)
+        if (resolvedRoute) {
+          record.runtimeProvider = resolvedRoute.provider
+          record.runtimeModel = resolvedRoute.model
+          record.runtimeEffort = resolvedRoute.reasoningEffort
+          record.model = resolvedRoute.model
+          await this.selectDelegatedModel(controller, resolved.agent, resolvedRoute, signal)
+          record.routeDiagnostic = undefined
+        }
+        signal.throwIfAborted()
+        const lead = input.parentMainSessionId && this.activeLead(input.parentMainSessionId)
+        if (!lead || lead.folder !== target.folder || lead.workspaceId !== workspace.id) {
+          throw new Error('项目主会话已变更，请重新发起交办')
+        }
+        record.parentMainSessionId = input.parentMainSessionId
+        record.childSessionId = record.sessionId
+        record.dispatchKind = 'session'
+        record.callbackRequestId ??= dispatchRequestPrefix + crypto.randomUUID()
+        record.callbackPending = readProjectOrchestration(workspace.id, target.folder).autoCallback ? 1 : 0
         record.state = 'active'
+        record.error = undefined
+        // 先设待回流，再提交原生请求，覆盖模型在 prompt 返回前结束的情况。
+        save()
+        await controller.prompt({
+          sessionId: record.sessionId, requestId: record.callbackRequestId,
+          content: [{ type: 'text', text: delegationBrief(target.path, input.title, input.brief, input.expectedArtifacts) }],
+        }, signal)
       }
-      record.delivered = true
-      record.error = undefined
-      save()
+      const settled = latest()
+      settled.delivered = true
+      if (!input.brief) settled.error = undefined
+      save(settled)
       activity(projectIdentity(workspace.id, target.folder), 'task', `创建会话 · ${input.title}`, recordId)
       return record.sessionId
     } catch (error) {
-      record.error = errorText(error)
-      save()
-      throw new DirsStoreError('conflict', record.error)
+      const failed = latest()
+      if (failed.callbackPending || !failed.callbackSummary) {
+        failed.callbackPending = 0
+        if (input.brief && failed.state === 'active') failed.state = 'todo'
+        failed.error = errorText(error)
+        save(failed)
+      }
+      throw new DirsStoreError('conflict', errorText(error))
     }
   }
 }

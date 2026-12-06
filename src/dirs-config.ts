@@ -36,6 +36,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { WORKSPACE_ROOT_FOLDER, type WorkspaceProjectMode } from './project-board-types.ts'
+import type { ProjectOrchestration, ProjectOrchestrationChange, ProjectTask } from './project-board-types.ts'
 
 /** One workspace's persisted record: main path + additional writable dirs. */
 export interface WorkspaceDirs {
@@ -113,11 +114,58 @@ function getConnection(): DatabaseSync {
   closeDirsDb()
   mkdirSync(dirname(path), { recursive: true })
   const next = new DatabaseSync(path)
-  next.exec('PRAGMA busy_timeout = 5000')
-  next.exec(SCHEMA)
+  try {
+    next.exec('PRAGMA busy_timeout = 5000')
+    next.exec(SCHEMA)
+    migrateOrchestration(next)
+  } catch (error) {
+    next.close()
+    throw error
+  }
   connection = next
   connectionPath = path
   return next
+}
+
+function migrateOrchestration(db: DatabaseSync): void {
+  const version = db.prepare('PRAGMA user_version')
+  if (Number(version.get()?.user_version) >= 1) return
+  const columns = {
+    project_identities: {
+      lead_mode: "TEXT NOT NULL DEFAULT 'work' CHECK (lead_mode IN ('work', 'lead'))",
+      confirm_before_dispatch: 'INTEGER NOT NULL DEFAULT 1 CHECK (confirm_before_dispatch IN (0, 1))',
+      auto_callback: 'INTEGER NOT NULL DEFAULT 1 CHECK (auto_callback IN (0, 1))',
+      default_routes: 'TEXT',
+    },
+    project_work: {
+      dispatch_kind: "TEXT CHECK (dispatch_kind IN ('session', 'subagent', 'manual'))",
+      runtime_provider: 'TEXT',
+      runtime_model: 'TEXT',
+      runtime_effort: 'TEXT',
+      artifacts_json: 'TEXT',
+      callback_pending: 'INTEGER NOT NULL DEFAULT 0 CHECK (callback_pending IN (0, 1))',
+      callback_summary: 'TEXT',
+    },
+  }
+  // 写锁覆盖列检查与变更，两个宿主同时打开旧库也只会迁移一次。
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    for (const [table, definitions] of Object.entries(columns)) {
+      const existing = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name))
+      for (const [column, definition] of Object.entries(definitions)) {
+        if (!existing.has(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+      }
+    }
+    db.exec(`CREATE INDEX IF NOT EXISTS project_callback_pending
+      ON project_work(json_extract(data, '$.callbackRequestId'), json_extract(data, '$.sessionId')) WHERE callback_pending = 1;
+      CREATE INDEX IF NOT EXISTS project_callback_queued
+      ON project_work(json_extract(data, '$.parentMainSessionId')) WHERE json_extract(data, '$.callbackQueued') = 1;`)
+    db.exec('PRAGMA user_version = 1')
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
 }
 
 /** Close the open handle (idempotent). Tests call this before removing a DB. */
@@ -236,11 +284,45 @@ export function projectFoldersWithRecords(workspaceId: string): string[] {
 
 export function projectIdentity(workspaceId: string, folder: string): string {
   const db = getConnection()
-  db.prepare(`INSERT INTO project_identities VALUES (?, ?, ?) ON CONFLICT (workspace_id, folder) DO NOTHING`)
+  db.prepare(`INSERT INTO project_identities (id, workspace_id, folder) VALUES (?, ?, ?) ON CONFLICT (workspace_id, folder) DO NOTHING`)
     .run(crypto.randomUUID(), workspaceId, folder)
   const row = db.prepare('SELECT id FROM project_identities WHERE workspace_id = ? AND folder = ?')
     .get(workspaceId, folder) as { id: string }
   return row.id
+}
+
+export function readProjectOrchestration(workspaceId: string, folder: string): ProjectOrchestration {
+  const row = getConnection().prepare(`SELECT lead_mode, confirm_before_dispatch, auto_callback, default_routes
+    FROM project_identities WHERE workspace_id = ? AND folder = ?`).get(workspaceId, folder) as {
+      lead_mode: ProjectOrchestration['leadMode']; confirm_before_dispatch: number; auto_callback: number; default_routes: string | null
+    } | undefined
+  return {
+    leadMode: row?.lead_mode ?? 'work',
+    confirmBeforeDispatch: row?.confirm_before_dispatch !== 0,
+    autoCallback: row?.auto_callback !== 0,
+    ...(row?.default_routes ? { defaultRoutes: JSON.parse(row.default_routes) } : {}),
+  }
+}
+
+export function listAllProjectLeads(): { workspaceId: string; folder: string; sessionId: string; leadMode: ProjectOrchestration['leadMode'] }[] {
+  const rows = getConnection().prepare(`
+    SELECT l.workspace_id, l.folder, l.session_id, coalesce(i.lead_mode, 'work') AS lead_mode
+    FROM project_leads l
+    LEFT JOIN project_identities i ON i.workspace_id = l.workspace_id AND i.folder = l.folder
+  `).all() as { workspace_id: string; folder: string; session_id: string; lead_mode: ProjectOrchestration['leadMode'] }[]
+  return rows.map(row => ({ workspaceId: row.workspace_id, folder: row.folder, sessionId: row.session_id, leadMode: row.lead_mode }))
+}
+
+export function saveProjectOrchestration(workspaceId: string, folder: string, input: ProjectOrchestrationChange): ProjectOrchestration {
+  const id = projectIdentity(workspaceId, folder)
+  getConnection().prepare(`UPDATE project_identities SET lead_mode = coalesce(?, lead_mode),
+    confirm_before_dispatch = coalesce(?, confirm_before_dispatch), auto_callback = coalesce(?, auto_callback),
+    default_routes = CASE WHEN ? THEN ? ELSE default_routes END WHERE id = ?`).run(
+    input.leadMode ?? null, input.confirmBeforeDispatch === undefined ? null : Number(input.confirmBeforeDispatch),
+    input.autoCallback === undefined ? null : Number(input.autoCallback), Number(input.defaultRoutes !== undefined),
+    input.defaultRoutes ? JSON.stringify(input.defaultRoutes) : null, id,
+  )
+  return readProjectOrchestration(workspaceId, folder)
 }
 
 export function registeredProjects(workspaceId: string): { id: string; folder: string }[] {
@@ -353,10 +435,31 @@ export function saveProjectLead(workspaceId: string, folder: string, sessionId: 
   }
 }
 
+const workMetadata = {
+  dispatchKind: 'dispatch_kind', runtimeProvider: 'runtime_provider', runtimeModel: 'runtime_model',
+  runtimeEffort: 'runtime_effort', artifactsJson: 'artifacts_json', callbackPending: 'callback_pending',
+  callbackSummary: 'callback_summary',
+} as const
+const workFields = Object.entries(workMetadata) as [keyof typeof workMetadata, string][]
+const workColumns = workFields.map(([, column]) => column)
+type WorkRow = { rowid: number; workspace_id: string; folder: string; data: string } & { [K in typeof workMetadata[keyof typeof workMetadata]]: string | number | null }
+
+function workRecord<T>(row: WorkRow): T {
+  const record = JSON.parse(row.data)
+  if (record.source !== undefined) {
+    for (const [field, column] of workFields) {
+      const value = row[column as keyof WorkRow]
+      if (value !== null) record[field] = field === 'artifactsJson' ? JSON.parse(value as string) : value
+    }
+    record.dispatchKind ??= { manual: 'manual', delegated: 'session', team: 'subagent' }[record.source as ProjectTask['source']]
+  }
+  return record as T
+}
+
 export function readProjectWork<T>(workspaceId: string, folder: string): T[] {
-  const rows = getConnection().prepare('SELECT data FROM project_work WHERE workspace_id = ? AND folder = ? ORDER BY rowid')
-    .all(workspaceId, folder) as { data: string }[]
-  return rows.map(row => JSON.parse(row.data) as T)
+  const rows = getConnection().prepare('SELECT * FROM project_work WHERE workspace_id = ? AND folder = ? ORDER BY rowid')
+    .all(workspaceId, folder) as unknown as WorkRow[]
+  return rows.map(row => workRecord<T>(row))
 }
 
 export function readProjectRoleKeys(workspaceId: string, folder: string): string[] | undefined {
@@ -366,10 +469,47 @@ export function readProjectRoleKeys(workspaceId: string, folder: string): string
 }
 
 export function saveProjectWork<T extends { id: string }>(workspaceId: string, folder: string, record: T): void {
+  const data: { id: string } & Partial<ProjectTask> = { ...record }
+  const values = workFields.map(([field]) => {
+    const value = data[field]
+    delete data[field]
+    return field === 'artifactsJson' && value !== undefined ? JSON.stringify(value)
+      : (value as string | number | undefined) ?? (field === 'callbackPending' ? 0 : null)
+  })
   getConnection().prepare(`
-    INSERT INTO project_work VALUES (?, ?, ?, ?)
-    ON CONFLICT (workspace_id, folder, id) DO UPDATE SET data = excluded.data
-  `).run(workspaceId, folder, record.id, JSON.stringify(record))
+    INSERT INTO project_work (workspace_id, folder, id, data, ${workColumns.join(', ')})
+    VALUES (?, ?, ?, ?, ${workColumns.map(() => '?').join(', ')})
+    ON CONFLICT (workspace_id, folder, id) DO UPDATE SET data = excluded.data,
+      ${workColumns.map(column => `${column} = excluded.${column}`).join(', ')}
+  `).run(workspaceId, folder, record.id, JSON.stringify(data), ...values)
+}
+
+function locatedWork<T>(row: WorkRow) {
+  return { workspaceId: row.workspace_id, folder: row.folder, rowId: row.rowid, record: workRecord<T>(row) }
+}
+
+export function claimProjectCallback<T>(sessionId: string, requestId: string, summary: string) {
+  const row = getConnection().prepare(`UPDATE project_work SET callback_pending = 0, callback_summary = ?
+    WHERE callback_pending = 1 AND json_extract(data, '$.callbackRequestId') = ? AND json_extract(data, '$.sessionId') = ?
+    RETURNING rowid, *`).get(summary, requestId, sessionId) as unknown as WorkRow | undefined
+  return row && locatedWork<T>(row)
+}
+
+export function queuedProjectCallbacks<T>(parentId: string) {
+  if (!existsSync(dirsConfigPath())) return []
+  const rows = getConnection().prepare(`SELECT rowid, * FROM project_work WHERE json_extract(data, '$.callbackQueued') = 1
+    AND json_extract(data, '$.parentMainSessionId') = ? ORDER BY rowid`).all(parentId) as unknown as WorkRow[]
+  return rows.map(row => locatedWork<T>(row))
+}
+
+export function readLocatedProjectWork<T>(rowId: number) {
+  const row = getConnection().prepare('SELECT rowid, * FROM project_work WHERE rowid = ?').get(rowId) as unknown as WorkRow | undefined
+  return row && locatedWork<T>(row)
+}
+
+export function takeQueuedProjectCallback(rowId: number): boolean {
+  return getConnection().prepare(`UPDATE project_work SET data = json_remove(data, '$.callbackQueued')
+    WHERE rowid = ? AND json_extract(data, '$.callbackQueued') = 1`).run(rowId).changes === 1
 }
 
 /** A local existence probe so the match helpers never touch the DB handle. */

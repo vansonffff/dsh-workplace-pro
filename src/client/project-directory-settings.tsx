@@ -18,7 +18,9 @@ export function ProjectModeButtons({ value, busy, select }: {
   </div>
 }
 
-export function ProjectDirectorySettings({ api, workspace }: { api: ReturnType<typeof createProjectBoardApi>; workspace: ClientWorkspaceView }) {
+export function ProjectDirectorySettings({ api, workspace, onModeChanged }: {
+  api: ReturnType<typeof createProjectBoardApi>; workspace: ClientWorkspaceView; onModeChanged?(): void
+}) {
   const [settings, setSettings] = useState<WorkspaceProjectSettings>()
   const [expanded, setExpanded] = useState(false)
   const [archive, setArchive] = useState<{ projectId: string; detail?: ProjectWorkbench; error?: string }>()
@@ -36,6 +38,7 @@ export function ProjectDirectorySettings({ api, workspace }: { api: ReturnType<t
     setStatus(undefined)
     try {
       await api.change(workspaceId, path, { action: 'configure', mode })
+      onModeChanged?.()
       setSettings((await api.read(workspaceId, '', false)).settings)
       setArchive(undefined)
       setStatus('项目模式已保存')

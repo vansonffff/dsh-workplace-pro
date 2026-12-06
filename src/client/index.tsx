@@ -1,6 +1,7 @@
 import type { FolderSessionNavigation } from './folder-sessions.tsx'
 import { mountFolderSplit, type SplitLayout, type SplitSessionService } from './folder-session-split.tsx'
 import { mountProjectBoard, projectForPath } from './project-board.tsx'
+import { mountLeadSessionMark } from './lead-session-mark.tsx'
 import { createProjectBoardApi, type ProjectFileScope } from './api.ts'
 import type { ProjectTask } from '../project-board-types.ts'
 /**
@@ -200,6 +201,7 @@ export function apply(ctx: Context): void {
         await projectApi.change(workspaceId, path, { action: 'register-project' })
         overview?.show(workspaceId, path)
       }
+      if (slots !== undefined) mount('主会话侧栏图标', () => mountLeadSessionMark(slots, projectApi))
       if (slots !== undefined) mount('工作区总览', () => {
         const layout = probeService(ctx, 'layout') as SplitLayout | undefined
         const uiWorkspace = probeService(ctx, 'uiWorkspace') as {

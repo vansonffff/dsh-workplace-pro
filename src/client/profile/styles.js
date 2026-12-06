@@ -24,6 +24,9 @@ import { LABEL_PRIMARY, HOVER_BG, BRAND, LABEL_TERTIARY, BORDER_L2, WARN, BORDER
       cardHead: 'wsp7k_cardHead',
       cardTitle: 'wsp7k_cardTitle',
       cardNote: 'wsp7k_cardNote',
+      promptPresets: 'wsp7k_promptPresets',
+      promptPresetFields: 'wsp7k_promptPresetFields',
+      promptPresetActions: 'wsp7k_promptPresetActions',
       cardBody: 'wsp7k_cardBody',
       badge: 'wsp7k_badge',
       hint: 'wsp7k_hint',
@@ -342,6 +345,9 @@ import { LABEL_PRIMARY, HOVER_BG, BRAND, LABEL_TERTIARY, BORDER_L2, WARN, BORDER
       // short its content is, so switching tabs does not move it.
       `.${C.footer}{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:12px 0 4px;` +
         `border-top:.5px solid ${BORDER_L2};flex:none;margin-top:auto}`,
+      `.${C.promptPresets},.${C.promptPresetFields}{display:flex;flex-direction:column;gap:16px}`,
+      `.${C.promptPresets}>button{align-self:flex-start}`,
+      `.${C.promptPresetActions}{display:flex;flex-wrap:wrap;align-items:center;gap:8px}`,
       `.${C.discard},.${C.save}{appearance:none;font:inherit;font-size:13px;line-height:1.5;cursor:pointer;` +
         `border-radius:12px;padding:5px 14px;border:1px solid transparent}`,
       `.${C.discard}{border-color:${BORDER_L2};color:${LABEL_SECONDARY};background:0 0}`,

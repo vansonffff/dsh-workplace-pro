@@ -2,17 +2,8 @@
  * The 管理工作区 dialog: the unified workspace-configuration surface of
  * dsh-workplace-pro (merged 2026-10).
  *
- * One dialog, four horizontal tabs (Design System 4.0 §0.7: transparent tab
- * strip, active = text state + accent underline, the strip's bottom rule is
- * the header/content divider):
- *
- *   目录      — the multi-root half: the workspace's own path plus its
- *               additional writable directories (add via the in-page
- *               FolderPicker, remove per row).
- *   配置/技能/子智能体 — the Workspace Composition half (the former
- *               dsh-workspace-profile settings section), pinned to this
- *               dialog's workspace (`fixedWorkspaceId`) with the dialog's tab
- *               strip driving `controlledTab`.
+ * 项目与目录管理项目模式和附加可写目录，规则与技能承接工作区配置，
+ * 编排与执行器管理项目策略及工作区专家模板。
  *
  * 模块开关位于插件设置页。停用模块的 tab 显示提示，已保存的数据保留。
  *

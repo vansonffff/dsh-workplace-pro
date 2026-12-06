@@ -8,6 +8,7 @@ import { hasStoredPolicy, SkillsBlock } from './skills.js';
 import { Select } from './select.js';
 import { SubagentCard, SubagentDialog } from './subagents.js';
 import { InjectionDialog } from './injection.js';
+import { PromptPresetEditor } from './prompt-presets.js';
 
 
     // ── the section ─────────────────────────────────────────────────────────
@@ -26,7 +27,7 @@ import { InjectionDialog } from './injection.js';
      *   The panel renders exactly the tab the dialog asks for.
      */
     function WorkspaceCompositionSection(props) {
-      const { remote, locale, validateRoute, fixedWorkspaceId, controlledTab } = props;
+      const { remote, locale, validateRoute, fixedWorkspaceId, controlledTab, active = true } = props;
 
       const [status, setStatus] = useState('loading');
       const [snapshot, setSnapshot] = useState(null);
@@ -54,6 +55,8 @@ import { InjectionDialog } from './injection.js';
       const [injection, setInjection] = useState(null);
       const [injectionCopied, setInjectionCopied] = useState(false);
       const [, setLocaleRev] = useState(0);
+      const [presetEditor, setPresetEditor] = useState(null);
+      const [presetNotice, setPresetNotice] = useState(null);
 
       const t = useMemo(() => locale.bind(NS), [locale]);
 
@@ -75,9 +78,11 @@ import { InjectionDialog } from './injection.js';
           setSnapshot(next);
           setLoadError(null);
           setStatus('ready');
+          return true;
         } catch (error) {
           setLoadError(failureOf(error));
           setStatus('error');
+          return false;
         }
       }, [remote]);
 
@@ -123,11 +128,17 @@ import { InjectionDialog } from './injection.js';
         }
       }, [snapshot, selectedId, workspaces, fixedWorkspaceId]);
 
-      // Reset the editable draft whenever the selected workspace or the stored
-      // revision changes. Keying on the revision is what makes a save land: the
-      // snapshot that comes back carries the post-write policy.
+      // A shared preset or subagent write can advance the revision without changing
+      // either of these fields. Keep the Workspace draft in that case.
       const policy = selected ? selected.policy : null;
       const revision = snapshot ? snapshot.revision : null;
+      const savedProfile = policy?.profile;
+      const savedPerspective = policy?.defaultPerspective;
+      const presetCatalog = snapshot?.promptPresets;
+      const editedPreset = presetEditor === null ? null : presetEditor.perspective === 'none'
+        ? presetCatalog?.profiles[presetEditor.profile]
+        : presetCatalog?.perspectives[presetEditor.profile]?.[presetEditor.perspective];
+      const presetDirty = presetEditor?.text !== undefined && presetEditor.text !== editedPreset?.override;
 
       /**
        * The stances the selected (or drafted) workspace type offers.
@@ -152,19 +163,11 @@ import { InjectionDialog } from './injection.js';
         ? storedPerspective
         : 'none';
       useEffect(() => {
-        if (selected === null || policy === null) {
-          setDraft(null);
-          return;
-        }
-        setDraft({
-          profile: policy.profile,
-          defaultPerspective: policy.defaultPerspective,
-        });
-        setNotice(null);
-      }, [selectedId, revision, selected === null]);
+        setDraft(savedProfile === undefined ? null : { profile: savedProfile, defaultPerspective: savedPerspective });
+      }, [selectedId, savedProfile, savedPerspective]);
 
       useEffect(() => {
-        if (selectedId === null || tab !== 'skills') return;
+        if (!active || selectedId === null || (tab !== 'skills' && tab !== 'rules')) return;
         let alive = true;
         void (async () => {
           try {
@@ -178,7 +181,7 @@ import { InjectionDialog } from './injection.js';
           }
         })();
         return () => { alive = false; };
-      }, [remote, selectedId, tab, skillRefresh]);
+      }, [remote, selectedId, tab, active, skillRefresh]);
 
       const dirty = selected !== null && draft !== null && policy !== null
         && (draft.profile !== policy.profile || draft.defaultPerspective !== policy.defaultPerspective);
@@ -236,6 +239,48 @@ import { InjectionDialog } from './injection.js';
           },
         }));
       }, [runWrite, remote, selected, draft, revision]);
+
+      const switchPreset = (target) => {
+        if (presetDirty && typeof window !== 'undefined' && !window.confirm(t('promptPresetDiscardConfirm'))) return;
+        setPresetEditor(target);
+        setPresetNotice(null);
+      };
+
+      const editPreset = (text) => {
+        setPresetEditor((current) => ({ ...current, text }));
+        if (presetNotice?.kind === 'success' || presetNotice?.kind === 'error') setPresetNotice(null);
+      };
+
+      const reloadPreset = async () => {
+        setBusy(true);
+        try {
+          if (await load() && presetNotice?.kind === 'conflict') setPresetNotice({ kind: 'reloaded' });
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const savePreset = async () => {
+        if (!presetDirty || busy || presetNotice?.kind === 'conflict') return;
+        const { profile, perspective, text } = presetEditor;
+        setBusy(true);
+        try {
+          const result = unwrap(await remote.savePromptPreset({ profile, perspective, text, expectedRevision: revision }));
+          if (result?.saved === true && result.snapshot) {
+            setSnapshot(result.snapshot);
+            setPresetEditor({ profile, perspective });
+            setPresetNotice({ kind: 'success', text: t('promptPresetSaved') });
+          } else if (result?.code === 'revision-conflict') {
+            setPresetNotice({ kind: 'conflict', text: t('promptPresetConflict') });
+          } else {
+            setPresetNotice({ kind: 'error', text: result?.message ?? t('loadFailed') });
+          }
+        } catch (error) {
+          setPresetNotice({ kind: 'error', text: failureOf(error).message });
+        } finally {
+          setBusy(false);
+        }
+      };
 
       const putSubagent = useCallback((subagent) => {
         if (selected === null) return Promise.resolve(false);
@@ -305,7 +350,7 @@ import { InjectionDialog } from './injection.js';
             setInjection({ state: 'error', error: failureOf(error) });
           }
         })();
-      }, [remote, selected, draft]);
+      }, [remote, selected, draft, dirty]);
 
       /**
        * Copy the composed text, in the order the model receives it.
@@ -378,7 +423,7 @@ import { InjectionDialog } from './injection.js';
           : null,
       ];
 
-      const panel = (id) => ({
+      const panel = (id) => props.active !== undefined ? { className: C.panelBox } : ({
         className: C.panelBox,
         id: 'workspace-profile-panel-' + id,
         role: 'tabpanel',
@@ -435,7 +480,7 @@ import { InjectionDialog } from './injection.js';
         selected === null
           ? jsx('div', { ...panel('workspace'), children: jsx('div', { className: C.empty, children: t('noWorkspaceSelected') }) })
 
-          : tab === 'workspace'
+          : tab === 'workspace' || tab === 'rules'
           ? jsxs('div', { ...panel('workspace'), children: [
               jsxs(Card, { title: t('blockType'), children: [
                 jsx(Field, { label: t('profile'), children: jsxs('div', { style: s.previewHead, children: [
@@ -493,6 +538,17 @@ import { InjectionDialog } from './injection.js';
                   }),
                 ] }) }),
                 jsx('div', { style: s.hint, children: t('perspectiveHint') }),
+                jsx(PromptPresetEditor, {
+                  t, profiles: snapshot.vocabulary.profiles, catalog: presetCatalog, editor: presetEditor,
+                  preset: editedPreset, notice: presetNotice, busy, writable: !snapshot.readError && revision !== null,
+                  dirty: presetDirty,
+                  onToggle: () => {
+                    switchPreset(presetEditor === null ? { profile: savedProfile, perspective: 'none' } : null);
+                    if (presetEditor === null && presetCatalog?.ready === false) void reloadPreset();
+                  },
+                  onSelect: (profile, perspective) => switchPreset({ profile, perspective }),
+                  onEdit: editPreset, onSave: savePreset, onReload: reloadPreset,
+                }),
               ] }),
 
 
@@ -525,9 +581,8 @@ import { InjectionDialog } from './injection.js';
                   ] })
                 : null,
 
-              // The draft is profile/perspective only — every other write on this
-              // page lands immediately — so the save bar belongs to this tab and
-              // not to the others, where it would sit greyed out.
+              // This footer saves the Workspace's selection. The preset editor has
+              // its own save action for the text shared across Workspaces.
               jsxs('div', { className: C.footer, children: [
                 dirty ? jsx('span', { className: C.hint, style: { marginRight: 'auto' }, children: t('unsaved') }) : null,
                 jsx('button', {
@@ -545,6 +600,18 @@ import { InjectionDialog } from './injection.js';
                   children: busy ? t('saving') : t('save'),
                 }),
               ] }),
+              tab === 'rules' ? jsx('section', {
+                className: 'dsh-cxp-dialog-skill-section',
+                'aria-label': t('tabSkills'),
+                children: jsxs('div', { className: C.panelBox, children: [
+                  jsx('h4', { children: t('tabSkills') }),
+                  jsx(SkillsBlock, {
+                    t,
+                    skills: skills?.workspaceId === selectedId ? skills : null,
+                    onRefresh: () => setSkillRefresh((value) => value + 1),
+                  }),
+                ] }),
+              }) : null,
             ] })
 
           : tab === 'skills'

@@ -122,6 +122,11 @@ export class WorkspaceProfileService extends TypertRemoteService {
     return this.savePolicy(args);
   }
 
+  /** @param {any} args - `{ profile, perspective, text, expectedRevision }`. */
+  remoteSavePromptPreset(args) {
+    return this.savePromptPreset(args);
+  }
+
   /**
    * @param {any} args - `{ workspaceId, expectedRevision, subagent }`.
    * @returns {Promise<any>} the write outcome.

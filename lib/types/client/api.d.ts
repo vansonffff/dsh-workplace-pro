@@ -5,7 +5,7 @@
  * on a non-2xx response.
  * @module dsh-workplace-pro/client/api
  */
-import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectWorkbench } from '../project-board-types.ts';
+import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectLeadMode, ProjectOrchestration, ProjectWorkbench } from '../project-board-types.ts';
 /** A failed dirs call: HTTP status plus the host's error message. */
 export declare class SpacesApiError extends Error {
     readonly status: number;
@@ -150,10 +150,14 @@ export declare function createProjectBoardApi(base?: string): {
             label: string;
         }[];
     }>;
+    leads(): Promise<{
+        [sessionId: string]: ProjectLeadMode;
+    }>;
     read(workspaceId: string, folder: string, models: boolean): Promise<ProjectBoardSnapshot>;
     change(workspaceId: string, projectPath: string, action: ProjectBoardChange): Promise<{
         sessionId?: string;
         folder?: string;
+        orchestration?: ProjectOrchestration;
     }>;
 };
 export interface ProjectFileScope {

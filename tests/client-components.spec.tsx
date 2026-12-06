@@ -12,11 +12,12 @@ import { createRoot } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { PickLevel, PickRoot, SpacesApi } from '../src/client/api.ts'
-import { projectTaskSyncKey, WORKSPACE_ROOT_FOLDER, type ProjectCalendarEvent, type ProjectTask } from '../src/project-board-types.ts'
+import type { createProjectBoardApi, PickLevel, PickRoot, SpacesApi } from '../src/client/api.ts'
+import { projectTaskSyncKey, WORKSPACE_ROOT_FOLDER, type ProjectBoardChange, type ProjectCalendarEvent, type ProjectOrchestration, type ProjectTask } from '../src/project-board-types.ts'
 import { today } from '../src/client/project-workbench.tsx'
 import type { ClientSlotsService, ClientWorkspacesService, ClientWorkspaceView } from '../src/client/context.ts'
 import { waitForProjectSidebar } from '../src/client/index.tsx'
+import { WorkspaceCompositionSection } from '../src/client/profile/index.js'
 import { mountProjectBoard } from '../src/client/project-board.tsx'
 import { WorkspaceDialog, type ProfileBridge } from '../src/client/workspace-dialog.tsx'
 import { mountWorkspaceMenuManageEntry, MENU_MANAGE_SELECTOR, MENU_OPEN_DIRECTORY_SELECTOR, DIALOG_SELECTOR } from '../src/client/workspace-menu.ts'
@@ -168,6 +169,7 @@ it('routes the overview to the requested workspace and closest registered projec
       async detail() { return { files: [], events: [], activity: [], canSyncCalendar: false } },
       async calendarTargets() { return { targets: [] } },
       async preview(_scope, path) { return { path, members: [] } },
+      async leads() { return {} },
     },
     openSession: vi.fn(),
   })
@@ -204,8 +206,10 @@ describe('项目工作台', () => {
   const deadline = today()
   const tasks: ProjectTask[] = [
     { id: 'active-task', title: '核对租金', state: 'active', source: 'manual', dueDate: deadline, model: 'DeepSeek' },
-    { id: 'legacy-task', title: '  ', state: 'active', source: 'delegated', sessionId: 'lead' },
-    { id: 'done-task', title: '完成对账', state: 'done', source: 'manual' },
+    { id: 'legacy-task', title: '  ', state: 'active', source: 'delegated', sessionId: 'lead', runtimeProvider: 'agy-runtime' },
+    { id: 'review-task', title: '文书起草', state: 'review', source: 'delegated', sessionId: 'second',
+      runtimeProvider: 'codex-runtime', dispatchKind: 'session', artifactsJson: ['Agents/过程稿/初稿.docx'], callbackSummary: '已起草文书。' },
+    { id: 'done-task', title: '完成对账', state: 'done', source: 'delegated', runtimeProvider: 'workbuddy-runtime' },
   ]
   const events: ProjectCalendarEvent[] = [
     { id: 'event-two', title: '债权人会议', date: deadline, time: '14:00', kind: 'event' },
@@ -214,6 +218,7 @@ describe('项目工作台', () => {
 
   async function withBoard(run: (view: {
     container: HTMLElement; change: ReturnType<typeof vi.fn>; unlinkSession: ReturnType<typeof vi.fn>
+    openFile: ReturnType<typeof vi.fn>; openSession: ReturnType<typeof vi.fn>
     click(label: string, area?: ParentNode): Promise<void>
   }) => Promise<void>) {
     const { service } = fakeWorkspaces()
@@ -228,7 +233,14 @@ describe('项目工作台', () => {
         return () => { if (typeof dispose === 'function') dispose() }
       },
     }
-    const change = vi.fn(async () => ({}))
+    let policy: ProjectOrchestration = { leadMode: 'work', confirmBeforeDispatch: true, autoCallback: true }
+    const change = vi.fn(async (_workspaceId: string, _path: string, action: ProjectBoardChange) => {
+      if (action.action !== 'configure-orchestration' || !action.leadMode) return {}
+      policy = { ...policy, leadMode: action.leadMode }
+      return { orchestration: policy }
+    })
+    const openFile = vi.fn(async () => {})
+    const openSession = vi.fn()
     const unlinkSession = vi.fn(async () => {})
     const sessions = { byId: {
       lead: { displayTitle: '主办会话', updatedAt: Date.UTC(2026, 11, 3), running: true },
@@ -238,7 +250,7 @@ describe('项目工作台', () => {
       workspaces: service.list,
       api: {
         read: async () => ({
-          folders: [{ folder, path, projectId: 'project-test', members: ['lead', 'second'], lead: 'lead', strictRoles: false, teamEnabled: false, tasks }],
+          folders: [{ folder, path, projectId: 'project-test', members: ['lead', 'second'], lead: 'lead', strictRoles: false, teamEnabled: false, tasks, ...policy }],
           settings: { mode: 'multiple', candidates: [{ folder: '候选目录', path: ROOT_A + String.fromCharCode(92) + '候选目录' }], archived: [] },
           models: [], roles: [], canCreate: true, canRestrict: false,
         }),
@@ -248,9 +260,11 @@ describe('项目工作台', () => {
         }),
         change, calendarTargets: async () => ({ targets: [] }),
         preview: async (_scope, path) => ({ path, members: [] }),
+        leads: async () => ({}),
       },
       sessions: { getSnapshot: () => sessions, subscribe: () => () => {} },
-      openSession: vi.fn(), unlinkSession,
+      openSession, unlinkSession, openFile,
+      renderFiles: () => createElement('div', null, '项目文件树'),
     })
     const container = document.body.appendChild(document.createElement('div'))
     const root = createRoot(container)
@@ -263,7 +277,7 @@ describe('项目工作台', () => {
     try {
       overview.show('w1', path)
       await act(async () => root.render(renderPanel?.()))
-      await run({ container, change, unlinkSession, click })
+      await run({ container, change, unlinkSession, click, openFile, openSession })
     } finally {
       await act(async () => { root.unmount(); overview.dispose() })
       container.remove()
@@ -273,16 +287,18 @@ describe('项目工作台', () => {
     }
   }
 
-  it('首页显示待处理标题、状态与到期日，登记面板按需展开，首页可直接新建会话', async () => {
+  it('指挥台显示三页入口、主会话和活跃任务，并保留项目登记及新建会话', async () => {
     await withBoard(async ({ container, change, click }) => {
-      const cards = container.querySelectorAll('.dsh-cxp-work-home > section')
-      expect(cards).toHaveLength(4)
-      const pending = Array.from(cards).find(card => card.querySelector('h4')?.textContent === '待处理')!
-      expect(pending.querySelector('.dsh-cxp-work-entry-title')?.textContent).toContain('核对租金')
-      expect(pending.querySelector('.dsh-cxp-work-entry-badge')?.textContent).toBe('进行中')
-      expect(pending.textContent).toContain('今天到期')
-      expect(pending.textContent).toContain('主办会话')
-      expect(container.querySelector('.dsh-cxp-work-home')?.textContent).toContain('运行中')
+      const nav = container.querySelector('[aria-label="项目页面"]')!
+      expect([...nav.querySelectorAll('button')].map(node => node.textContent)).toEqual(['指挥台', '会话与文件', '日程与任务'])
+      expect(nav.querySelector('[aria-current]')?.textContent).toBe('指挥台')
+      const rows = [...container.querySelectorAll('.dsh-cxp-work-dispatch')]
+      expect(rows.map(row => row.querySelector('.dsh-cxp-board-task')?.textContent)).toEqual(['文书起草', '核对租金', '主办会话', '完成对账'])
+      expect(rows.map(row => row.querySelector('[data-runtime-provider]')?.getAttribute('data-runtime-provider')))
+        .toEqual(['codex-runtime', undefined, 'agy-runtime', 'workbuddy-runtime'])
+      expect(rows[1]?.textContent).toContain('进行中')
+      expect(rows[1]?.textContent).toContain('今天到期')
+      expect(container.querySelector('.dsh-cxp-work-lead')?.textContent).toContain('运行中')
       const title = container.querySelector('.dsh-cxp-board-project-name')
       expect(title?.getAttribute('title')).toBe(folder)
       expect(container.querySelector('form[aria-label="登记项目"]')).toBeNull()
@@ -295,11 +311,37 @@ describe('项目工作台', () => {
     })
   })
 
+  it('切换主会话模式、进入分派会话、原生打开产出文件并快捷验收', async () => {
+    await withBoard(async ({ container, change, click, openFile, openSession }) => {
+      const lead = container.querySelector('[aria-label="主会话编排"]')!
+      expect(lead.textContent).toContain('○ 一般工作模式（/work）')
+      await click('切换至 /lead', lead)
+      expect(change).toHaveBeenLastCalledWith('w1', path, { action: 'configure-orchestration', leadMode: 'lead' })
+      expect(lead.textContent).toContain('● 任务拆解模式（/lead）')
+      await click('切换至 /work', lead)
+      expect(change).toHaveBeenLastCalledWith('w1', path, { action: 'configure-orchestration', leadMode: 'work' })
+      expect(lead.textContent).toContain('○ 一般工作模式（/work）')
+      await click('进入主会话 ↗', lead)
+      expect(openSession).toHaveBeenLastCalledWith('lead')
+      const row = container.querySelector('.dsh-cxp-work-dispatch')!
+      expect(row.querySelector('svg[data-runtime-provider="codex-runtime"]')?.getAttribute('width')).toBe('14')
+      expect(row.textContent).toContain('独立会话')
+      expect(row.textContent).toContain('已起草文书。')
+      await click('进入会话', row)
+      expect(openSession).toHaveBeenLastCalledWith('second')
+      await click('初稿.docx', row)
+      expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w1' }),
+        expect.objectContaining({ path }), `E:/proj-a/${folder}/Agents/过程稿/初稿.docx`, expect.any(AbortSignal))
+      await click('通过', row)
+      expect(change).toHaveBeenLastCalledWith('w1', path, { action: 'state', id: 'review-task', state: 'done' })
+    })
+  })
+
   it('日程保留唯一新建按钮，不渲染额外横向切换，月历显示超出数量', async () => {
     await withBoard(async ({ container, click }) => {
-      await click('日程', container.querySelector('[aria-label="项目页面"]')!)
+      await click('日程与任务', container.querySelector('[aria-label="项目页面"]')!)
       const buttons = Array.from(container.querySelectorAll('button'))
-      expect(buttons.filter(button => button.textContent?.trim().startsWith('新建')).map(button => button.textContent?.trim())).toEqual(['新建日程'])
+      expect(buttons.filter(button => button.textContent?.trim().startsWith('新建')).map(button => button.textContent?.trim())).toEqual(['新建日程', '新建任务'])
       expect(container.querySelector('[aria-label="日程视图"]')).toBeNull()
       expect(container.querySelector('[aria-label="日程来源"]')).toBeNull()
       expect(container.querySelector('.dsh-cxp-work-calendar button[aria-current="date"]')?.textContent).toContain('+1')
@@ -308,10 +350,12 @@ describe('项目工作台', () => {
     })
   })
 
-  it('任务按状态筛选，右侧同步入口显示目标，审阅页说明待验收来源', async () => {
+  it('任务保留五种筛选和同步入口，记录审阅归入指挥台', async () => {
     await withBoard(async ({ container, click }) => {
-      await click('任务')
+      await click('日程与任务')
       const table = container.querySelector('table')!
+      const filters = container.querySelector('[aria-label="任务状态筛选"]')!
+      expect([...filters.querySelectorAll('button')].map(button => button.textContent)).toEqual(['全部', '待开始', '进行中', '待验收', '已完成'])
       await click('进行中', container.querySelector('[aria-label="任务状态筛选"]')!)
       expect(table.textContent).not.toContain('完成对账')
       expect(table.textContent).toContain(deadline)
@@ -322,15 +366,18 @@ describe('项目工作台', () => {
       await click('已完成', container.querySelector('[aria-label="任务状态筛选"]')!)
       expect(table.textContent).toContain('完成对账')
       expect(table.textContent).not.toContain('核对租金')
-      await click('回顾')
-      expect(container.textContent).toContain('任务进入「待验收」状态后会显示在这里')
-      expect(container.textContent).toContain('项目动态')
+      await click('指挥台')
+      expect(container.textContent).toContain('项目动态与回顾')
+      await click('记录审阅')
+      expect(container.querySelector('form[aria-label="记录审阅"]')).not.toBeNull()
     })
   })
 
   it('会话按标题搜索，支持主会话筛选和行菜单操作', async () => {
     await withBoard(async ({ container, click, unlinkSession }) => {
-      await click('会话', container.querySelector('[aria-label="项目页面"]')!)
+      await click('会话与文件', container.querySelector('[aria-label="项目页面"]')!)
+      expect(container.textContent).toContain('项目文件树')
+      expect(container.querySelector('svg[data-runtime-provider="codex-runtime"]')).not.toBeNull()
       const search = container.querySelector<HTMLInputElement>('[aria-label="搜索会话标题"]')!
       const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
       const type = async (value: string) => act(async () => {
@@ -469,11 +516,11 @@ describe('workspace … menu injection', () => {
     const dialog = document.querySelector<HTMLElement>(DIALOG_SELECTOR)
     expect(dialog).not.toBeNull()
     // The unified chrome: page title 管理工作区, the workspace as context, and
-    // the four horizontal tabs (目录 = multi half, the rest = profile half).
+    // 三个横向页签统一承载项目、工作区规则及编排。
     expect(dialog!.textContent).toContain('管理工作区')
     expect(dialog!.textContent).toContain('proj-a')
     const tabLabels = [...dialog!.querySelectorAll('[role="tab"]')].map(el => el.textContent)
-    expect(tabLabels).toEqual(['目录', '配置', '工作区技能', '子智能体'])
+    expect(tabLabels).toEqual(['项目与目录', '规则与技能', '编排与执行器'])
     dispose()
   })
 
@@ -846,4 +893,162 @@ describe('WorkspaceDialog module switches', () => {
     root.unmount()
     container.remove()
   })
+})
+
+it('saves and restores a shared preset, retaining the draft across a revision conflict', async () => {
+  const workspace = WORKSPACES[0]!
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  let revision = 3
+  let override: string | null = null
+  const prompt = '自定义立场 {{example}}'
+  const builtIn = '预设原告立场'
+  const snapshot = () => ({
+    revision,
+    workspaces: [{ ...workspace, policy: { profile: 'litigation', defaultPerspective: 'plaintiff', subagents: [] } }],
+    vocabulary: { profiles: [{ id: 'litigation', label: '诉讼', perspectives: [
+      { id: 'none', label: '不设定' }, { id: 'plaintiff', label: '原告' },
+    ] }], perspectives: [] },
+    promptPresets: { ready: true, profiles: { litigation: { builtIn: '预设诉讼类型', override: null } },
+      perspectives: { litigation: { plaintiff: { builtIn, override } } } },
+  })
+  const savePromptPreset = vi.fn(async (request: { expectedRevision: number; text: string | null }) => {
+    if (request.expectedRevision !== revision) return { saved: false, code: 'revision-conflict' }
+    override = request.text
+    revision += 1
+    return { saved: true, snapshot: snapshot() }
+  })
+  const remote = { snapshot: async () => snapshot(), models: async () => ({ providers: [] }), savePromptPreset }
+
+  try {
+    await act(async () => root.render(createElement(WorkspaceCompositionSection, {
+      remote, locale: fakeProfile().locale, validateRoute: async () => ({}),
+      fixedWorkspaceId: workspace.workspaceId, controlledTab: 'workspace',
+    })))
+    await act(async () => clickButton(container, 'editPromptPresets'))
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="promptPresetPart"]')!.click())
+    const options = document.querySelector<HTMLElement>('[role="listbox"][aria-label="promptPresetPart"]')!
+    await act(async () => clickButton(options, '原告'))
+    const field = () => container.querySelector<HTMLTextAreaElement>('textarea[aria-label="promptPresetBody"]')!
+    expect(field().value).toBe(builtIn)
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), prompt)
+      field().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    override = '其他窗口保存的正文'
+    revision = 4
+    await act(async () => clickButton(container, 'savePromptPreset'))
+    expect(field().value).toBe(prompt)
+    expect(container.textContent).toContain('promptPresetConflict')
+    expect(override).toBe('其他窗口保存的正文')
+
+    await act(async () => clickButton(container, 'reload'))
+    expect(field().value).toBe(prompt)
+    expect(container.textContent).toContain('其他窗口保存的正文')
+    await act(async () => clickButton(container, 'savePromptPreset'))
+    expect(savePromptPreset).toHaveBeenLastCalledWith({ profile: 'litigation', perspective: 'plaintiff', text: prompt, expectedRevision: 4 })
+    expect(field().value).toBe(prompt)
+
+    await act(async () => clickButton(container, 'promptPresetRestore'))
+    expect(field().value).toBe(builtIn)
+    expect(override).toBe(prompt)
+    await act(async () => clickButton(container, 'savePromptPreset'))
+    expect(override).toBeNull()
+    expect(field().value).toBe(builtIn)
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+  }
+})
+
+it('管理工作区切换三个页签并保存所选项目的编排策略', async () => {
+  const workspace = WORKSPACES[0]!
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  const makeProject = (folder: string) => ({
+    folder, path: `${workspace.path}\\${folder}`, projectId: folder, members: [], strictRoles: false, teamEnabled: false, tasks: [],
+  })
+  const other = makeProject('其他项目')
+  const selected = makeProject('选中项目')
+  let policy: ProjectOrchestration = { leadMode: 'work', confirmBeforeDispatch: true, autoCallback: true,
+    defaultRoutes: { custom: { provider: 'local', model: 'existing' } } }
+  const change = vi.fn(async (_workspace: string, _path: string, action: ProjectBoardChange) => {
+    if (action.action !== 'configure-orchestration') return {}
+    const { action: _action, ...patch } = action
+    policy = { ...policy, ...patch, defaultRoutes: patch.defaultRoutes ?? policy.defaultRoutes }
+    return { orchestration: policy }
+  })
+  const projectApi: ReturnType<typeof createProjectBoardApi> = {
+    read: async () => ({
+      folders: [other, { ...selected, ...policy }],
+      models: [
+        { provider: 'codex-runtime', providerLabel: 'Codex CLI Runtime', model: 'codex-test', label: 'Codex Test', efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'high' },
+        { provider: 'workbuddy-runtime', providerLabel: 'WorkBuddy CLI Runtime', model: 'wb-test', label: 'WorkBuddy Test' },
+      ],
+      canCreate: true, canRestrict: false, roles: [],
+    }),
+    detail: async () => ({ files: [], activity: [], events: [], canSyncCalendar: false }),
+    change, calendarTargets: async () => ({ targets: [] }), preview: async (_scope, path) => ({ path, members: [] }), leads: async () => ({}),
+  }
+  const remote = {
+    features: async () => ({ profile: true, multiProject: true }),
+    snapshot: async () => ({
+      revision: 1, workspaces: [{ ...workspace, policy: { profile: 'litigation', defaultPerspective: 'none', subagents: [] } }],
+      vocabulary: { profiles: [{ id: 'litigation', label: '诉讼', perspectives: [] }], perspectives: [] },
+    }),
+    models: async () => ({ providers: [] }),
+    skills: vi.fn(async () => ({ available: true, rows: [], complete: true })),
+  }
+  const click = (label: string, area: HTMLElement = container) => act(async () => {
+    const button = [...area.querySelectorAll('button')].find(item =>
+      item.textContent?.trim() === label || item.getAttribute('aria-label') === label)
+    expect(button, label).toBeDefined()
+    button!.click()
+  })
+  const input = (label: string, value: string) => act(async () => {
+    const element = container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(element, value)
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  try {
+    await act(async () => root.render(createElement(WorkspaceDialog, {
+      workspace, api: fakeApi().api, projectApi, workspaces: fakeWorkspaces().service,
+      profile: { getRemote: () => remote, locale: fakeProfile().locale }, onClose() {},
+    })))
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('项目与目录')
+    await click('规则与技能')
+    expect(container.querySelector('#workspace-profile-panel-rules')?.textContent).toContain('editPromptPresets')
+    expect(remote.skills).toHaveBeenCalledWith({ workspaceId: 'w1' })
+    await click('编排与执行器')
+    expect(container.querySelector('#workspace-profile-panel-orchestration')?.textContent).toContain('专家角色模板')
+    await click('配置项目')
+    await click('选中项目', document.body)
+    await click('主会话模式')
+    await click('任务拆解模式（/lead）', document.body)
+    for (const checkbox of container.querySelectorAll<HTMLInputElement>('form[aria-label="主会话编排策略"] input[type=checkbox]')) {
+      await act(async () => checkbox.click())
+    }
+    await click('添加规则')
+    await input('规则 2 场景名称', '债权审查')
+    await click('债权审查执行方式')
+    await click('子代理', document.body)
+    await click('债权审查思考强度')
+    await click('High', document.body)
+    await click('保存编排策略')
+    expect(change).toHaveBeenCalledOnce()
+    expect(change).toHaveBeenCalledWith('w1', selected.path, {
+      action: 'configure-orchestration', leadMode: 'lead', confirmBeforeDispatch: false, autoCallback: false,
+      defaultRoutes: {
+        custom: { provider: 'local', model: 'existing', dispatchMode: 'session' },
+        债权审查: { provider: 'codex-runtime', model: 'codex-test', dispatchMode: 'subagent', reasoningEffort: 'high' },
+      },
+    })
+    expect(container.querySelector('form[aria-label="主会话编排策略"] [role="status"]')?.textContent).toBe('已保存编排策略')
+    await click('项目与目录')
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('项目与目录')
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+  }
 })
