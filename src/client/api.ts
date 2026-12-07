@@ -7,7 +7,7 @@
  */
 
 import { DIRS_API_BASE, PLUGIN_API_BASE } from '../api-paths.ts'
-import type { EnvironmentSnapshot } from '../environment-probe.ts'
+import type { EnvironmentSnapshot, EnvironmentTestResult, EnvironmentTestTarget } from '../environment-probe.ts'
 import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectLeadMode, ProjectOrchestration, ProjectWorkbench } from '../project-board-types.ts'
 import { notifyProjectLeadsChanged } from './lead-session-mark.tsx'
 
@@ -171,6 +171,10 @@ async function request<T>(base: string, method: string, path: string, body?: unk
 
 export function fetchEnvironment(refresh = false): Promise<EnvironmentSnapshot> {
   return request(PLUGIN_API_BASE, 'GET', refresh ? '/environment?refresh=1' : '/environment')
+}
+
+export function testEnvironmentIntegration(target: EnvironmentTestTarget): Promise<EnvironmentTestResult> {
+  return request(PLUGIN_API_BASE, 'POST', '/environment/test', { target })
 }
 
 export function createProjectBoardApi(base = DIRS_API_BASE) {

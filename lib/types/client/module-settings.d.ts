@@ -4,6 +4,7 @@ interface FormState {
         features?: {
             profile?: boolean;
             multiProject?: boolean;
+            magpieGateway?: boolean;
         };
     };
     writable: boolean;

@@ -36,11 +36,15 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
         profile: Schema<boolean, boolean, "volatile-defined">;
         /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
+        /** Magpie MCP gateway channel for Dida sync (volatile, default on). */
+        magpieGateway: Schema<boolean, boolean, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
         /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
         profile: Schema<boolean, boolean, "volatile-defined">;
         /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
+        /** Magpie MCP gateway channel for Dida sync (volatile, default on). */
+        magpieGateway: Schema<boolean, boolean, "volatile-defined">;
     }>>, "plain">;
     /** Workspace policy document (volatile), served through dsh-settings. */
     document: Schema<any, any, "volatile">;
@@ -53,11 +57,15 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
         profile: Schema<boolean, boolean, "volatile-defined">;
         /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
+        /** Magpie MCP gateway channel for Dida sync (volatile, default on). */
+        magpieGateway: Schema<boolean, boolean, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
         /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
         profile: Schema<boolean, boolean, "volatile-defined">;
         /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
+        /** Magpie MCP gateway channel for Dida sync (volatile, default on). */
+        magpieGateway: Schema<boolean, boolean, "volatile-defined">;
     }>>, "plain">;
     /** Workspace policy document (volatile), served through dsh-settings. */
     document: Schema<any, any, "volatile">;

@@ -5,7 +5,7 @@
  * on a non-2xx response.
  * @module dsh-workplace-pro/client/api
  */
-import type { EnvironmentSnapshot } from '../environment-probe.ts';
+import type { EnvironmentSnapshot, EnvironmentTestResult, EnvironmentTestTarget } from '../environment-probe.ts';
 import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectLeadMode, ProjectOrchestration, ProjectWorkbench } from '../project-board-types.ts';
 /** A failed dirs call: HTTP status plus the host's error message. */
 export declare class SpacesApiError extends Error {
@@ -137,6 +137,7 @@ export interface SpacesApi {
     downloadUrl(cwd: string, path: string): string;
 }
 export declare function fetchEnvironment(refresh?: boolean): Promise<EnvironmentSnapshot>;
+export declare function testEnvironmentIntegration(target: EnvironmentTestTarget): Promise<EnvironmentTestResult>;
 export declare function createProjectBoardApi(base?: string): {
     preview(scope: ProjectFileScope, path: string, cwd: string): Promise<{
         path: string;

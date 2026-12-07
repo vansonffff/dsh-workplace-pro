@@ -77,8 +77,22 @@ interface ProbeDependencies {
         stderr: string;
     }>;
     now(): number;
+    magpieGatewayEnabled(): boolean;
+}
+export type EnvironmentTestTarget = 'dida' | 'calendar';
+export interface EnvironmentTestResult {
+    ok: boolean;
+    target: EnvironmentTestTarget;
+    message: string;
+    count?: number;
 }
 export declare function createEnvironmentProbe(ctx: Context, overrides?: Partial<ProbeDependencies>): (refresh?: boolean) => Promise<EnvironmentSnapshot>;
+/** 按需只读连通测试：滴答清单走 list_projects，日历走 listCalendars，绝不执行写操作。 */
+export declare function createEnvironmentTester(ctx: Context, options?: {
+    magpieGatewayEnabled?: () => boolean;
+}): (target: EnvironmentTestTarget) => Promise<EnvironmentTestResult>;
 /** 诊断随插件本身挂卸，两个模块开关只撤销各自的注册。 */
-export declare function mountEnvironmentHttp(ctx: Context): void;
+export declare function mountEnvironmentHttp(ctx: Context, options?: {
+    magpieGatewayEnabled?: () => boolean;
+}): void;
 export {};

@@ -59,13 +59,16 @@ interface FeatureGate {
  * mount.
  * @param ctx - the host cordis context (webServer, sessions, workspaceRegistry, tools, approval).
  */
-export function mountMultiProjectHost(ctx: Context): FeatureGate {
+export function mountMultiProjectHost(
+  ctx: Context,
+  options?: { magpieGatewayEnabled?: () => boolean },
+): FeatureGate {
   const handles: RegistrationHandle[] = []
   let active = false
 
   const mount = (): void => {
     const store = new DirsStore()
-    const projectBoard = new ProjectBoardHost(ctx, ctx.workspaceRegistry)
+    const projectBoard = new ProjectBoardHost(ctx, ctx.workspaceRegistry, options)
     handles.push(() => projectBoard.dispose())
     const reportCallbackError = (error: unknown) => ctx.logger.warn('dsh-workplace-pro: 项目回流处理失败：%o', error)
     handles.push(ctx.on('session/event', (session, event) => {

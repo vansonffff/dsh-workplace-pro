@@ -28,11 +28,43 @@ interface AppleCalendar {
   updateEvent(args: CalendarWrite & { id: string; occurrenceDate?: string }): Promise<{ event: CalendarEvent }>
 }
 
+export type CalendarBackendKind = 'apple-calendar-plugin' | 'mcp' | 'ics-only'
+
 export interface CalendarInspection {
   status: 'unsupported-os' | 'not-installed' | 'incomplete' | 'ready' | 'error'
   supportedPlatform: boolean
+  activeBackend?: CalendarBackendKind
+  mcpServer?: string
+  icsSupported?: boolean
   bridgeState?: string
   defaultCalendarId?: string | null
+}
+
+const CALENDAR_MCP_HINTS = ['create_event', 'list_calendars', 'list_events', 'query_events', 'create_calendar_event']
+
+function detectCalendarMcpServer(ctx: Context): string | undefined {
+  try {
+    const tools = ctx.get('tools') as { schemas?(): readonly { name: string }[] } | undefined
+    const schemas = tools?.schemas?.() ?? []
+    const hits = new Map<string, Set<string>>()
+    for (const { name } of schemas) {
+      if (!name.startsWith('mcp__')) continue
+      const match = /^mcp__([^_][^]*?)__([^_]+(?:_[^_]+)*)$/.exec(name)
+      if (!match) continue
+      const [, server, action] = match
+      if (!server || !action) continue
+      if (server === 'magpie' || server.startsWith('magpie__')) continue
+      if (CALENDAR_MCP_HINTS.includes(action) || (server.toLowerCase().includes('calendar') && action.includes('event'))) {
+        let set = hits.get(server)
+        if (!set) { set = new Set(); hits.set(server, set) }
+        set.add(action)
+      }
+    }
+    for (const [server, actions] of hits) {
+      if (actions.size >= 1) return server
+    }
+  } catch { /* 静态探测失败不影响主流程 */ }
+  return undefined
 }
 
 type Link = { id: string; start: string; end: string; externalId?: string }
@@ -49,12 +81,43 @@ export class ProjectCalendarSync {
 
   /** 只读桥接状态，打开设置页时不启动 EventKit 或请求日历权限。 */
   inspect(platform = process.platform): CalendarInspection {
-    if (platform !== 'darwin') return { status: 'unsupported-os', supportedPlatform: false }
+    const mcpServer = detectCalendarMcpServer(this.ctx)
+    if (platform !== 'darwin') {
+      return {
+        status: 'unsupported-os',
+        supportedPlatform: false,
+        activeBackend: mcpServer ? 'mcp' : 'ics-only',
+        mcpServer,
+        icsSupported: true,
+      }
+    }
     try {
       const calendar = this.ctx.get('appleCalendar') as AppleCalendar | undefined
-      if (!calendar) return { status: 'not-installed', supportedPlatform: true }
-      if (!this.service(calendar)) return { status: 'incomplete', supportedPlatform: true }
-      const result: CalendarInspection = { status: 'ready', supportedPlatform: true }
+      if (!calendar) {
+        return {
+          status: 'not-installed',
+          supportedPlatform: true,
+          activeBackend: mcpServer ? 'mcp' : 'ics-only',
+          mcpServer,
+          icsSupported: true,
+        }
+      }
+      if (!this.service(calendar)) {
+        return {
+          status: 'incomplete',
+          supportedPlatform: true,
+          activeBackend: mcpServer ? 'mcp' : 'ics-only',
+          mcpServer,
+          icsSupported: true,
+        }
+      }
+      const result: CalendarInspection = {
+        status: 'ready',
+        supportedPlatform: true,
+        activeBackend: 'apple-calendar-plugin',
+        mcpServer,
+        icsSupported: true,
+      }
       try {
         const status = calendar.getStatus?.()
         if (typeof status?.bridge?.state === 'string') result.bridgeState = status.bridge.state
@@ -64,7 +127,13 @@ export class ProjectCalendarSync {
       } catch { /* 可选元数据读取失败不影响接口齐全的结论。 */ }
       return result
     } catch {
-      return { status: 'error', supportedPlatform: true }
+      return {
+        status: 'error',
+        supportedPlatform: true,
+        activeBackend: mcpServer ? 'mcp' : 'ics-only',
+        mcpServer,
+        icsSupported: true,
+      }
     }
   }
 

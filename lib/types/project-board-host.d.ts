@@ -29,7 +29,9 @@ export declare class ProjectBoardHost {
     private disposed;
     private calendar;
     private dida;
-    constructor(ctx: Context, registry: WorkspaceRegistryFace);
+    constructor(ctx: Context, registry: WorkspaceRegistryFace, options?: {
+        magpieGatewayEnabled?: () => boolean;
+    });
     private controller;
     private refreshRuntimeCatalog;
     private roles;

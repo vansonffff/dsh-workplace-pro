@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 
 interface FormState {
-  value?: { features?: { profile?: boolean; multiProject?: boolean } }
+  value?: { features?: { profile?: boolean; multiProject?: boolean; magpieGateway?: boolean } }
   writable: boolean
   revision?: number
 }

@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
-import { createEnvironmentProbe } from '../src/environment-probe.ts'
+import { createEnvironmentProbe, createEnvironmentTester } from '../src/environment-probe.ts'
 import { DIDA_DIRECT_TOOLS, DIDA_GATEWAY_TOOL, MAGPIE_FIND_TOOLS } from '../src/project-dida-sync.ts'
 
 function host(services: Record<string, unknown> = {}) {
@@ -115,16 +115,16 @@ describe('环境探测', () => {
   })
 
   it.each([
-    [[...DIDA_DIRECT_TOOLS, DIDA_GATEWAY_TOOL], 'direct', 'direct'],
-    [[DIDA_DIRECT_TOOLS[0]!, DIDA_GATEWAY_TOOL, MAGPIE_FIND_TOOLS], 'gateway-unverified', 'gateway'],
-    [['mcp__external__dida365__list_projects'], 'missing-mcp', undefined],
-    [[], 'none', undefined],
-  ] as const)('静态读取滴答注册表 %j', async (names, status, route) => {
+    [[...DIDA_DIRECT_TOOLS, DIDA_GATEWAY_TOOL], 'direct', 'direct', 4],
+    [[DIDA_DIRECT_TOOLS[0]!, DIDA_GATEWAY_TOOL, MAGPIE_FIND_TOOLS], 'gateway-unverified', 'gateway', 1],
+    [['mcp__external__dida365__list_projects'], 'missing-mcp', undefined, 1],
+    [[], 'none', undefined, 0],
+  ] as const)('静态读取滴答注册表 %j', async (names, status, route, directToolsPresent) => {
     const list = names.map(name => ({ name }))
     const execute = vi.fn()
     const result = await createEnvironmentProbe(host({ tools: { schemas: () => list, execute } }), noCommands)()
     expect(result.integrations.dida).toMatchObject({
-      status, route, directToolsPresent: list.filter(row => DIDA_DIRECT_TOOLS.includes(row.name)).length,
+      status, route, directToolsPresent,
       hasGatewayFindTools: list.some(row => row.name === MAGPIE_FIND_TOOLS),
     })
     expect(execute).not.toHaveBeenCalled()
@@ -140,7 +140,7 @@ describe('环境探测', () => {
   it.each(['win32', 'linux'] as const)('%s 不访问 Apple 日历服务', async platform => {
     const ctx = host()
     const result = await createEnvironmentProbe(ctx, { ...noCommands, platform })()
-    expect(result.integrations.appleCalendar).toEqual({ status: 'unsupported-os', supportedPlatform: false })
+    expect(result.integrations.appleCalendar).toMatchObject({ status: 'unsupported-os', supportedPlatform: false, activeBackend: 'ics-only', icsSupported: true })
     expect(ctx.get).not.toHaveBeenCalledWith('appleCalendar')
   })
 
@@ -160,5 +160,20 @@ describe('环境探测', () => {
     for (const method of [listCalendars, calendar.getEvent, calendar.queryEvents, calendar.createEvent, calendar.updateEvent]) {
       expect(method).not.toHaveBeenCalled()
     }
+  })
+
+  it('按需连通测试：日历只读返回可写数与权限提示，滴答无会话时不伪造 Agent', async () => {
+    const calendar = {
+      listCalendars: vi.fn(async () => ({
+        groups: [{ source: { title: 'iCloud' }, calendars: [{ id: 'c1', title: '工作', allowsContentModifications: true }] }],
+      })),
+      getEvent: vi.fn(), queryEvents: vi.fn(), createEvent: vi.fn(), updateEvent: vi.fn(),
+    }
+    const tester = createEnvironmentTester(host({ appleCalendar: calendar }))
+    await expect(tester('calendar')).resolves.toMatchObject({ ok: true, count: 1 })
+    await expect(tester('dida')).resolves.toMatchObject({ ok: false, message: expect.stringContaining('打开一个会话') })
+
+    calendar.listCalendars.mockRejectedValueOnce(new Error('TCC permission denied'))
+    await expect(tester('calendar')).resolves.toMatchObject({ ok: false, message: expect.stringContaining('隐私与安全性') })
   })
 })

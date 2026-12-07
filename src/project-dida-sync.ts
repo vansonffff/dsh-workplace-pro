@@ -17,31 +17,35 @@ type DidaProject = { id?: string; name?: string; permission?: string; closed?: b
 type Link = { id: string; externalId?: string }
 
 /**
- * Magpie 的服务器名，以及它聚合的滴答清单服务器名。
- *
- * Magpie 有过两种注册方式，都可能在用户机器上出现：
- * - 旧式：库内每个工具各自注册，公开名 `mcp__magpie__dida365__<name>`；
- * - 现式（hub）：只注册 `mcp__magpie__call_tool` 等网关工具，库内工具按需经
- *   `{ name: 'dida365__<name>', arguments }` 转发。
- * 只认其中一种会在另一种宿主上把「工具有没有」判断成没有。
+ * 滴答清单 MCP 工具发现规则：
+ * 1. 直连任意滴答 MCP（优先）：扫描 `mcp__<server>__<tool>`，凡同一服务器前缀凑齐 4 个核心工具即命中
+ *    （涵盖 `mcp__dida365__*`、`mcp__ticktick__*`、自定义服务器名，以及旧式 `mcp__magpie__dida365__*`）；
+ * 2. Magpie 网关（可开关，默认开启）：未命中直连时，通过 `mcp__magpie__call_tool` 按
+ *    `{ name: 'dida365__<name>', arguments }` 转发。
  */
 const SERVER = 'magpie'
 const REMOTE = 'dida365'
+const LEGACY_MAGPIE_PREFIX = `mcp__${SERVER}__${REMOTE}__`
 export const DIDA_GATEWAY_TOOL = `mcp__${SERVER}__call_tool`
-const directName = (name: ToolName) => `mcp__${SERVER}__${REMOTE}__${name}`
+const directName = (name: ToolName) => `${LEGACY_MAGPIE_PREFIX}${name}`
 const remoteName = (name: ToolName) => `${REMOTE}__${name}`
 const REQUIRED: readonly ToolName[] = ['list_projects', 'create_task', 'update_task', 'get_project_with_undone_tasks']
 export const DIDA_DIRECT_TOOLS = REQUIRED.map(directName)
 export const MAGPIE_FIND_TOOLS = `mcp__${SERVER}__find_tools`
 /** 不可用时的统一说明，界面与宿主两侧共用，便于用户按提示自查。 */
-export const DIDA_UNAVAILABLE = '当前项目会话没有可用的滴答清单工具：请确认 Magpie 已连接 dida365，且该会话可使用 MCP 工具'
+export const DIDA_UNAVAILABLE = '当前项目会话没有可用的滴答清单工具：请在 DSH 接入滴答清单 MCP 或开启 Magpie 网关，并确认会话可使用 MCP 工具'
 
 /** 一次可达的调用路径；`direct` 直连工具，`gateway` 经 Magpie 网关转发。 */
 type Route = 'direct' | 'gateway'
+type ResolvedRoute =
+  | { kind: 'direct'; prefix: string; server: string }
+  | { kind: 'gateway'; server: typeof SERVER }
 
 export interface DidaInspection {
   status: 'direct' | 'gateway-unverified' | 'missing-mcp' | 'none' | 'no-runtime' | 'error'
   route?: Route
+  server?: string
+  gatewayEnabled: boolean
   directToolsPresent: number
   directToolsRequired: number
   hasGatewayCallTool: boolean
@@ -51,17 +55,58 @@ export interface DidaInspection {
   guidance?: string
 }
 
-function routeFor(directToolsPresent: number, hasGateway: boolean): Route | undefined {
-  if (directToolsPresent === DIDA_DIRECT_TOOLS.length) return 'direct'
-  return hasGateway ? 'gateway' : undefined
-}
-
-function emptyInspection(status: DidaInspection['status']): DidaInspection {
+function emptyInspection(status: DidaInspection['status'], gatewayEnabled: boolean): DidaInspection {
   return {
-    status, directToolsPresent: 0, directToolsRequired: DIDA_DIRECT_TOOLS.length,
+    status, gatewayEnabled, directToolsPresent: 0, directToolsRequired: DIDA_DIRECT_TOOLS.length,
     hasGatewayCallTool: false, hasGatewayFindTools: false, otherMcpCount: 0,
     otherDidaTools: false, guidance: DIDA_UNAVAILABLE,
   }
+}
+
+function serverFromPrefix(prefix: string): string {
+  const inner = prefix.slice('mcp__'.length, -'__'.length)
+  return inner || SERVER
+}
+
+interface DirectCandidate {
+  prefix: string
+  server: string
+  present: number
+  isMagpie: boolean
+}
+
+/**
+ * 从全局工具名与可访问判定中识别直连滴答 MCP 前缀。
+ * 非 Magpie 的独立滴答 MCP 优先于旧式 `mcp__magpie__dida365__`。
+ */
+function discoverDirect(names: ReadonlySet<string>, check: (name: string) => boolean): DirectCandidate | undefined {
+  const prefixes = new Set<string>([LEGACY_MAGPIE_PREFIX])
+  for (const name of names) {
+    if (!name.startsWith('mcp__')) continue
+    for (const action of REQUIRED) {
+      const suffix = `__${action}`
+      if (name.endsWith(suffix) && name.length > 'mcp__'.length + suffix.length) {
+        prefixes.add(name.slice(0, name.length - action.length))
+      }
+    }
+  }
+  const candidates: DirectCandidate[] = []
+  for (const prefix of prefixes) {
+    const present = REQUIRED.filter(action => check(`${prefix}${action}`)).length
+    if (present === 0) continue
+    const server = serverFromPrefix(prefix)
+    candidates.push({ prefix, server, present, isMagpie: prefix === LEGACY_MAGPIE_PREFIX })
+  }
+  if (candidates.length === 0) return undefined
+  candidates.sort((a, b) => {
+    const aFull = a.present === REQUIRED.length ? 1 : 0
+    const bFull = b.present === REQUIRED.length ? 1 : 0
+    if (aFull !== bFull) return bFull - aFull
+    if (a.isMagpie !== b.isMagpie) return a.isMagpie ? 1 : -1
+    if (a.present !== b.present) return b.present - a.present
+    return a.server.localeCompare(b.server)
+  })
+  return candidates[0]
 }
 
 /**
@@ -112,34 +157,49 @@ function readValues(text: string): unknown[] | undefined {
 
 export class ProjectDidaSync {
   private running = new Set<string>()
-  constructor(private readonly ctx: Context) {}
+  constructor(
+    private readonly ctx: Context,
+    private readonly magpieGatewayEnabled: () => boolean = () => true,
+  ) {}
 
   private tools() { return this.ctx.get('tools') as Tools | undefined }
 
   /** 只查全局注册表。会话限制与网关背后的授权由实际同步验证。 */
   inspectGlobal(): DidaInspection {
+    const gatewayEnabled = this.magpieGatewayEnabled()
     try {
       const tools = this.tools()
       if (!tools || (typeof tools.get !== 'function' && typeof tools.schemas !== 'function')) {
-        return emptyInspection('no-runtime')
+        return emptyInspection('no-runtime', gatewayEnabled)
       }
       const names = new Set((tools.schemas?.() ?? []).map(row => row.name))
       const has = (name: string) => tools.get ? tools.get(name) !== undefined : names.has(name)
-      const directToolsPresent = DIDA_DIRECT_TOOLS.filter(has).length
+      const direct = discoverDirect(names, has)
+      const directToolsPresent = direct?.present ?? 0
       const hasGatewayCallTool = has(DIDA_GATEWAY_TOOL)
-      const route = routeFor(directToolsPresent, hasGatewayCallTool)
+      const route: Route | undefined = directToolsPresent === REQUIRED.length
+        ? 'direct'
+        : gatewayEnabled && hasGatewayCallTool ? 'gateway' : undefined
+      const server = route === 'direct' ? direct?.server : route === 'gateway' ? SERVER : undefined
+      const matchedPrefix = direct?.prefix
       const other = [...names].filter(name => name.startsWith('mcp__')
-        && !name.startsWith(`mcp__${SERVER}__${REMOTE}__`)
+        && (!matchedPrefix || !name.startsWith(matchedPrefix))
         && name !== DIDA_GATEWAY_TOOL && name !== MAGPIE_FIND_TOOLS)
+      const status: DidaInspection['status'] = route === 'direct'
+        ? 'direct'
+        : route === 'gateway'
+          ? 'gateway-unverified'
+          : other.length || hasGatewayCallTool || directToolsPresent > 0 ? 'missing-mcp' : 'none'
       return {
-        status: route === 'direct' ? 'direct' : route === 'gateway' ? 'gateway-unverified' : other.length ? 'missing-mcp' : 'none',
-        route, directToolsPresent, directToolsRequired: DIDA_DIRECT_TOOLS.length,
+        status, route, server, gatewayEnabled,
+        directToolsPresent, directToolsRequired: REQUIRED.length,
         hasGatewayCallTool, hasGatewayFindTools: has(MAGPIE_FIND_TOOLS),
-        otherMcpCount: other.length, otherDidaTools: other.some(name => name.includes(REMOTE)),
+        otherMcpCount: other.length,
+        otherDidaTools: other.some(name => name.includes(REMOTE) || name.toLowerCase().includes('ticktick')),
         guidance: route ? undefined : DIDA_UNAVAILABLE,
       }
     } catch {
-      return emptyInspection('error')
+      return emptyInspection('error', gatewayEnabled)
     }
   }
 
@@ -148,27 +208,34 @@ export class ProjectDidaSync {
     return typeof tools?.execute === 'function' && typeof tools?.executable === 'function'
   }
 
-  /** 本会话实际可走的调用路径；都没有则说明滴答清单不可用。 */
-  private route(agent: Agent): Route | undefined {
+  /** 本会话实际可走的调用路径；直连任意滴答 MCP 优先，网关受开关控制。 */
+  private resolveRoute(agent: Agent): ResolvedRoute | undefined {
     const tools = this.tools()
     if (typeof tools?.execute !== 'function' || typeof tools?.executable !== 'function') return undefined
     const executable = (name: string) => {
       try { return tools.executable(name, agent) !== undefined } catch { return false }
     }
-    const directTools = DIDA_DIRECT_TOOLS.filter(executable).length
-    return routeFor(directTools, directTools < DIDA_DIRECT_TOOLS.length && executable(DIDA_GATEWAY_TOOL))
+    const names = new Set((tools.schemas?.() ?? []).map(row => row.name))
+    const direct = discoverDirect(names, executable)
+    if (direct && direct.present === REQUIRED.length) {
+      return { kind: 'direct', prefix: direct.prefix, server: direct.server }
+    }
+    if (this.magpieGatewayEnabled() && executable(DIDA_GATEWAY_TOOL)) {
+      return { kind: 'gateway', server: SERVER }
+    }
+    return undefined
   }
 
   available(agent: Agent): boolean {
-    return this.route(agent) !== undefined
+    return this.resolveRoute(agent) !== undefined
   }
 
   private async call<T>(agent: Agent, action: ToolName, payload: unknown): Promise<T> {
     const tools = this.tools()
-    const route = this.route(agent)
+    const route = this.resolveRoute(agent)
     if (!tools || !route) throw new DirsStoreError('invalid', DIDA_UNAVAILABLE)
-    const name = route === 'direct' ? directName(action) : DIDA_GATEWAY_TOOL
-    const args = route === 'direct' ? payload : { name: remoteName(action), arguments: payload }
+    const name = route.kind === 'direct' ? `${route.prefix}${action}` : DIDA_GATEWAY_TOOL
+    const args = route.kind === 'direct' ? payload : { name: remoteName(action), arguments: payload }
     const { results } = await tools.execute({
       agent, signal: AbortSignal.timeout(30_000),
       calls: [{ type: 'tool-call', id: crypto.randomUUID(), name, arguments: JSON.stringify(args) }],

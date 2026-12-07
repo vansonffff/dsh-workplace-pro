@@ -68,6 +68,8 @@ export const Config = Schema.object({
     profile: Schema.boolean().default(true).description('工作区配置：启用 Profile、视角、技能策略与子智能体。停用后保留已保存的配置。').volatile(),
     /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
     multiProject: Schema.boolean().default(true).description('多目录：启用附加目录、项目文件夹与多根目录授权。停用后保留目录配置。').volatile(),
+    /** Magpie MCP gateway channel for Dida sync (volatile, default on). */
+    magpieGateway: Schema.boolean().default(true).description('启用 Magpie MCP 网关通道：未检测到直连滴答 MCP 时通过 Magpie 网关转发。').volatile(),
   }),
   /** Workspace policy document (volatile), served through dsh-settings. */
   document: Schema.any().hidden().volatile(),
@@ -85,6 +87,7 @@ declare module '@deepseek-ai/cordis' {
 interface FeatureFlags {
   profile: boolean
   multiProject: boolean
+  magpieGateway: boolean
 }
 
 /**
@@ -105,6 +108,7 @@ function featuresOfConfig(config: any): FeatureFlags {
   return {
     profile: volatileLeaf<boolean>(config?.features?.profile, true) !== false,
     multiProject: volatileLeaf<boolean>(config?.features?.multiProject, true) !== false,
+    magpieGateway: volatileLeaf<boolean>(config?.features?.magpieGateway, true) !== false,
   }
 }
 
@@ -132,9 +136,10 @@ export function apply(ctx: Context, config?: any): void {
   // `profiles/` after bundling.
   const packageRoot = fileURLToPath(new URL('..', import.meta.url))
 
-  mountEnvironmentHttp(ctx)
+  const magpieGatewayEnabled = () => featuresOfConfig(config).magpieGateway
+  mountEnvironmentHttp(ctx, { magpieGatewayEnabled })
   const profile = mountProfileHost(ctx, config ?? {}, { packageRoot })
-  const multi = mountMultiProjectHost(ctx)
+  const multi = mountMultiProjectHost(ctx, { magpieGatewayEnabled })
 
   const active = featuresOfConfig(config)
   // The profile half's Agent hooks mount first, matching the hook order of

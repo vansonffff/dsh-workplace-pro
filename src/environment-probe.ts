@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { version as pluginVersion } from '../package.json'
-import { ENVIRONMENT_PATH } from './api-paths.ts'
+import { ENVIRONMENT_PATH, ENVIRONMENT_TEST_PATH } from './api-paths.ts'
 import type { ConnectionRequestGate } from './dirs-http.ts'
 import { resolveSystemTimeZone } from './local-time.ts'
 import { localhostRequestRejection } from './localhost-trust.ts'
@@ -68,10 +68,21 @@ interface ProbeDependencies {
   isExecutable(path: string, requireExecuteBit: boolean): Promise<boolean>
   runVersion(path: string): Promise<{ stdout: string; stderr: string }>
   now(): number
+  magpieGatewayEnabled(): boolean
+}
+
+export type EnvironmentTestTarget = 'dida' | 'calendar'
+
+export interface EnvironmentTestResult {
+  ok: boolean
+  target: EnvironmentTestTarget
+  message: string
+  count?: number
 }
 
 const VERSION_TIMEOUT = 2500
 const PROBE_BUDGET = 4000
+const TEST_TIMEOUT = 10_000
 const CACHE_TTL = 30_000
 const TIMEOUT = Symbol('probe timeout')
 
@@ -204,7 +215,7 @@ function readSubagents(ctx: Context) {
 export function createEnvironmentProbe(ctx: Context, overrides: Partial<ProbeDependencies> = {}) {
   const deps: ProbeDependencies = {
     platform: process.platform, env: process.env, home: homedir(),
-    isExecutable, runVersion, now: Date.now, ...overrides,
+    isExecutable, runVersion, now: Date.now, magpieGatewayEnabled: () => true, ...overrides,
   }
   let cached: { at: number; snapshot: EnvironmentSnapshot } | undefined
   let pending: Promise<EnvironmentSnapshot> | undefined
@@ -214,7 +225,7 @@ export function createEnvironmentProbe(ctx: Context, overrides: Partial<ProbeDep
     const local = Promise.allSettled(CLIS.map(cli => inspectCli(cli, deps)))
     let subagents: { status: ReadStatus; providers: string[]; spawn: boolean }
     try { subagents = readSubagents(ctx) } catch { subagents = { status: 'error', providers: [], spawn: false } }
-    const dida = new ProjectDidaSync(ctx).inspectGlobal()
+    const dida = new ProjectDidaSync(ctx, deps.magpieGatewayEnabled).inspectGlobal()
     const appleCalendar = new ProjectCalendarSync(ctx).inspect(deps.platform)
     const [{ status, providers }, rows] = await Promise.all([models, local])
     const runtimeIds = new Set<string>(CLIS.map(cli => cli.providerId))
@@ -254,11 +265,108 @@ export function createEnvironmentProbe(ctx: Context, overrides: Partial<ProbeDep
   }
 }
 
+async function findExistingAgent(ctx: Context): Promise<unknown> {
+  const sessions = ctx.get('sessions') as {
+    list?(): Array<{ id?: string; agent?: unknown }> | Iterable<{ id?: string; agent?: unknown }>
+    all?(): Iterable<{ id?: string; agent?: unknown }>
+    values?(): Iterable<{ id?: string; agent?: unknown }>
+    get?(id: string): { agent?: unknown } | undefined
+  } | undefined
+  if (!sessions) return undefined
+  const items = typeof sessions.list === 'function'
+    ? sessions.list()
+    : typeof sessions.all === 'function'
+      ? sessions.all()
+      : typeof sessions.values === 'function'
+        ? sessions.values()
+        : []
+  for (const session of items) {
+    if (session?.agent) return session.agent
+    if (session?.id && typeof sessions.get === 'function') {
+      const full = sessions.get(session.id)
+      if (full?.agent) return full.agent
+    }
+  }
+  return undefined
+}
+
+async function readJsonBody(request: AsyncIterable<Buffer | string>): Promise<unknown> {
+  let raw = ''
+  for await (const chunk of request) {
+    raw += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+    if (raw.length > 16_384) throw new Error('body too large')
+  }
+  return raw.trim() ? JSON.parse(raw) : {}
+}
+
+/** 按需只读连通测试：滴答清单走 list_projects，日历走 listCalendars，绝不执行写操作。 */
+export function createEnvironmentTester(
+  ctx: Context,
+  options?: { magpieGatewayEnabled?: () => boolean },
+) {
+  const inFlight = new Map<EnvironmentTestTarget, Promise<EnvironmentTestResult>>()
+  const run = async (target: EnvironmentTestTarget): Promise<EnvironmentTestResult> => {
+    try {
+      if (target === 'calendar') {
+        const list = await within(new ProjectCalendarSync(ctx).targets(), TEST_TIMEOUT)
+        return {
+          ok: true,
+          target,
+          count: list.length,
+          message: `连接正常 · 检测到 ${list.length} 个可写日历`,
+        }
+      }
+      const agent = await findExistingAgent(ctx)
+      if (!agent) {
+        return {
+          ok: false,
+          target,
+          message: '请先在任意工作区打开一个会话后再测试滴答清单连通性。',
+        }
+      }
+      const list = await within(
+        new ProjectDidaSync(ctx, options?.magpieGatewayEnabled).targets(agent as never),
+        TEST_TIMEOUT,
+      )
+      return {
+        ok: true,
+        target,
+        count: list.length,
+        message: `连接正常 · 检测到 ${list.length} 个可写清单`,
+      }
+    } catch (error) {
+      if (error === TIMEOUT) {
+        return { ok: false, target, message: '连接测试超时（超过 10 秒），请检查服务状态后重试。' }
+      }
+      const raw = error instanceof Error ? error.message : String(error)
+      if (target === 'calendar' && /permission|denied|unauthorized|tcc|授权|权限/i.test(raw)) {
+        return {
+          ok: false,
+          target,
+          message: '缺少日历访问权限：请在 macOS「系统设置 → 隐私与安全性 → 日历」允许 DeepSeek Harness 访问。',
+        }
+      }
+      return { ok: false, target, message: raw.trim().slice(0, 200) || '连接测试失败，请稍后重试。' }
+    }
+  }
+  return (target: EnvironmentTestTarget): Promise<EnvironmentTestResult> => {
+    const existing = inFlight.get(target)
+    if (existing) return existing
+    const task = run(target).finally(() => { inFlight.delete(target) })
+    inFlight.set(target, task)
+    return task
+  }
+}
+
 /** 诊断随插件本身挂卸，两个模块开关只撤销各自的注册。 */
-export function mountEnvironmentHttp(ctx: Context): void {
+export function mountEnvironmentHttp(
+  ctx: Context,
+  options?: { magpieGatewayEnabled?: () => boolean },
+): void {
   ctx.inject(['connection'] as never, (scoped: Context) => {
     const connection = (scoped as unknown as { connection: ConnectionRequestGate }).connection
-    const inspect = createEnvironmentProbe(scoped)
+    const inspect = createEnvironmentProbe(scoped, { magpieGatewayEnabled: options?.magpieGatewayEnabled ?? (() => true) })
+    const testTarget = createEnvironmentTester(scoped, options)
     scoped.effect(() => scoped.webServer.register({
       kind: 'exact', path: ENVIRONMENT_PATH,
       async handler(request, response) {
@@ -277,5 +385,27 @@ export function mountEnvironmentHttp(ctx: Context): void {
         }
       },
     }), `dsh-workplace-pro: ${ENVIRONMENT_PATH}`)
+
+    scoped.effect(() => scoped.webServer.register({
+      kind: 'exact', path: ENVIRONMENT_TEST_PATH,
+      async handler(request, response) {
+        const json = (status: number, body: unknown) => {
+          response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+          response.end(JSON.stringify(body))
+        }
+        const rejection = connection.requestRejection(request) ?? localhostRequestRejection(request)
+        if (rejection !== undefined) return json(rejection, { error: rejection === 401 ? 'unauthorized' : 'forbidden' })
+        if (request.method !== 'POST') return json(405, { error: 'method not allowed' })
+        try {
+          const body = await readJsonBody(request as unknown as AsyncIterable<Buffer | string>) as { target?: unknown }
+          if (body?.target !== 'dida' && body?.target !== 'calendar') {
+            return json(400, { error: 'invalid target' })
+          }
+          json(200, await testTarget(body.target))
+        } catch {
+          json(400, { error: '请求格式不正确' })
+        }
+      },
+    }), `dsh-workplace-pro: ${ENVIRONMENT_TEST_PATH}`)
   })
 }

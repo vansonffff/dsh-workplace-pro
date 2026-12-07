@@ -2,9 +2,9 @@
 import { act } from 'react-dom/test-utils'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { EnvironmentSnapshot } from '../src/environment-probe.ts'
+import type { EnvironmentSnapshot, EnvironmentTestResult, EnvironmentTestTarget } from '../src/environment-probe.ts'
 import { fetchEnvironment } from '../src/client/api.ts'
-import { PluginSettingsPage, shortPath } from '../src/client/plugin-settings.tsx'
+import { PluginSettingsPage, formatDiagnosticSummary, shortPath } from '../src/client/plugin-settings.tsx'
 import type { ModuleConfigForm } from '../src/client/module-settings.tsx'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -30,8 +30,8 @@ const base: EnvironmentSnapshot = {
     },
   ],
   integrations: {
-    dida: { status: 'direct', route: 'direct', directToolsPresent: 4, directToolsRequired: 4, hasGatewayCallTool: false, hasGatewayFindTools: false, otherMcpCount: 0, otherDidaTools: false },
-    appleCalendar: { status: 'ready', supportedPlatform: true, bridgeState: 'stopped' },
+    dida: { status: 'direct', route: 'direct', server: 'dida365', gatewayEnabled: true, directToolsPresent: 4, directToolsRequired: 4, hasGatewayCallTool: false, hasGatewayFindTools: false, otherMcpCount: 0, otherDidaTools: false },
+    appleCalendar: { status: 'ready', supportedPlatform: true, activeBackend: 'apple-calendar-plugin', icsSupported: true, bridgeState: 'stopped' },
   },
 }
 
@@ -41,8 +41,11 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-async function mount(api: typeof fetchEnvironment) {
-  let state = { value: { features: { profile: true, multiProject: true } }, writable: true, revision: 7 }
+async function mount(
+  api: typeof fetchEnvironment,
+  testApi: (target: EnvironmentTestTarget) => Promise<EnvironmentTestResult> = async target => ({ ok: true, target, message: '连接正常' }),
+) {
+  let state = { value: { features: { profile: true, multiProject: true, magpieGateway: true } }, writable: true, revision: 7 }
   const listeners = new Set<() => void>()
   const form: ModuleConfigForm = {
     getSnapshot: () => state,
@@ -58,7 +61,7 @@ async function mount(api: typeof fetchEnvironment) {
   document.body.appendChild(container)
   const root = createRoot(container)
   cleanup.push(async () => { await act(async () => root.unmount()); container.remove() })
-  await act(async () => root.render(<PluginSettingsPage form={form} api={api} />))
+  await act(async () => root.render(<PluginSettingsPage form={form} api={api} testApi={testApi} />))
   return {
     container,
     overview: () => container.querySelector<HTMLElement>('.dsh-cxp-ps-banner, .dsh-cxp-ps-banner-blocked, .dsh-cxp-ps-meta-bar')!,
@@ -134,11 +137,11 @@ describe('插件设置页', () => {
     // 网关已接入 + 非 macOS 不算缺项，base 中有 1 路 CLI 就绪，因此应处于 ready 摘要条
     expect(overview().className).toContain('dsh-cxp-ps-meta-bar')
     expect(container.textContent).toContain('当前系统不支持')
-    expect(container.textContent).toContain('dida365 连通性及授权将在实际同步时验证')
+    expect(container.textContent).toContain('dida365 连通性及授权将在测试连接或实际同步时验证')
     expect(container.textContent).toContain('需在 DSH 安装并启用 CLI 桥接插件')
     expect(container.textContent).not.toContain('数据库位置')
     expect(container.textContent).not.toContain('dirs.db')
-    expect(container.innerHTML).not.toMatch(/dsh-runtime-bridge|dsh-apple-calendar|测试连接|复制诊断摘要/)
+    expect(container.innerHTML).not.toMatch(/dsh-apple-calendar/)
   })
 
   it('macOS 未装扩展时使用通用名称说明补齐方式并进入部分就绪轻卡', async () => {
@@ -148,7 +151,7 @@ describe('插件设置页', () => {
     expect(overview().className).toContain('dsh-cxp-ps-banner')
     expect(overview().textContent).toContain('核心功能已就绪')
     expect(container.textContent).toContain('安装并启用 macOS Apple 日历扩展插件')
-    expect(container.innerHTML).not.toMatch(/dsh-runtime-bridge|dsh-apple-calendar/)
+    expect(container.innerHTML).not.toMatch(/dsh-apple-calendar/)
   })
 
   it('CLI 独立分组；长路径尾部可见且可键盘聚焦；日历未启动不回显英文枚举', async () => {
@@ -163,7 +166,7 @@ describe('插件设置页', () => {
     expect(path.tabIndex).toBe(0)
     expect(path.getAttribute('aria-label')).toContain(base.clis[0]!.executablePath!)
     expect(container.textContent).toContain('插件已安装')
-    expect(container.textContent).toContain('桥接未启动 · 首次同步或测试连接时自动启动')
+    expect(container.textContent).toContain('桥接未启动 · 首次同步或点击「测试连接」时自动启动')
     expect(container.textContent).not.toContain('stopped')
     await toggle('项目工作台与多目录编排')
     expect(overview().className).toContain('dsh-cxp-ps-banner')
@@ -245,5 +248,48 @@ describe('插件设置页', () => {
     await fetchEnvironment(true)
     expect(fetch).toHaveBeenNthCalledWith(1, '/workplace-pro/api/environment', expect.objectContaining({ method: 'GET', credentials: 'same-origin' }))
     expect(fetch).toHaveBeenNthCalledWith(2, '/workplace-pro/api/environment?refresh=1', expect.objectContaining({ method: 'GET' }))
+  })
+
+  it('渐进式安装引导：已就绪 CLI 无引导，未桥接 CLI 提供 dsh-runtime-bridge 引导与复制', async () => {
+    const { container } = await mount(async () => base)
+    const cliRows = [...container.querySelectorAll('.dsh-cxp-ps-cli-row')]
+    expect(cliRows[0]!.querySelector('.dsh-cxp-ps-guide')).toBeNull()
+    const guide = cliRows[1]!.querySelector('.dsh-cxp-ps-guide')
+    expect(guide).not.toBeNull()
+    expect(guide!.textContent).toContain('dsh-runtime-bridge')
+  })
+
+  it('Magpie MCP 网关通道开关可独立保存并触发环境刷新', async () => {
+    const api = vi.fn(async () => base)
+    const { container } = await mount(api)
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="启用 Magpie MCP 网关通道"]')!
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    await act(async () => toggle.click())
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(api).toHaveBeenCalledTimes(2)
+    expect(api).toHaveBeenLastCalledWith(true)
+  })
+
+  it('按需测试连接仅触发对应目标并回显只读结果', async () => {
+    const testApi = vi.fn(async (target: EnvironmentTestTarget): Promise<EnvironmentTestResult> => ({
+      ok: true, target, count: target === 'dida' ? 5 : 2, message: target === 'dida' ? '连接正常 · 检测到 5 个可写清单' : '连接正常 · 检测到 2 个可写日历',
+    }))
+    const { container } = await mount(async () => base, testApi)
+    const testButtons = [...container.querySelectorAll<HTMLButtonElement>('#dsh-cxp-ps-panel-environment .dsh-cxp-ps-action')]
+      .filter(btn => btn.textContent === '测试连接')
+    expect(testButtons).toHaveLength(2)
+    await act(async () => testButtons[0]!.click())
+    await act(async () => testButtons[1]!.click())
+    expect(testApi.mock.calls).toEqual([['dida'], ['calendar']])
+    expect(container.textContent).toContain('检测到 5 个可写清单')
+    expect(container.textContent).toContain('检测到 2 个可写日历')
+  })
+
+  it('脱敏诊断摘要不含任何本机路径或用户名', () => {
+    const text = formatDiagnosticSummary(base, { profile: true, multiProject: true, magpieGateway: true })
+    expect(text).toContain('dsh-workplace-pro v0.2.0-rc.2')
+    expect(text).toContain('Magpie网关=开')
+    expect(text).not.toContain('/opt/')
+    expect(text).not.toContain('long-directory')
   })
 })

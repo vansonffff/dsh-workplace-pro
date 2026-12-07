@@ -6,6 +6,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { projectTaskSyncKey } from '../project-board-types.ts'
 import type { ProjectSyncResult, ProjectBoardChange, ProjectCalendarEvent, ProjectLeadMode, ProjectTask, ProjectWorkbench } from '../project-board-types.ts'
+import { formatIcsCalendar } from '../project-ics.ts'
 import type { createProjectBoardApi } from './api.ts'
 import { basename } from './paths.ts'
 import { RuntimeIcon } from './runtime-icon.tsx'
@@ -547,6 +548,21 @@ export function WorkbenchSync({ item, api, scope, busy, change, close, results }
   const [destination, setDestination] = useState('')
   const [error, setError] = useState('')
   const [syncedLabel, setSyncedLabel] = useState<string>()
+  const [exportedIcs, setExportedIcs] = useState(false)
+  const exportIcs = () => {
+    if (!item.date) return
+    const text = formatIcsCalendar([{ id: identity, title: item.title, date: item.date }])
+    const blob = new Blob([text], { type: 'text/calendar;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${item.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) || 'event'}.ics`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setExportedIcs(true)
+  }
   const identity = item.item === 'task' ? projectTaskSyncKey(item) : item.id
   const last = results?.filter(result => result.item === identity && (!method || method === result.method))
     .sort((left, right) => right.at.localeCompare(left.at))[0]
@@ -584,8 +600,10 @@ export function WorkbenchSync({ item, api, scope, busy, change, close, results }
         disabled={busy || !item.date} onClick={() => selectMethod('calendar')}>{syncMethods.calendar}</Button>
       <Button type="button" variant={method === 'dida' ? 'primary' : 'outline'} aria-pressed={method === 'dida'}
         disabled={busy} onClick={() => selectMethod('dida')}>{syncMethods.dida}</Button>
+      <Button type="button" variant="outline" disabled={busy || !item.date} onClick={exportIcs}>导出 .ics 日历文件</Button>
     </div>
-    {!item.date && <span className="dsh-cxp-board-meta">事项有日期时可同步到 Apple 日历。</span>}
+    {!item.date && <span className="dsh-cxp-board-meta">事项有日期时可同步到外部日历或导出 .ics。</span>}
+    {exportedIcs && <span role="status">已导出 .ics 日历文件，双击即可导入系统日历。</span>}
     {method && <div className="dsh-cxp-board-field">{method === 'calendar' ? '目标日历' : '目标清单'}
       <Select className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options" aria-label={method === 'calendar' ? '目标日历' : '目标清单'}
         value={destination} disabled={busy || !targets?.length} onChange={(event: { target: { value: string } }) => setDestination(event.target.value)}>

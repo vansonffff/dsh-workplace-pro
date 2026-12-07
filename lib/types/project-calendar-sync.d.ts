@@ -1,8 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ProjectCalendarEvent } from './project-board-types.ts';
+export type CalendarBackendKind = 'apple-calendar-plugin' | 'mcp' | 'ics-only';
 export interface CalendarInspection {
     status: 'unsupported-os' | 'not-installed' | 'incomplete' | 'ready' | 'error';
     supportedPlatform: boolean;
+    activeBackend?: CalendarBackendKind;
+    mcpServer?: string;
+    icsSupported?: boolean;
     bridgeState?: string;
     defaultCalendarId?: string | null;
 }

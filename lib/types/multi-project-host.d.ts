@@ -15,5 +15,7 @@ interface FeatureGate {
  * mount.
  * @param ctx - the host cordis context (webServer, sessions, workspaceRegistry, tools, approval).
  */
-export declare function mountMultiProjectHost(ctx: Context): FeatureGate;
+export declare function mountMultiProjectHost(ctx: Context, options?: {
+    magpieGatewayEnabled?: () => boolean;
+}): FeatureGate;
 export {};

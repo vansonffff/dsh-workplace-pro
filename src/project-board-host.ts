@@ -175,9 +175,13 @@ export class ProjectBoardHost {
   private calendar: ProjectCalendarSync
   private dida: ProjectDidaSync
 
-  constructor(private readonly ctx: Context, private readonly registry: WorkspaceRegistryFace) {
+  constructor(
+    private readonly ctx: Context,
+    private readonly registry: WorkspaceRegistryFace,
+    options?: { magpieGatewayEnabled?: () => boolean },
+  ) {
     this.calendar = new ProjectCalendarSync(ctx)
-    this.dida = new ProjectDidaSync(ctx)
+    this.dida = new ProjectDidaSync(ctx, options?.magpieGatewayEnabled)
   }
 
   private controller(): SessionController | undefined { return this.ctx.get('sessionController') as SessionController | undefined }
