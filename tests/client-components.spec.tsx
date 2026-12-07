@@ -1051,7 +1051,11 @@ it('管理工作区切换三个页签并保存所选项目的编排策略', asyn
     await click('配置项目')
     await click('选中项目', document.body)
     await click('任务拆解 (/lead)')
-    for (const toggle of container.querySelectorAll<HTMLButtonElement>('form[aria-label="主会话编排策略"] button[role="switch"]')) {
+    const orchestrationSwitches = container.querySelectorAll<HTMLButtonElement>('form[aria-label="主会话编排策略"] button[role="switch"]')
+    expect(orchestrationSwitches.length).toBeGreaterThan(0)
+    // §2.4.4：开关统一走宿主 Switch，不再自绘 34×20 轨道。
+    expect(container.querySelector('.dsh-cxp-switch')).toBeNull()
+    for (const toggle of orchestrationSwitches) {
       await act(async () => toggle.click())
     }
     await click('添加规则')

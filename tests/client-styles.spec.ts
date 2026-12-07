@@ -29,6 +29,37 @@ afterEach(() => {
   for (const dispose of disposers.splice(0)) dispose()
 })
 
+describe('插件设置页隔离与规范口径', () => {
+  it('设置页类名全部走 ps- 前缀，不复用「管理工作区」的行类名', () => {
+    const text = css()
+    expect(text).toContain('.dsh-cxp-plugin-settings {')
+    expect(text).toContain('.dsh-cxp-ps-row {')
+    expect(text).toContain('.dsh-cxp-ps-card {')
+    expect(text).not.toContain('.dsh-cxp-plugin-settings .dsh-cxp-settings-row')
+    // 「管理工作区」的 Flex 行仍然是它自己的规则，但设置页不引用该类名。
+    expect(text).toMatch(/\.dsh-cxp-settings-row \{\s*display: flex;/)
+  })
+
+  it('按 4.0 §2.4.4 / §7.1 使用宿主焦点 Token、卡底与等宽数字', () => {
+    const text = css()
+    expect(text).toContain('--dsw-focus-ring-color')
+    expect(text).not.toMatch(/\.dsh-cxp-ps-action:focus-visible \{[^}]*2px solid currentColor/)
+    expect(text).toContain('.dsh-cxp-ps-card {')
+    expect(text).toMatch(/\.dsh-cxp-ps-card \{[^}]*--dsw-alias-bg-layer-1/)
+    expect(text).toContain('--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2)')
+    expect(text).toMatch(/\.dsh-cxp-plugin-settings \{[^}]*font-variant-numeric:tabular-nums/)
+    expect(text).toContain('.dsh-cxp-ps-action {')
+    expect(text).toMatch(/\.dsh-cxp-ps-action \{[^}]*height:28px/)
+    expect(text).toContain('min-height:48px')
+  })
+
+  it('自绘 34x20 开关已移除，开关统一走宿主组件', () => {
+    const text = css()
+    expect(text).not.toContain('.dsh-cxp-switch {')
+    expect(text).not.toContain('.dsh-cxp-switch-thumb')
+  })
+})
+
 describe('项目面板设计体系', () => {
   it('保留样式归属并使用宿主文字与独立交互语义', () => {
     const text = css()

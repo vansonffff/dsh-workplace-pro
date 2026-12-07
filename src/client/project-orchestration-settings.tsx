@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Button, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconPlusOutlineRegular, IconTrashOutlineRegular, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
   ProjectBoardFolder,
   ProjectBoardSnapshot,
@@ -45,13 +45,11 @@ function routesToRows(routes?: { [key: string]: ProjectModelRoute }): RuleRow[] 
   }))
 }
 
+/** 开关统一走宿主原生 Switch（§2.4.4 插件级要求），不再自绘轨道。 */
 function SwitchControl({ checked, disabled, label, onChange }: {
   checked: boolean; disabled: boolean; label: string; onChange(next: boolean): void
 }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label}
-    disabled={disabled} className="dsh-cxp-switch" onClick={() => onChange(!checked)}>
-    <span className="dsh-cxp-switch-thumb" aria-hidden="true" />
-  </button>
+  return <Switch checked={checked} disabled={disabled} label={label} onChange={onChange} />
 }
 
 export function ProjectOrchestrationSettings({ api, workspace }: { api: ProjectApi; workspace: ClientWorkspaceView }) {

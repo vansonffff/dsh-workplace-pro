@@ -7,8 +7,20 @@ import { RuntimeIcon } from './runtime-icon.tsx'
 
 const MODEL_GUIDANCE = '请先在 DSH「设置 → 模型」添加至少一个原生模型'
 const BLOCKED = '需要完成基础配置后才能使用'
-const REFRESH_ERROR = '暂时无法读取运行环境状态，不影响模块开关保存。'
+const REFRESH_ERROR = '暂时无法读取运行环境状态，不影响下方模块开关保存。'
+const FIRST_LOAD_ERROR = '无法读取本机运行环境，接口可能暂时不可达。'
 const PLATFORM_NAMES: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }
+/** 骨架与真实内容同构：运行环境 = 模型 + 子代理 + 3 路 CLI；集成 = 滴答 + 日历。 */
+const RUN_SKELETON_ROWS = 5
+const INTEGRATION_SKELETON_ROWS = 2
+
+function WarnIcon() {
+  return <svg className="dsh-cxp-ps-warn" viewBox="0 0 16 16" role="img" aria-label="注意"
+    fill="none" stroke="currentColor" strokeWidth="1.2">
+    <path d="M8 2.4 14.2 13H1.8L8 2.4Z" strokeLinejoin="round" />
+    <path d="M8 6.4v3.2M8 11.2v.4" strokeLinecap="round" />
+  </svg>
+}
 
 function ModelStatus({ host }: { host: EnvironmentSnapshot['host'] }) {
   if (host.modelStatus === 'missing') return <>宿主未提供模型服务</>
@@ -37,10 +49,11 @@ function SubagentStatus({ host }: { host: EnvironmentSnapshot['host'] }) {
 
 type BadgeTone = 'ready' | 'pending' | 'muted' | 'warn'
 
-/** 状态徽标：实心点 = 就绪，空心环 = 待补齐，纯文字 = 无需关注。 */
+/** 状态徽标：实心点 = 就绪，空心环 = 待补齐，纯文字 = 无需关注，警示图标 = 失败。 */
 function Badge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
-  return <span className="dsh-cxp-settings-badge" data-tone={tone}>
+  return <span className="dsh-cxp-ps-badge" data-tone={tone}>
     {(tone === 'ready' || tone === 'pending') && <i aria-hidden="true" />}
+    {tone === 'warn' && <WarnIcon />}
     {children}
   </span>
 }
@@ -53,9 +66,7 @@ function cliReady(cli: CliInspection): boolean {
 function cliState(cli: CliInspection): { tone: BadgeTone; label: string; note: string } {
   const detected = !!cli.executablePath
   const bridge = cli.bridgeStatus === 'registered'
-  if (cliReady(cli)) {
-    return { tone: 'ready', label: '已就绪', note: `DSH 已注册 ${cli.bridgeModelCount} 个模型` }
-  }
+  if (cliReady(cli)) return { tone: 'ready', label: '已就绪', note: `DSH 已注册 ${cli.bridgeModelCount} 个模型` }
   if (cli.localStatus === 'timeout') {
     return { tone: 'warn', label: '版本检测超时', note: detected ? '已找到命令，请稍后重新检测。' : '请稍后重新检测。' }
   }
@@ -65,12 +76,8 @@ function cliState(cli: CliInspection): { tone: BadgeTone; label: string; note: s
   if (detected && !bridge) {
     return { tone: 'pending', label: '已安装，未桥接', note: '需在 DSH 安装并启用 CLI 桥接插件后才能由工作台派发。' }
   }
-  if (detected) {
-    return { tone: 'pending', label: '已桥接', note: 'DSH 已注册提供方，模型目录当前没有可用模型。' }
-  }
-  if (bridge) {
-    return { tone: 'pending', label: '已桥接（自定义路径）', note: 'DSH 已注册该执行器，但未在 PATH 或补充目录检出命令。' }
-  }
+  if (detected) return { tone: 'pending', label: '已桥接', note: 'DSH 已注册提供方，模型目录当前没有可用模型。' }
+  if (bridge) return { tone: 'pending', label: '已桥接（自定义路径）', note: 'DSH 已注册该执行器，但未在 PATH 或补充目录检出命令。' }
   return {
     tone: 'muted',
     label: '未安装（可选）',
@@ -78,7 +85,15 @@ function cliState(cli: CliInspection): { tone: BadgeTone; label: string; note: s
   }
 }
 
-/** 路径中段截断：保留家目录缩写/盘符前缀与最后两段，完整路径走 title。 */
+/** 文件名过长时截中段、保扩展名，尾部可见。 */
+function clipName(name: string, max = 26): string {
+  if (name.length <= max) return name
+  const dot = name.lastIndexOf('.')
+  const suffix = dot > 0 && name.length - dot <= 8 ? name.slice(dot) : ''
+  return `${name.slice(0, Math.max(8, max - suffix.length - 1))}…${suffix}`
+}
+
+/** 路径中段截断：保留家目录缩写/盘符前缀与末尾两段；完整路径走 title 与键盘聚焦展开。 */
 export function shortPath(path: string): string {
   const home = /^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)[\\/]/.exec(path)
   const rest = home ? path.slice(home[0].length) : path
@@ -86,25 +101,35 @@ export function shortPath(path: string): string {
   const windows = !home && /^[A-Za-z]:\\/.test(path)
   const sep = windows ? '\\' : '/'
   const prefix = home ? '~/' : windows ? path.slice(0, 3) : path.startsWith('/') ? '/' : ''
-  if (parts.length <= 2) return `${prefix}${parts.join(sep)}`
-  return `${prefix}…${sep}${parts.slice(-2).join(sep)}`
+  if (parts.length === 0) return prefix
+  if (parts.length <= 2) return `${prefix}${parts.map(part => clipName(part)).join(sep)}`
+  const tail = [parts[parts.length - 1] ?? '']
+  if (parts.length > 1) tail.unshift(clipName(parts[parts.length - 2] ?? '', 18))
+  return `${prefix}…${sep}${tail.map((part, index) => index === tail.length - 1 ? clipName(part) : part).join(sep)}`
 }
 
-function CliRow({ cli }: { cli: CliInspection }) {
+function CliRow({ cli, onRetry }: { cli: CliInspection; onRetry?: () => void }) {
   const state = cliState(cli)
   const path = cli.executablePath
-  return <div className="dsh-cxp-settings-cli-row">
-    <div className="dsh-cxp-settings-row-main">
-      <span className="dsh-cxp-settings-cli-name">
+  return <div className="dsh-cxp-ps-cli-row">
+    <div className="dsh-cxp-ps-cli-main">
+      <span className="dsh-cxp-ps-cli-name">
         <RuntimeIcon provider={cli.providerId} />
         {cli.displayName}
         {cli.version && <em>{cli.version}</em>}
       </span>
-      <Badge tone={state.tone}>{state.label}</Badge>
+      <span className="dsh-cxp-ps-cli-state">
+        <Badge tone={state.tone}>{state.label}</Badge>
+        {state.tone === 'warn' && onRetry && <button type="button" className="dsh-cxp-ps-action"
+          onClick={onRetry}>重试</button>}
+      </span>
     </div>
-    <div className="dsh-cxp-settings-row-copy">
-      {path && <span className="dsh-cxp-settings-path" title={path}>
-        {shortPath(path)} · 来自{cli.pathSource === 'PATH' ? ' PATH' : '补充目录'}
+    <div className="dsh-cxp-ps-row-copy">
+      {path && <span className="dsh-cxp-ps-pathline">
+        <span className="dsh-cxp-ps-path" tabIndex={0} title={path} aria-label={`完整路径：${path}`}>
+          {shortPath(path)}
+        </span>
+        <em className="dsh-cxp-ps-source">· 来自{cli.pathSource === 'PATH' ? ' PATH' : '补充目录'}</em>
       </span>}
       <p>{state.note}{cli.subagentRegistered && <span> · 已注册子代理</span>}</p>
     </div>
@@ -154,12 +179,12 @@ function overview(snapshot: EnvironmentSnapshot | undefined, profile: boolean, m
   const bothOff = !profile && !multiProject
   if (failed || bothOff || (snapshot && !snapshot.host.modelsAvailable)) {
     return {
-      status: 'blocked', title: BLOCKED,
+      status: 'blocked' as const, title: BLOCKED,
       detail: bothOff ? '全部功能模块已停用，请在下方重新开启。'
         : failed || !snapshot ? '' : modelBlockReason(snapshot.host),
     }
   }
-  if (!snapshot) return { status: 'loading', title: '正在检测运行环境…', detail: '' }
+  if (!snapshot) return { status: 'loading' as const, title: '正在检测运行环境…', detail: '' }
   const cliCount = snapshot.clis.filter(cliReady).length
   const didaReady = snapshot.integrations.dida.status === 'direct'
   const calendar = snapshot.integrations.appleCalendar
@@ -168,36 +193,79 @@ function overview(snapshot: EnvironmentSnapshot | undefined, profile: boolean, m
   if (profile && multiProject && snapshot.host.nativeModelCount > 0 && cliCount > 0
       && didaReady && (calendarReady || !calendar.supportedPlatform)) {
     return {
-      status: 'ready',
+      status: 'ready' as const,
       title: `已就绪 · ${snapshot.host.providerCount} 个模型提供方 · ${cliCount} 路外部 CLI · 集成已连接`,
       detail: '',
     }
   }
   if (snapshot.host.nativeModelCount === 0) {
-    return { status: 'partial', title: '已检测到外部执行器模型', detail: `${MODEL_GUIDANCE}，以使用原生模型编排。` }
+    return { status: 'partial' as const, title: '已检测到外部执行器模型', detail: `${MODEL_GUIDANCE}，以使用原生模型编排。` }
   }
   return {
-    status: 'partial',
+    status: 'partial' as const,
     title: missing ? `核心功能已就绪 · ${missing} 项可选集成未启用` : '核心功能已就绪',
     detail: !profile || !multiProject ? '可在下方启用其余功能模块。' : '可按需补齐外部 CLI 或日程与任务同步。',
   }
 }
 
+/** 概览三态：A 阻断提示面、B 轻卡、C 单行摘要。 */
+function Overview({ summary, busy, failed, checkedAt, onRefresh }: {
+  summary: ReturnType<typeof overview>
+  busy: boolean
+  failed: boolean
+  checkedAt: string
+  onRefresh: () => void
+}) {
+  const action = <button type="button" className="dsh-cxp-ps-action dsh-cxp-ps-refresh" disabled={busy}
+    onClick={onRefresh}>{busy ? '检测中…' : failed ? '重试' : '重新检测'}</button>
+  if (summary.status === 'ready') {
+    return <div className="dsh-cxp-ps-meta-bar" data-status="ready" role="status">
+      <span>{summary.title}</span>
+      <span className="dsh-cxp-ps-meta">{checkedAt}</span>
+      {action}
+    </div>
+  }
+  const loading = summary.status === 'loading'
+  return <div className={summary.status === 'blocked' ? 'dsh-cxp-ps-banner-blocked' : 'dsh-cxp-ps-banner'}
+    data-status={summary.status} role="status" aria-busy={busy || loading}>
+    {loading ? <div className="dsh-cxp-ps-skeleton" aria-hidden="true">
+      <span style={{ width: '42%' }} /><span style={{ width: '64%' }} />
+    </div> : summary.status === 'blocked' ? <WarnIcon /> : <i className="dsh-cxp-ps-dot" aria-hidden="true" />}
+    <div className="dsh-cxp-ps-summary">
+      <strong>{summary.title}</strong>
+      {summary.detail && <p>{summary.detail}</p>}
+      {summary.status !== 'blocked' && <span className="dsh-cxp-ps-meta">{checkedAt}</span>}
+    </div>
+    {action}
+  </div>
+}
+
 function Group({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="dsh-cxp-settings-group">
-    <div className="dsh-cxp-settings-group-head"><h3>{title}</h3></div>
+  return <section className="dsh-cxp-ps-group">
+    <div className="dsh-cxp-ps-group-head"><h3>{title}</h3></div>
     {children}
   </section>
 }
 
 function SettingRow({ title, children }: { title: string; children: ReactNode }) {
-  return <div className="dsh-cxp-settings-row"><h4>{title}</h4><div>{children}</div></div>
+  return <div className="dsh-cxp-ps-row"><h4>{title}</h4><div>{children}</div></div>
 }
 
-/** 骨架条与真实行同高，数据到达直接替换，不做淡入位移。 */
-function SkeletonRows() {
-  return <div className="dsh-cxp-settings-skeleton" aria-hidden="true">
-    {[0, 1, 2].map(index => <span key={index} style={{ width: `${index === 2 ? 64 : 88}%` }} />)}
+/** 骨架条与真实行同高，数量与真实内容一致，数据到达直接替换。 */
+function SkeletonRows({ lines }: { lines: number }) {
+  return <div className="dsh-cxp-ps-skeleton" aria-hidden="true" data-lines={lines}>
+    {Array.from({ length: lines }, (_, index) => <div className="dsh-cxp-ps-skeleton-row" key={index}>
+      <i style={{ width: index % 2 === 0 ? '88%' : '64%' }} />
+    </div>)}
+  </div>
+}
+
+/** 首次读取失败与「真实空态」分开：失败给线框警示 + 就地重试。 */
+function FailureRow({ onRetry }: { onRetry: () => void }) {
+  return <div className="dsh-cxp-ps-fail" role="alert">
+    <WarnIcon />
+    <span>{FIRST_LOAD_ERROR}</span>
+    <button type="button" className="dsh-cxp-ps-action" onClick={onRetry}>重试</button>
   </div>
 }
 
@@ -236,36 +304,30 @@ export function PluginSettingsPage({ form, api = fetchEnvironment }: {
     ? `检测于 ${new Date(snapshot.checkedAt).toLocaleTimeString('zh-CN', { hour12: false })}` : '—'
   const platform = snapshot?.platform
   const version = snapshot?.pluginVersion ?? pluginVersion
+  const retry = () => { void load(true) }
 
   return <div className="dsh-cxp-plugin-settings">
-    <div className="dsh-cxp-settings-overview" data-status={summary.status}>
-      <div className="dsh-cxp-settings-summary" data-status={summary.status} role="status" aria-busy={busy}>
-        <strong>{summary.title}</strong>
-        {summary.detail && <p>{summary.detail}</p>}
-        <span className="dsh-cxp-settings-meta">{checkedAt}</span>
-      </div>
-      <button className="dsh-cxp-settings-refresh" type="button" disabled={busy}
-        onClick={() => { void load(true) }}>{busy ? '检测中…' : failed ? '重试' : '重新检测'}</button>
-    </div>
-    {failed && <p className="dsh-cxp-settings-notice" role="alert">{REFRESH_ERROR}</p>}
+    <Overview summary={summary} busy={busy} failed={failed} checkedAt={checkedAt} onRefresh={retry} />
+    {failed && <p className="dsh-cxp-ps-notice" role="alert">{REFRESH_ERROR}</p>}
 
     <Group title="运行环境">
-      <div className="dsh-cxp-settings-surface" aria-busy={busy}>
-        {!snapshot ? <div className="dsh-cxp-settings-row">{busy ? <SkeletonRows /> : '暂无检测结果'}</div> : <>
+      <div className="dsh-cxp-ps-card" aria-busy={busy}>
+        {!snapshot ? (busy ? <SkeletonRows lines={RUN_SKELETON_ROWS} /> : <FailureRow onRetry={retry} />) : <>
           <SettingRow title="DSH 宿主模型目录"><ModelStatus host={snapshot.host} /></SettingRow>
           <SettingRow title="子代理调度通道"><SubagentStatus host={snapshot.host} /></SettingRow>
-          <div className="dsh-cxp-settings-cli" role="group" aria-label="本机 CLI Runtime">
-            {snapshot.clis.map(cli => <CliRow key={cli.id} cli={cli} />)}
+          <div className="dsh-cxp-ps-subtitle">可选外部 CLI 执行器</div>
+          <div className="dsh-cxp-ps-cli" role="group" aria-label="本机 CLI Runtime">
+            {snapshot.clis.map(cli => <CliRow key={cli.id} cli={cli} onRetry={retry} />)}
           </div>
         </>}
       </div>
     </Group>
 
     <Group title="连接与集成">
-      <div className="dsh-cxp-settings-surface" aria-busy={busy}>
-        {!snapshot && busy ? <div className="dsh-cxp-settings-row"><SkeletonRows /></div> : <>
-          <SettingRow title="滴答清单（MCP）">{snapshot ? <DidaStatus dida={snapshot.integrations.dida} /> : '—'}</SettingRow>
-          <SettingRow title="Apple 日历">{snapshot ? <CalendarStatus calendar={snapshot.integrations.appleCalendar} /> : '—'}</SettingRow>
+      <div className="dsh-cxp-ps-card" aria-busy={busy}>
+        {!snapshot ? (busy ? <SkeletonRows lines={INTEGRATION_SKELETON_ROWS} /> : <FailureRow onRetry={retry} />) : <>
+          <SettingRow title="滴答清单（MCP）">{<DidaStatus dida={snapshot.integrations.dida} />}</SettingRow>
+          <SettingRow title="Apple 日历">{<CalendarStatus calendar={snapshot.integrations.appleCalendar} />}</SettingRow>
         </>}
       </div>
     </Group>
@@ -276,7 +338,7 @@ export function PluginSettingsPage({ form, api = fetchEnvironment }: {
     </Group>
 
     <Group title="关于与引导">
-      <div className="dsh-cxp-settings-surface">
+      <div className="dsh-cxp-ps-card">
         <SettingRow title="插件版本与运行平台">
           v{version}{platform && ` · ${PLATFORM_NAMES[platform.os] ?? platform.os} (${platform.arch}) · Node ${platform.nodeVersion}`}
           {platform?.timeZone && ` · 时区 ${platform.timeZone}`}

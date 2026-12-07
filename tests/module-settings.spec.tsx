@@ -2,7 +2,7 @@
 import { createElement } from 'react'
 import { act } from 'react-dom/test-utils'
 import { createRoot } from 'react-dom/client'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ModuleSettings, type ModuleConfigForm } from '../src/client/module-settings.tsx'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -40,5 +40,19 @@ describe('插件详情页模块设置', () => {
     expect(container.textContent).toContain('保存未成功')
     expect(container.querySelector('[aria-label="启用工作区规则与角色"]')!.getAttribute('aria-checked')).toBe('true')
     await act(async () => root.unmount());container.remove()
+  })
+
+  it('保存成功提示 2.5 秒后自动清除，不常驻占行', async () => {
+    vi.useFakeTimers()
+    try {
+      const { container, root } = await mount(true)
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="启用工作区规则与角色"]')!.click())
+      expect(container.textContent).toContain('已保存')
+      await act(async () => { vi.advanceTimersByTime(2600) })
+      expect(container.textContent).not.toContain('已保存')
+      await act(async () => root.unmount()); container.remove()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

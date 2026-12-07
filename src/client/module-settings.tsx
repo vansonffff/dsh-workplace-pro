@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 
 interface FormState {
@@ -24,6 +24,12 @@ export function ModuleSettings({ form, embedded = false }: { form: ModuleConfigF
   const state = useSyncExternalStore(callback => form.subscribe(callback), () => form.getSnapshot())
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  // §7.4：保存成功提示 2.5 秒后自动清除，下一次编辑开始时也清除。
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 2500)
+    return () => clearTimeout(timer)
+  }, [notice])
   const save = async (key: 'profile' | 'multiProject', value: boolean): Promise<void> => {
     if (busy || !state.writable) return
     setBusy(true)
