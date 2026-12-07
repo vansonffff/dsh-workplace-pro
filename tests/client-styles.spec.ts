@@ -40,7 +40,7 @@ describe('插件设置页隔离与规范口径', () => {
     expect(text).toMatch(/\.dsh-cxp-settings-row \{\s*display: flex;/)
   })
 
-  it('按 4.0 §2.4.4 / §7.1 使用宿主焦点 Token、卡底与等宽数字', () => {
+  it('按 4.0 §2.4.4 / §7.1 使用宿主焦点 Token、卡底、等宽数字、透明标签栏与防折行值容器', () => {
     const text = css()
     expect(text).toContain('--dsw-focus-ring-color')
     expect(text).not.toMatch(/\.dsh-cxp-ps-action:focus-visible \{[^}]*2px solid currentColor/)
@@ -51,6 +51,9 @@ describe('插件设置页隔离与规范口径', () => {
     expect(text).toContain('.dsh-cxp-ps-action {')
     expect(text).toMatch(/\.dsh-cxp-ps-action \{[^}]*height:28px/)
     expect(text).toContain('min-height:48px')
+    expect(text).toMatch(/\.dsh-cxp-ps-tabs > button \{[^}]*background:transparent/)
+    expect(text).toMatch(/\.dsh-cxp-ps-group-head h3 \{[^}]*font-size:14px;line-height:22px;font-weight:500;color:var\(--dsw-alias-label-primary\)/)
+    expect(text).toMatch(/\.dsh-cxp-ps-row-value \{[^}]*display:block/)
   })
 
   it('自绘 34x20 开关已移除，开关统一走宿主组件', () => {
