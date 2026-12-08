@@ -120,7 +120,7 @@ describe('双列会话面板', () => {
     try {
       await act(async () => { root.render(body()) })
       expect(layout.activePanelId).toBe(PANEL)
-      expect(container.querySelector('.dsh-cxp-split-body')).not.toBeNull()
+      expect(container.querySelector('.dsh-wp-split-body')).not.toBeNull()
       expect(picker(container, '选择左侧会话')).toBe('甲')
       // 右栏没有会话：空白新建态，而不是整块面板拒绝打开。
       expect(picker(container, '选择右侧会话')).toBe('未选择会话')
@@ -221,13 +221,13 @@ describe('双列会话面板', () => {
       const empty = container.querySelector<HTMLElement>('[aria-label="右栏空白新建态"]')!
       await act(async () => { button(empty, '在此新建对话')!.click() })
       await act(async () => { await Promise.resolve() })
-      expect(container.querySelector('.dsh-cxp-split-error')?.textContent).toContain('当前宿主无法创建项目会话')
+      expect(container.querySelector('.dsh-wp-split-error')?.textContent).toContain('当前宿主无法创建项目会话')
       expect(picker(container, '选择右侧会话')).toBe('未选择会话')
 
       await act(async () => { button(container.querySelector<HTMLElement>('[aria-label="右栏会话工具条"]')!, '在右栏新建对话')!.click() })
       await act(async () => { await Promise.resolve() })
       expect(picker(container, '选择右侧会话')).toBe('补建对话')
-      expect(container.querySelector('.dsh-cxp-split-error')).toBeNull()
+      expect(container.querySelector('.dsh-wp-split-error')).toBeNull()
     } finally {
       await act(async () => { root.unmount(); split.dispose() })
       container.remove()

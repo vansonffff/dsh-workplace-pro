@@ -63,7 +63,7 @@ export interface EnvironmentSnapshot {
 
 interface ProbeDependencies {
   platform: NodeJS.Platform
-  env: Partial<Record<'PATH' | 'PATHEXT' | 'APPDATA' | 'LOCALAPPDATA' | 'DSH_CODEX_PROJECT_CONFIG', string>>
+  env: Partial<Record<'PATH' | 'PATHEXT' | 'APPDATA' | 'LOCALAPPDATA' | 'DSH_WORKPLACE_PRO_CONFIG' | 'DSH_CODEX_PROJECT_CONFIG', string>>
   home: string
   isExecutable(path: string, requireExecuteBit: boolean): Promise<boolean>
   runVersion(path: string): Promise<{ stdout: string; stderr: string }>

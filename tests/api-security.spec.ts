@@ -29,7 +29,7 @@ function fixture() {
   const store = new DirsStore()
   const registry = { list: () => [{ id: 'workspace', path: root }] }
   const api = (method: string, path: string, body?: unknown) => dirsApi(store, registry, method, path, body)
-  const query = (operation: string, path: string, cwd = root) => `/codex-project/api/${operation}?${new URLSearchParams({ cwd, path })}`
+  const query = (operation: string, path: string, cwd = root) => `/workplace-pro/api/project/${operation}?${new URLSearchParams({ cwd, path })}`
   return { base, root, outside, store, registry, api, query }
 }
 
@@ -47,14 +47,14 @@ describe('项目文件权限围栏', () => {
   })
   it.each(['fixture.txt', 'new/deep.txt'])('拒绝符号链接下的写入 %s', async (suffix) => {
     const f = fixture()
-    expect((await f.api('POST', '/codex-project/api/write', { cwd: f.root, path: join(f.root, 'escape', suffix), content: '拒绝' })).status).toBe(403)
+    expect((await f.api('POST', '/workplace-pro/api/project/write', { cwd: f.root, path: join(f.root, 'escape', suffix), content: '拒绝' })).status).toBe(403)
     expect(readFileSync(join(f.outside, 'fixture.txt'), 'utf8')).toBe('外部夹具')
   })
   it('拒绝经符号链接上传，并允许新建根内嵌套文件', async () => {
     const f = fixture()
     const files = [{ path: 'escape/new.txt', contentBase64: Buffer.from('拒绝').toString('base64') }]
-    expect((await f.api('POST', '/codex-project/api/upload', { cwd: f.root, dir: f.root, files })).status).toBe(403)
-    expect((await f.api('POST', '/codex-project/api/write', { cwd: f.root, path: join(f.root, 'new', 'allowed.txt'), content: '允许' })).status).toBe(200)
+    expect((await f.api('POST', '/workplace-pro/api/project/upload', { cwd: f.root, dir: f.root, files })).status).toBe(403)
+    expect((await f.api('POST', '/workplace-pro/api/project/write', { cwd: f.root, path: join(f.root, 'new', 'allowed.txt'), content: '允许' })).status).toBe(200)
   })
   it('不接受任意现存目录冒充 cwd', async () => {
     const f = fixture()
@@ -80,7 +80,7 @@ describe('项目文件权限围栏', () => {
     const f = fixture(), openPath = vi.fn()
     const path = mode === 'escape' ? join(f.root, 'escape', 'fixture.txt') : join(f.outside, 'fixture.txt')
     const body = { path, ...(mode === 'missing-cwd' ? {} : { cwd: mode === 'forged-cwd' ? f.outside : f.root }) }
-    const result = await dirsApi(f.store, f.registry, 'POST', '/codex-project/api/open-directory', body, { openPath })
+    const result = await dirsApi(f.store, f.registry, 'POST', '/workplace-pro/api/project/open-directory', body, { openPath })
     expect(result.status).toBe(mode === 'missing-cwd' ? 400 : 403)
     expect(openPath).not.toHaveBeenCalled()
   })
@@ -88,7 +88,7 @@ describe('项目文件权限围栏', () => {
     const f = fixture(), openPath = vi.fn()
     await f.store.anchor('workspace', f.root); await f.store.setDirs('workspace', [f.outside])
     for (const path of [f.root, join(f.outside, 'fixture.txt')]) {
-      expect((await dirsApi(f.store, f.registry, 'POST', '/codex-project/api/open-directory', { cwd: f.root, path }, { openPath })).status).toBe(200)
+      expect((await dirsApi(f.store, f.registry, 'POST', '/workplace-pro/api/project/open-directory', { cwd: f.root, path }, { openPath })).status).toBe(200)
       expect(openPath).toHaveBeenLastCalledWith(realpathSync(path), path === f.root ? 'directory' : 'file')
     }
   })
@@ -103,7 +103,7 @@ describe('项目文件权限围栏', () => {
     registerProjectFolder('workspace', 'A')
     registerProjectFolder('workspace', 'B')
     const projectId = projectIdentity('workspace', 'A')
-    const api = (value: unknown) => dirsApi(f.store, f.registry, 'POST', '/codex-project/api/open-directory', value, { openPath })
+    const api = (value: unknown) => dirsApi(f.store, f.registry, 'POST', '/workplace-pro/api/project/open-directory', value, { openPath })
     const scope = { workspaceId: 'workspace', projectId, cwd: alpha }
     const good = await api({ ...scope, path: alphaFile, action: 'preview' })
     expect(good).toMatchObject({ status: 200, body: { path: realpathSync(alphaFile), members: [] } })
@@ -114,7 +114,7 @@ describe('项目文件权限围栏', () => {
     expect((await api({ ...scope, path: betaFile, action: 'file' })).status).toBe(403)
     expect((await api({ ...scope, path: join(alpha, 'escape', 'private.md'), action: 'reveal' })).status).toBe(403)
     expect((await api({ ...scope, cwd: beta, path: betaFile, action: 'preview' })).status).toBe(403)
-    const query = (path: string) => '/codex-project/api/list?' + new URLSearchParams({ ...scope, path })
+    const query = (path: string) => '/workplace-pro/api/project/list?' + new URLSearchParams({ ...scope, path })
     expect((await dirsApi(f.store, f.registry, 'GET', query(alpha), undefined)).status).toBe(200)
     expect((await dirsApi(f.store, f.registry, 'GET', query(beta), undefined)).status).toBe(403)
     expect(openPath).toHaveBeenCalledTimes(2)
@@ -125,7 +125,7 @@ describe('项目文件权限围栏', () => {
   it('拒绝悬空符号链接，不能将它视为尚未创建的文件', async () => {
     const f = fixture()
     symlinkSync(join(f.outside, 'missing.txt'), join(f.root, 'dangling'))
-    expect((await f.api('POST', '/codex-project/api/write', { cwd: f.root, path: join(f.root, 'dangling'), content: '拒绝' })).status).toBe(403)
+    expect((await f.api('POST', '/workplace-pro/api/project/write', { cwd: f.root, path: join(f.root, 'dangling'), content: '拒绝' })).status).toBe(403)
   })
 })
 
@@ -138,7 +138,7 @@ describe('文件夹会话绑定', () => {
     writeFileSync(file, 'fixture')
     const members = ['existing']
     const registry = { list: () => [{ id: 'workspace', path: root, sessionIds: members }] }
-    const endpoint = '/codex-project/api/folder-sessions'
+    const endpoint = '/workplace-pro/api/project/folder-sessions'
     const createFolderSession = vi.fn(async () => { members.push('new'); return 'new' })
     const post = (path: string, action: string, sessionId?: string) => dirsApi(store, registry, 'POST', endpoint,
       { workspaceId: 'workspace', path, action, sessionId }, { createFolderSession })
@@ -165,7 +165,7 @@ describe('文件夹会话绑定', () => {
     mkdirSync(a); mkdirSync(b)
     const members = ['session-a', 'session-b']
     const registry = { list: () => [{ id: 'workspace', path: root, sessionIds: members }] }
-    const endpoint = '/codex-project/api/folder-sessions'
+    const endpoint = '/workplace-pro/api/project/folder-sessions'
     const post = (path: string, action: string, sessionId?: string) =>
       dirsApi(store, registry, 'POST', endpoint, { workspaceId: 'workspace', path, action, sessionId })
     const list = (path: string) => dirsApi(store, registry, 'GET',
@@ -191,7 +191,7 @@ describe('文件夹会话绑定', () => {
     mkdirSync(path)
     const members: string[] = []
     const registry = { list: () => [{ id: 'workspace', path: root, sessionIds: members }] }
-    const endpoint = '/codex-project/api/folder-sessions'
+    const endpoint = '/workplace-pro/api/project/folder-sessions'
     const call = (createFolderSession: (workspaceId: string, directory: string) => Promise<string>, directory = path, handoffFile?: string) =>
       dirsApi(store, registry, 'POST', endpoint, { workspaceId: 'workspace', path: directory, action: 'create', handoffFile }, { createFolderSession })
     const failing = vi.fn(async () => { throw new Error('工作目录设置失败') })
@@ -233,7 +233,7 @@ describe('宿主 HTTP 认证', () => {
       Object.defineProperty(req, 'socket', { value: { remoteAddress: '127.0.0.1' } })
       req.headers = { host: '127.0.0.1', ...headers }; req.method = 'GET'
       req.url = f.query(operation, join(f.root, 'allowed.txt'))
-      const route = routes.find(r => r.path === `/codex-project/api/${operation}` || r.kind === 'prefix')!
+      const route = routes.find(r => r.path === `/workplace-pro/api/project/${operation}` || r.kind === 'prefix')!
       let status = 0, body = ''
       await route.handler(req, { writeHead: (code: number) => { status = code }, end: (data: string) => { body = String(data) } } as unknown as ServerResponse)
       return { status, body }

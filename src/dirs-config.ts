@@ -7,8 +7,12 @@
  * outside every record, or whose owning record has no dirs, keep the core
  * single-workspace behavior.
  *
- * Records live in a SQLite database at `$DSH_CODEX_PROJECT_CONFIG` when set,
- * else `~/.dsh-codex-project/dirs.db`. SQLite commits a config update in one
+ * Records live in a SQLite database at `$DSH_WORKPLACE_PRO_CONFIG` (or the
+ * pre-rename `$DSH_CODEX_PROJECT_CONFIG`) when set, else
+ * `~/.dsh-workplace-pro/dirs.db`. A one-way, non-destructive copy from the
+ * pre-rename `~/.dsh-codex-project/dirs.db` runs on first use when the new file
+ * does not exist yet (see {@link migrateLegacyDirsDb}: the old file is never
+ * deleted). SQLite commits a config update in one
  * transactional write — it never depends on the temp-file + rename swap that
  * Windows can fail with EPERM when the target is briefly locked. A single
  * `workspaces` table holds one row per directory record; `dirs` is stored as JSON text
@@ -31,7 +35,7 @@
  * @module dsh-workplace-pro/dirs-config
  */
 
-import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -55,12 +59,53 @@ export interface WorkspaceMatch {
   missingDirs: string[]
 }
 
-/** The default data file location (`~/.dsh-codex-project/dirs.db`). */
-export const DEFAULT_DIRS_CONFIG_PATH = join(homedir(), '.dsh-codex-project', 'dirs.db')
+/** The default data file location (`~/.dsh-workplace-pro/dirs.db`). */
+export const DEFAULT_DIRS_CONFIG_PATH = join(homedir(), '.dsh-workplace-pro', 'dirs.db')
 
-/** The data file path: `$DSH_CODEX_PROJECT_CONFIG`, else the default. */
+/**
+ * The pre-rename data file (`~/.dsh-codex-project/dirs.db`). Read-only source
+ * for the one-way copy in {@link migrateLegacyDirsDb} — never written or
+ * deleted by this plugin.
+ */
+export const LEGACY_DIRS_CONFIG_PATH = join(homedir(), '.dsh-codex-project', 'dirs.db')
+
+/**
+ * The data file path: `$DSH_WORKPLACE_PRO_CONFIG` (or the pre-rename
+ * `$DSH_CODEX_PROJECT_CONFIG`) when set, else the default.
+ */
 export function dirsConfigPath(): string {
-  return process.env.DSH_CODEX_PROJECT_CONFIG ?? DEFAULT_DIRS_CONFIG_PATH
+  return process.env.DSH_WORKPLACE_PRO_CONFIG ?? process.env.DSH_CODEX_PROJECT_CONFIG ?? DEFAULT_DIRS_CONFIG_PATH
+}
+
+/** SQLite sidecar files that must travel with the main database file. */
+const SQLITE_SIDECARS = ['-wal', '-shm'] as const
+
+/**
+ * Copy the pre-rename database into the default location, once.
+ *
+ * Runs ONLY when no environment override is in effect (`dirsConfigPath()` is
+ * the default), the target does not exist yet and the legacy file does. The
+ * legacy file (and its `-wal` / `-shm` sidecars) is copied, never moved or
+ * deleted: an older DSH install sharing the same home directory keeps working.
+ * Idempotent — a second call sees the target and returns `false`.
+ * @param targetPath - destination database (default: the default data file).
+ * @param legacyPath - source database (default: the pre-rename data file).
+ * @returns whether the copy happened.
+ */
+export function migrateLegacyDirsDb(
+  targetPath: string = DEFAULT_DIRS_CONFIG_PATH,
+  legacyPath: string = LEGACY_DIRS_CONFIG_PATH,
+): boolean {
+  // An explicit override means "use that file as it is": never seed it.
+  if (process.env.DSH_WORKPLACE_PRO_CONFIG !== undefined || process.env.DSH_CODEX_PROJECT_CONFIG !== undefined) return false
+  if (targetPath === legacyPath) return false
+  if (existsSync(targetPath) || !existsSync(legacyPath)) return false
+  mkdirSync(dirname(targetPath), { recursive: true, mode: 0o700 })
+  copyFileSync(legacyPath, targetPath)
+  for (const sidecar of SQLITE_SIDECARS) {
+    if (existsSync(`${legacyPath}${sidecar}`)) copyFileSync(`${legacyPath}${sidecar}`, `${targetPath}${sidecar}`)
+  }
+  return true
 }
 
 /** The SQLite table backing the record set: one row per workspace. */
@@ -112,6 +157,13 @@ function getConnection(): DatabaseSync {
   const path = dirsConfigPath()
   if (connection !== undefined && connectionPath === path) return connection
   closeDirsDb()
+  // 首次打开默认路径时把重命名前的旧库复制过来（幂等、不删旧文件）；
+  // 迁移是旁路，失败不该让插件不可用——按全新库继续即可。
+  try {
+    migrateLegacyDirsDb(path)
+  } catch {
+    // 权限/磁盘问题：跳过迁移，保持“没有记录”的纯透传形态。
+  }
   mkdirSync(dirname(path), { recursive: true })
   const next = new DatabaseSync(path)
   try {

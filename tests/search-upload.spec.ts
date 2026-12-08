@@ -51,14 +51,14 @@ describe('project search + upload routes', () => {
   /** A record: rootA is the main root, `shared` an additional dir. */
   async function seedProject(): Promise<void> {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    await api('PUT', '/codex-project/api/dirs', { workspaceId: 'w', dirs: [shared] })
+    await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w', dirs: [shared] })
   }
 
   it('searches matching file names across the project roots', async () => {
     await seedProject()
     // '.ts' matches src/index.ts (in the main root) AND shared/helper.ts (in an
     // additional dir) — proving the walk covers every project root.
-    const response = await api('GET', `/codex-project/api/search?cwd=${enc(rootA)}&query=${enc('.ts')}`)
+    const response = await api('GET', `/workplace-pro/api/project/search?cwd=${enc(rootA)}&query=${enc('.ts')}`)
     expect(response.status).toBe(200)
     const body = response.body as { ok: boolean; results: Array<{ path: string; name: string }> }
     expect(body.ok).toBe(true)
@@ -70,7 +70,7 @@ describe('project search + upload routes', () => {
 
   it('matches case-insensitively by basename anywhere in the tree', async () => {
     await seedProject()
-    const response = await api('GET', `/codex-project/api/search?cwd=${enc(rootA)}&query=${enc('index')}`)
+    const response = await api('GET', `/workplace-pro/api/project/search?cwd=${enc(rootA)}&query=${enc('index')}`)
     const names = (response.body as { results: Array<{ path: string }> }).results.map(r => r.path)
     expect(names).toContain(join(rootA, 'src', 'index.ts'))
     expect(names).not.toContain(join(rootA, 'README.md'))
@@ -78,7 +78,7 @@ describe('project search + upload routes', () => {
 
   it('returns empty for an empty/whitespace query', async () => {
     await seedProject()
-    const response = await api('GET', `/codex-project/api/search?cwd=${enc(rootA)}&query=${enc('   ')}`)
+    const response = await api('GET', `/workplace-pro/api/project/search?cwd=${enc(rootA)}&query=${enc('   ')}`)
     expect((response.body as { results: unknown[] }).results).toEqual([])
   })
 
@@ -91,7 +91,7 @@ describe('project search + upload routes', () => {
         { path: 'lib/util.js', contentBase64: Buffer.from('console.log(1)').toString('base64') },
       ],
     }
-    const response = await api('POST', '/codex-project/api/upload', payload)
+    const response = await api('POST', '/workplace-pro/api/project/upload', payload)
     expect(response.status).toBe(200)
     expect((response.body as { count: number }).count).toBe(1)
     expect(readFileSync(join(rootA, 'lib', 'util.js'), 'utf8')).toBe('console.log(1)')
@@ -99,7 +99,7 @@ describe('project search + upload routes', () => {
 
   it('refuses an upload whose relative path escapes the target dir', async () => {
     await seedProject()
-    const response = await api('POST', '/codex-project/api/upload', {
+    const response = await api('POST', '/workplace-pro/api/project/upload', {
       cwd: rootA,
       dir: rootA,
       files: [{ path: '../../evil.txt', contentBase64: 'eA==' }],
@@ -111,7 +111,7 @@ describe('project search + upload routes', () => {
     await seedProject()
     const outside = join(base, 'outside')
     mkdirSync(outside, { recursive: true })
-    const response = await api('POST', '/codex-project/api/upload', {
+    const response = await api('POST', '/workplace-pro/api/project/upload', {
       cwd: rootA,
       dir: outside,
       files: [{ path: 'x.txt', contentBase64: 'eA==' }],
@@ -121,7 +121,7 @@ describe('project search + upload routes', () => {
 
   it('405s non-GET search and non-POST upload', async () => {
     await seedProject()
-    expect((await api('POST', '/codex-project/api/search', {})).status).toBe(405)
-    expect((await api('GET', '/codex-project/api/upload')).status).toBe(405)
+    expect((await api('POST', '/workplace-pro/api/project/search', {})).status).toBe(405)
+    expect((await api('GET', '/workplace-pro/api/project/upload')).status).toBe(405)
   })
 })

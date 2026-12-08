@@ -609,7 +609,7 @@ import { PromptPresetEditor } from './prompt-presets.js';
                 }),
               ] }),
               tab === 'rules' ? jsx('section', {
-                className: 'dsh-cxp-dialog-skill-section',
+                className: 'dsh-wp-dialog-skill-section',
                 'aria-label': t('tabSkills'),
                 children: jsxs('div', { className: C.panelBox, children: [
                   jsx('h4', { children: t('tabSkills') }),
@@ -630,12 +630,12 @@ import { PromptPresetEditor } from './prompt-presets.js';
             }) })
 
           : jsx('div', { ...panel('subagents'), children: controlledTab === 'subagents'
-            ? jsxs('section', { className: 'dsh-cxp-settings-group', 'aria-label': '专用子代理模板', children: [
-                jsxs('div', { className: 'dsh-cxp-settings-group-head', children: [
+            ? jsxs('section', { className: 'dsh-wp-settings-group', 'aria-label': '专用子代理模板', children: [
+                jsxs('div', { className: 'dsh-wp-settings-group-head', children: [
                   jsx('h4', { children: '专用子代理模板' }),
                   jsx('button', {
                     type: 'button',
-                    className: 'dsh-cxp-dialog-add-compact dsh-cxp-subagent-add-btn',
+                    className: 'dsh-wp-dialog-add-compact dsh-wp-subagent-add-btn',
                     disabled: busy,
                     onClick: () => setDialog({ mode: 'create', subagent: null }),
                     children: '+ ' + t('addSubagent'),

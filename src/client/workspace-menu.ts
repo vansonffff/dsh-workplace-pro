@@ -10,7 +10,7 @@ import { touchesControl } from './relevant-mutation'
  *
  * Injected rows:
  *  - 打开本地目录 — opens the workspace's folder in the OS file manager via
- *    the plugin's own host route (`/codex-project/api/open-directory`, which
+ *    the plugin's own host route (`/workplace-pro/api/project/open-directory`, which
  *    spawns explorer.exe). Deliberately NOT `workspaces.openPath`:
  *    dsh-better-sidebar wraps that method into its sidebar editor, where a
  *    directory is meaningless (`"<path>" is a directory`).
@@ -42,13 +42,13 @@ import type { ClientWorkspaceView, ClientWorkspacesService } from './context.ts'
 import { WorkspaceDialog, type ProfileBridge } from './workspace-dialog.tsx'
 
 /** The injected block's identity (idempotent per-popup injection). */
-export const MENU_ACTIONS_SELECTOR = '[data-dsh-codex-project-menu-actions]'
+export const MENU_ACTIONS_SELECTOR = '[data-dsh-workplace-menu-actions]'
 /** The 管理工作区 row (kept for tests and direct queries). */
-export const MENU_MANAGE_SELECTOR = '[data-dsh-codex-project-menu-manage]'
+export const MENU_MANAGE_SELECTOR = '[data-dsh-workplace-menu-manage]'
 /** The 打开本地目录 row. */
-export const MENU_OPEN_DIRECTORY_SELECTOR = '[data-dsh-codex-project-menu-open-directory]'
+export const MENU_OPEN_DIRECTORY_SELECTOR = '[data-dsh-workplace-menu-open-directory]'
 /** The dialog host's identity (one dialog at a time). */
-export const DIALOG_SELECTOR = '[data-dsh-codex-project-dialog]'
+export const DIALOG_SELECTOR = '[data-dsh-workplace-dialog]'
 
 /** The injected rows' labels. */
 const MENU_OPEN_DIRECTORY_LABEL = '打开本地目录'
@@ -147,7 +147,7 @@ export function mountWorkspaceMenuManageEntry(deps: {
   const openDialog = (workspace: ClientWorkspaceView, returnFocus?: HTMLElement): void => {
     closeDialog()
     dialogHost = document.createElement('div')
-    dialogHost.dataset.dshCodexProjectDialog = ''
+    dialogHost.dataset.dshWorkplaceDialog = ''
     document.body.appendChild(dialogHost)
     dialogRoot = createRoot(dialogHost)
     dialogRoot.render(createElement(WorkspaceDialog, {
@@ -175,7 +175,7 @@ export function mountWorkspaceMenuManageEntry(deps: {
       type: 'button',
       role: 'menuitem',
       [idAttribute]: '',
-      className: 'dsh-cxp-menu-item',
+      className: 'dsh-wp-menu-item',
       onClick: (event: { stopPropagation(): void }) => {
         event.stopPropagation()
         onClick()
@@ -184,8 +184,8 @@ export function mountWorkspaceMenuManageEntry(deps: {
     createElement(
       Fragment,
       null,
-      createElement('span', { className: 'dsh-cxp-menu-icon' }, icon),
-      createElement('span', { className: 'dsh-cxp-menu-label' }, label),
+      createElement('span', { className: 'dsh-wp-menu-icon' }, icon),
+      createElement('span', { className: 'dsh-wp-menu-label' }, label),
     ),
   )
 
@@ -201,7 +201,7 @@ export function mountWorkspaceMenuManageEntry(deps: {
     // Menu root span (the pointer-grace wrapper) — part of the menu region.
     const wrapper = row.querySelector('button')?.parentElement ?? undefined
     const host = document.createElement('div')
-    host.dataset.dshCodexProjectMenuActions = ''
+    host.dataset.dshWorkplaceMenuActions = ''
     const root = createRoot(host)
     itemRoots.add(root)
     // flushSync: the rows must be committed into the DOM before `ensure()`
@@ -213,7 +213,7 @@ export function mountWorkspaceMenuManageEntry(deps: {
         Fragment,
         null,
         menuRow(
-          'data-dsh-codex-project-menu-open-directory',
+          'data-dsh-workplace-menu-open-directory',
           MENU_OPEN_DIRECTORY_LABEL,
           createElement(IconFolderOpenOutlineRegular, { size: 14 }),
           () => {
@@ -229,7 +229,7 @@ export function mountWorkspaceMenuManageEntry(deps: {
           },
         ),
         menuRow(
-          'data-dsh-codex-project-menu-manage',
+          'data-dsh-workplace-menu-manage',
           MENU_MANAGE_LABEL,
           createElement(IconSettingsOutlineRegular, { size: 14 }),
           () => {

@@ -9,7 +9,7 @@ import { touchesControl } from './relevant-mutation'
  * this plugin already extends the workspace 「…」 menu — an injected host with
  * its own React root, kept in place by a MutationObserver. The header is a
  * React-managed node, so the control is re-inserted whenever a reconcile drops
- * it; the dedup check on `[data-dsh-codex-project-files-entry]` makes that
+ * it; the dedup check on `[data-dsh-workplace-files-entry]` makes that
  * self-healing idempotent.
  *
  * The control's metrics are the native tool button's own (28px circle, 15px
@@ -25,7 +25,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { IconEllipsisOutlineRegular, IconFolderOpenOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
 
 /** The injected control's identity (idempotent per-header injection). */
-export const FILES_ENTRY_SELECTOR = '[data-dsh-codex-project-files-entry]'
+export const FILES_ENTRY_SELECTOR = '[data-dsh-workplace-files-entry]'
 
 /** The menu row that opens the project tree. */
 const OPEN_PROJECT_ID = 'open-project'
@@ -44,8 +44,8 @@ function FilesEntry(props: { openProject: () => void }): ReactNode {
   const anchor = (
     <button
       type="button"
-      className="dsh-cxp-files-tool"
-      data-dsh-codex-project-files-entry
+      className="dsh-wp-files-tool"
+      data-dsh-workplace-files-entry
       title="项目"
       aria-label="项目"
       aria-haspopup="menu"
@@ -66,7 +66,7 @@ function FilesEntry(props: { openProject: () => void }): ReactNode {
       side="bottom"
       portal
       dense
-      className="dsh-cxp-files-menu"
+      className="dsh-wp-files-menu"
     />
   )
 }
@@ -105,7 +105,7 @@ export function mountFilesHeaderEntry(deps: { openProjectTab: () => void }): () 
     retire()
     host = document.createElement('div')
     // The header is a flex row: the host must not become a block of its own.
-    host.className = 'dsh-cxp-files-entry'
+    host.className = 'dsh-wp-files-entry'
     root = createRoot(host)
     // flushSync: the control must be committed before `ensure()` returns, or the
     // next observer callback (fired by this very insertion) would miss it and

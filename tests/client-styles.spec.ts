@@ -32,34 +32,34 @@ afterEach(() => {
 describe('插件设置页隔离与规范口径', () => {
   it('设置页类名全部走 ps- 前缀，不复用「管理工作区」的行类名', () => {
     const text = css()
-    expect(text).toContain('.dsh-cxp-plugin-settings {')
-    expect(text).toContain('.dsh-cxp-ps-row {')
-    expect(text).toContain('.dsh-cxp-ps-card {')
-    expect(text).not.toContain('.dsh-cxp-plugin-settings .dsh-cxp-settings-row')
+    expect(text).toContain('.dsh-wp-plugin-settings {')
+    expect(text).toContain('.dsh-wp-ps-row {')
+    expect(text).toContain('.dsh-wp-ps-card {')
+    expect(text).not.toContain('.dsh-wp-plugin-settings .dsh-wp-settings-row')
     // 「管理工作区」的 Flex 行仍然是它自己的规则，但设置页不引用该类名。
-    expect(text).toMatch(/\.dsh-cxp-settings-row \{\s*display: flex;/)
+    expect(text).toMatch(/\.dsh-wp-settings-row \{\s*display: flex;/)
   })
 
   it('按 4.0 §2.4.4 / §7.1 使用宿主焦点 Token、卡底、等宽数字、透明标签栏与防折行值容器', () => {
     const text = css()
     expect(text).toContain('--dsw-focus-ring-color')
-    expect(text).not.toMatch(/\.dsh-cxp-ps-action:focus-visible \{[^}]*2px solid currentColor/)
-    expect(text).toContain('.dsh-cxp-ps-card {')
-    expect(text).toMatch(/\.dsh-cxp-ps-card \{[^}]*--dsw-alias-bg-layer-1/)
+    expect(text).not.toMatch(/\.dsh-wp-ps-action:focus-visible \{[^}]*2px solid currentColor/)
+    expect(text).toContain('.dsh-wp-ps-card {')
+    expect(text).toMatch(/\.dsh-wp-ps-card \{[^}]*--dsw-alias-bg-layer-1/)
     expect(text).toContain('--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2)')
-    expect(text).toMatch(/\.dsh-cxp-plugin-settings \{[^}]*font-variant-numeric:tabular-nums/)
-    expect(text).toContain('.dsh-cxp-ps-action {')
-    expect(text).toMatch(/\.dsh-cxp-ps-action \{[^}]*height:28px/)
+    expect(text).toMatch(/\.dsh-wp-plugin-settings \{[^}]*font-variant-numeric:tabular-nums/)
+    expect(text).toContain('.dsh-wp-ps-action {')
+    expect(text).toMatch(/\.dsh-wp-ps-action \{[^}]*height:28px/)
     expect(text).toContain('min-height:48px')
-    expect(text).toMatch(/\.dsh-cxp-ps-tabs > button \{[^}]*background:transparent/)
-    expect(text).toMatch(/\.dsh-cxp-ps-group-head h3 \{[^}]*font-size:14px;line-height:22px;font-weight:500;color:var\(--dsw-alias-label-primary\)/)
-    expect(text).toMatch(/\.dsh-cxp-ps-row-value \{[^}]*display:block/)
+    expect(text).toMatch(/\.dsh-wp-ps-tabs > button \{[^}]*background:transparent/)
+    expect(text).toMatch(/\.dsh-wp-ps-group-head h3 \{[^}]*font-size:14px;line-height:22px;font-weight:500;color:var\(--dsw-alias-label-primary\)/)
+    expect(text).toMatch(/\.dsh-wp-ps-row-value \{[^}]*display:block/)
   })
 
   it('自绘 34x20 开关已移除，开关统一走宿主组件', () => {
     const text = css()
-    expect(text).not.toContain('.dsh-cxp-switch {')
-    expect(text).not.toContain('.dsh-cxp-switch-thumb')
+    expect(text).not.toContain('.dsh-wp-switch {')
+    expect(text).not.toContain('.dsh-wp-switch-thumb')
   })
 })
 
@@ -78,7 +78,7 @@ describe('项目面板设计体系', () => {
     // 搜索与四个 QuietAction **永远同行**：flex-basis 0 防止输入框内在宽度吃掉整行，
     // min-width 0 防止换行算法在窄栏把四个键推到第二行（291px 侧栏实测过一次）。
     // 已做负向对照：min-width 改回 140px 时本行立刻红。
-    expect(text).toContain('.dsh-cxp-files-search {\n  flex: 1 1 0;\n  min-width: 0;')
+    expect(text).toContain('.dsh-wp-files-search {\n  flex: 1 1 0;\n  min-width: 0;')
     expect(text).not.toContain('min-width: 140px')
     expect(text).toContain('@container (max-width: 300px)')
     expect(text).toContain('flex-wrap: wrap')
@@ -121,7 +121,7 @@ describe('项目面板设计体系', () => {
     expect(text).toContain('padding: var(--space-1) var(--bleed)')
     expect(text).toContain('padding: 6px var(--bleed)')
     // 树行与搜索结果行共用同一条 20px 前导列。
-    expect(text).toContain(':is(.dsh-cxp-tree-icon, .dsh-cxp-leading)')
+    expect(text).toContain(':is(.dsh-wp-tree-icon, .dsh-wp-leading)')
     // 限宽只收右边，左基线始终落在 Page Rail（2.0 §18）。
     expect(text).toContain('margin-left: 0')
     expect(text).toContain('margin-right: auto')
@@ -153,38 +153,38 @@ describe('项目面板设计体系', () => {
       return body.replace(/\s+/g, '')
     }
     // 头部：一级标题栏尺寸不动（红绿灯净空 + 60px 起 + L2 描边）。
-    const header = rule('.dsh-cxp-split-header')
+    const header = rule('.dsh-wp-split-header')
     expect(header).toContain('min-height:60px')
     expect(header).toContain('var(--dsh-frame-leading-clearance,0px)')
     expect(header).toContain('var(--dsw-alias-border-l2)')
     expect(header).toContain('display:flex')
-    expect(rule('.dsh-cxp-split-header h2')).toContain('font-size:20px')
+    expect(rule('.dsh-wp-split-header h2')).toContain('font-size:20px')
     // 每栏工具条：一横排，gap 6px。
-    const toolbar = rule('.dsh-cxp-split-toolbar')
+    const toolbar = rule('.dsh-wp-split-toolbar')
     expect(toolbar).toContain('display:flex')
     expect(toolbar).toContain('gap:6px')
     // 会话下拉吃掉剩余宽度，控件高度统一 28px。
-    const select = rule('.dsh-cxp-split-select')
+    const select = rule('.dsh-wp-split-select')
     expect(select).toContain('flex:1')
     expect(select).toContain('min-width:0')
     expect(select).toContain('height:28px')
     expect(select).toContain('font-size:13px')
     expect(select).toContain('border-radius:8px')
-    const action = rule('.dsh-cxp-split-action')
+    const action = rule('.dsh-wp-split-action')
     expect(action).toContain('height:28px')
     expect(action).toContain('padding:08px')
     expect(action).toContain('border-radius:8px')
     expect(action).toContain('font-size:12px')
-    const icon = rule('.dsh-cxp-split-icon-btn')
+    const icon = rule('.dsh-wp-split-icon-btn')
     expect(icon).toContain('width:28px')
     expect(icon).toContain('height:28px')
     expect(icon).toContain('border-radius:8px')
     // 空白新建态：居中引导，不画卡片、不叠阴影。
-    const empty = rule('.dsh-cxp-split-empty')
+    const empty = rule('.dsh-wp-split-empty')
     expect(empty).toContain('display:flex')
     expect(empty).toContain('text-align:center')
     expect(empty).not.toContain('box-shadow')
-    expect(rule('.dsh-cxp-split-empty-actions')).toContain('display:flex')
+    expect(rule('.dsh-wp-split-empty-actions')).toContain('display:flex')
   })
 
   /** 2.0 §3.3 / §29：普通控件不得一律 44–60px。 */

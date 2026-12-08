@@ -12,7 +12,7 @@
  *   Typert remote the manage dialog reads. Its settings store and remote
  *   service are ALWAYS-ON so the stored configuration survives the switch.
  * - **multiProject** (the former dsh-multi-project): additional writable
- *   directories — `/codex-project/api` routes, the `add_dir` tool, the
+ *   directories — `/workplace-pro/api/project` routes, the `add_dir` tool, the
  *   `/adddir` command, the sandbox seam, the fs write grant, the context
  *   reminder, and the read-only `workspaceDirs` service.
  *

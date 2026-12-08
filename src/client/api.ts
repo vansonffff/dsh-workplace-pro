@@ -1,6 +1,7 @@
 /**
  * Client-side spaces API: the fetch face over the host's
- * `/codex-project/api` routes (same-origin GUI, loopback-fenced host side).
+ * `/workplace-pro/api/project` routes (`DIRS_API_BASE`; same-origin GUI,
+ * loopback-fenced host side).
  * Every call throws {@link SpacesApiError} with the server's error message
  * on a non-2xx response.
  * @module dsh-workplace-pro/client/api

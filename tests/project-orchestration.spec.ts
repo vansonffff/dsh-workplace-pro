@@ -138,7 +138,7 @@ describe('项目主会话编排', () => {
     db.close()
     await designate()
     const store = new DirsStore()
-    const url = '/codex-project/api/project-board'
+    const url = '/workplace-pro/api/project/project-board'
     const api = (method: string, query = '', body?: unknown) => dirsApi(store, registry, method, url + query, body, { projectBoard: board })
     expect((await api('GET', '?workspaceId=workspace')).body).toMatchObject({
       folders: [{ ...defaults, tasks: expect.arrayContaining([{ id: 'legacy', dispatchKind: 'session', callbackPending: 0,

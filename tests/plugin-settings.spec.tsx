@@ -64,8 +64,8 @@ async function mount(
   await act(async () => root.render(<PluginSettingsPage form={form} api={api} testApi={testApi} />))
   return {
     container,
-    overview: () => container.querySelector<HTMLElement>('.dsh-cxp-ps-banner, .dsh-cxp-ps-banner-blocked, .dsh-cxp-ps-meta-bar')!,
-    refresh: () => container.querySelector<HTMLButtonElement>('.dsh-cxp-ps-refresh')!,
+    overview: () => container.querySelector<HTMLElement>('.dsh-wp-ps-banner, .dsh-wp-ps-banner-blocked, .dsh-wp-ps-meta-bar')!,
+    refresh: () => container.querySelector<HTMLButtonElement>('.dsh-wp-ps-refresh')!,
     tab: (label: string) => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(node => node.textContent === label)!,
     switchTab: (label: string) => act(async () => {
       const btn = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(node => node.textContent === label)!
@@ -90,38 +90,38 @@ describe('路径截断', () => {
 describe('插件设置页', () => {
   it('隔离 CSS：采用顶部页头与三标签结构，不复用「管理工作区」的 settings-row 类名', async () => {
     const { container, tab, switchTab } = await mount(async () => base)
-    expect(container.querySelector('.dsh-cxp-settings-row')).toBeNull()
-    expect(container.querySelector('.dsh-cxp-plugin-settings')).not.toBeNull()
-    expect(container.querySelector('.dsh-cxp-ps-header h1')?.textContent).toBe('插件设置')
+    expect(container.querySelector('.dsh-wp-settings-row')).toBeNull()
+    expect(container.querySelector('.dsh-wp-plugin-settings')).not.toBeNull()
+    expect(container.querySelector('.dsh-wp-ps-header h1')?.textContent).toBe('插件设置')
     expect([...container.querySelectorAll('[role="tab"]')].map(node => node.textContent)).toEqual(['通用', '运行环境', '关于'])
     expect(tab('通用').getAttribute('aria-selected')).toBe('true')
-    expect(container.querySelector<HTMLElement>('#dsh-cxp-ps-panel-general')?.hidden).toBe(false)
-    expect(container.querySelector<HTMLElement>('#dsh-cxp-ps-panel-environment')?.hidden).toBe(true)
-    expect(container.querySelector<HTMLElement>('#dsh-cxp-ps-panel-about')?.hidden).toBe(true)
+    expect(container.querySelector<HTMLElement>('#dsh-wp-ps-panel-general')?.hidden).toBe(false)
+    expect(container.querySelector<HTMLElement>('#dsh-wp-ps-panel-environment')?.hidden).toBe(true)
+    expect(container.querySelector<HTMLElement>('#dsh-wp-ps-panel-about')?.hidden).toBe(true)
 
     await switchTab('运行环境')
     expect(tab('运行环境').getAttribute('aria-selected')).toBe('true')
-    expect(container.querySelector<HTMLElement>('#dsh-cxp-ps-panel-environment')?.hidden).toBe(false)
-    expect(container.querySelector<HTMLElement>('#dsh-cxp-ps-panel-general')?.hidden).toBe(true)
+    expect(container.querySelector<HTMLElement>('#dsh-wp-ps-panel-environment')?.hidden).toBe(false)
+    expect(container.querySelector<HTMLElement>('#dsh-wp-ps-panel-general')?.hidden).toBe(true)
 
     await switchTab('关于')
     expect(tab('关于').getAttribute('aria-selected')).toBe('true')
-    expect(container.querySelector<HTMLElement>('#dsh-cxp-ps-panel-about')?.hidden).toBe(false)
-    expect(container.querySelectorAll('.dsh-cxp-ps-row').length).toBeGreaterThan(0)
+    expect(container.querySelector<HTMLElement>('#dsh-wp-ps-panel-about')?.hidden).toBe(false)
+    expect(container.querySelectorAll('.dsh-wp-ps-row').length).toBeGreaterThan(0)
   })
 
   it('未配置模型时用阻断提示面，三态各用自己的形态，且「查看环境」可直达运行环境标签', async () => {
     const blocked = { ...base, host: { ...base.host, modelsAvailable: false, modelCount: 0, nativeModelCount: 0, providers: [], providerCount: 0 } }
     const first = await mount(async () => blocked)
-    expect(first.overview().className).toContain('dsh-cxp-ps-banner-blocked')
+    expect(first.overview().className).toContain('dsh-wp-ps-banner-blocked')
     expect(first.overview().textContent).toContain('尚未检测到可用模型')
-    expect([...first.container.querySelectorAll('#dsh-cxp-ps-panel-general h3')].map(node => node.textContent)).toEqual(['功能模块', '配置入口'])
+    expect([...first.container.querySelectorAll('#dsh-wp-ps-panel-general h3')].map(node => node.textContent)).toEqual(['功能模块', '配置入口'])
     await act(async () => first.container.remove())
 
     const ready = await mount(async () => base)
-    expect(ready.overview().className).toContain('dsh-cxp-ps-meta-bar')
+    expect(ready.overview().className).toContain('dsh-wp-ps-meta-bar')
     expect(ready.overview().textContent).toContain('2 个模型提供方 · 1 路外部 CLI')
-    const inspectBtn = ready.container.querySelector<HTMLButtonElement>('.dsh-cxp-ps-link')!
+    const inspectBtn = ready.container.querySelector<HTMLButtonElement>('.dsh-wp-ps-link')!
     await act(async () => inspectBtn.click())
     expect(ready.tab('运行环境').getAttribute('aria-selected')).toBe('true')
   })
@@ -135,7 +135,7 @@ describe('插件设置页', () => {
       },
     }))
     // 网关已接入 + 非 macOS 不算缺项，base 中有 1 路 CLI 就绪，因此应处于 ready 摘要条
-    expect(overview().className).toContain('dsh-cxp-ps-meta-bar')
+    expect(overview().className).toContain('dsh-wp-ps-meta-bar')
     expect(container.textContent).toContain('当前系统不支持')
     expect(container.textContent).toContain('dida365 连通性及授权将在测试连接或实际同步时验证')
     expect(container.textContent).toContain('需在 DSH 安装并启用 CLI 桥接插件')
@@ -148,7 +148,7 @@ describe('插件设置页', () => {
     const { container, overview } = await mount(async () => ({
       ...base, integrations: { ...base.integrations, appleCalendar: { status: 'not-installed', supportedPlatform: true } },
     }))
-    expect(overview().className).toContain('dsh-cxp-ps-banner')
+    expect(overview().className).toContain('dsh-wp-ps-banner')
     expect(overview().textContent).toContain('核心功能已就绪')
     expect(container.textContent).toContain('安装并启用 macOS Apple 日历扩展插件')
     expect(container.innerHTML).not.toMatch(/dsh-apple-calendar/)
@@ -157,9 +157,9 @@ describe('插件设置页', () => {
   it('CLI 独立分组；长路径尾部可见且可键盘聚焦；日历未启动不回显英文枚举', async () => {
     const api = vi.fn(async () => base)
     const { container, overview, toggle } = await mount(api)
-    expect([...container.querySelectorAll('#dsh-cxp-ps-panel-environment h3')].map(node => node.textContent))
+    expect([...container.querySelectorAll('#dsh-wp-ps-panel-environment h3')].map(node => node.textContent))
       .toEqual(['宿主能力', '外部 CLI 执行器', '日程与任务集成'])
-    const path = container.querySelector<HTMLElement>('.dsh-cxp-ps-path')!
+    const path = container.querySelector<HTMLElement>('.dsh-wp-ps-path')!
     expect(path.getAttribute('title')).toBe(base.clis[0]!.executablePath)
     expect(path.textContent).toContain('…')
     expect(path.textContent!.trim().endsWith('codex')).toBe(true)
@@ -169,7 +169,7 @@ describe('插件设置页', () => {
     expect(container.textContent).toContain('桥接未启动 · 首次同步或点击「测试连接」时自动启动')
     expect(container.textContent).not.toContain('stopped')
     await toggle('项目工作台与多目录编排')
-    expect(overview().className).toContain('dsh-cxp-ps-banner')
+    expect(overview().className).toContain('dsh-wp-ps-banner')
     await toggle('工作区规则与角色')
     expect(overview().textContent).toContain('全部功能模块已停用')
     expect(api.mock.calls).toHaveLength(1)
@@ -180,11 +180,11 @@ describe('插件设置页', () => {
     const { container, refresh } = await mount(vi.fn<typeof fetchEnvironment>()
       .mockImplementationOnce(() => new Promise(accept => { resolve = accept })))
     expect(refresh().disabled).toBe(true)
-    expect(container.querySelectorAll('[data-lines="2"] .dsh-cxp-ps-skeleton-row')).toHaveLength(4)
-    expect(container.querySelectorAll('[data-lines="3"] .dsh-cxp-ps-skeleton-row')).toHaveLength(3)
-    expect(container.querySelector('.dsh-cxp-ps-skeleton span')).not.toBeNull()
+    expect(container.querySelectorAll('[data-lines="2"] .dsh-wp-ps-skeleton-row')).toHaveLength(4)
+    expect(container.querySelectorAll('[data-lines="3"] .dsh-wp-ps-skeleton-row')).toHaveLength(3)
+    expect(container.querySelector('.dsh-wp-ps-skeleton span')).not.toBeNull()
     await act(async () => resolve(base))
-    expect(container.querySelector('.dsh-cxp-ps-skeleton')).toBeNull()
+    expect(container.querySelector('.dsh-wp-ps-skeleton')).toBeNull()
   })
 
   it('首次读取失败给失败态与就地重试，不显示「暂无检测结果」', async () => {
@@ -192,13 +192,13 @@ describe('插件设置页', () => {
       .mockRejectedValueOnce(new Error('down'))
       .mockResolvedValueOnce(base)
     const { container } = await mount(api)
-    expect(container.querySelector('.dsh-cxp-ps-fail')).not.toBeNull()
+    expect(container.querySelector('.dsh-wp-ps-fail')).not.toBeNull()
     expect(container.textContent).toContain('无法读取本机运行环境')
     expect(container.textContent).not.toContain('暂无检测结果')
-    const retry = container.querySelector<HTMLButtonElement>('.dsh-cxp-ps-fail .dsh-cxp-ps-action')!
+    const retry = container.querySelector<HTMLButtonElement>('.dsh-wp-ps-fail .dsh-wp-ps-action')!
     await act(async () => retry.click())
-    expect(container.querySelector('.dsh-cxp-ps-fail')).toBeNull()
-    expect(container.querySelector('.dsh-cxp-ps-status-row')).not.toBeNull()
+    expect(container.querySelector('.dsh-wp-ps-fail')).toBeNull()
+    expect(container.querySelector('.dsh-wp-ps-status-row')).not.toBeNull()
   })
 
   it('CLI 超时/失败行给线框警示与同一行重试', async () => {
@@ -209,10 +209,10 @@ describe('插件设置页', () => {
     }
     const api = vi.fn(async () => timedOut)
     const { container } = await mount(api)
-    const row = container.querySelector('.dsh-cxp-ps-cli-row')!
-    expect(row.querySelector('.dsh-cxp-ps-badge[data-tone="warn"]')).not.toBeNull()
+    const row = container.querySelector('.dsh-wp-ps-cli-row')!
+    expect(row.querySelector('.dsh-wp-ps-badge[data-tone="warn"]')).not.toBeNull()
     expect(row.querySelector('svg[aria-label="注意"]')).not.toBeNull()
-    const retry = row.querySelector<HTMLButtonElement>('.dsh-cxp-ps-action')!
+    const retry = row.querySelector<HTMLButtonElement>('.dsh-wp-ps-action')!
     await act(async () => retry.click())
     expect(api.mock.calls).toEqual([[false], [true]])
   })
@@ -223,10 +223,10 @@ describe('插件设置页', () => {
       .mockRejectedValueOnce(new Error('隐藏接口正文'))
       .mockResolvedValueOnce({ ...base, checkedAt: '2026-12-06T13:42:31Z' })
     const { container, refresh, overview } = await mount(api)
-    const previous = overview().querySelector('.dsh-cxp-ps-meta-bar-main')!.textContent
+    const previous = overview().querySelector('.dsh-wp-ps-meta-bar-main')!.textContent
     await act(async () => refresh().click())
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('暂时无法读取运行环境')
-    expect(overview().querySelector('.dsh-cxp-ps-meta-bar-main')!.textContent).toBe(previous)
+    expect(overview().querySelector('.dsh-wp-ps-meta-bar-main')!.textContent).toBe(previous)
     expect(refresh().textContent).toBe('重试')
     await act(async () => refresh().click())
     expect(container.querySelector('[role="alert"]')).toBeNull()
@@ -235,7 +235,7 @@ describe('插件设置页', () => {
 
   it('接口不可达时仍可保存模块开关并显示内联版本', async () => {
     const { container, overview, toggle } = await mount(async () => { throw new Error('404') })
-    expect(overview().className).toContain('dsh-cxp-ps-banner-blocked')
+    expect(overview().className).toContain('dsh-wp-ps-banner-blocked')
     expect(container.textContent).toContain('v0.')
     await toggle('项目工作台与多目录编排')
     expect(container.querySelector('[aria-label="启用项目工作台与多目录编排"]')?.getAttribute('aria-checked')).toBe('false')
@@ -252,9 +252,9 @@ describe('插件设置页', () => {
 
   it('渐进式安装引导：已就绪 CLI 无引导，未桥接 CLI 提供 dsh-runtime-bridge 引导与复制', async () => {
     const { container } = await mount(async () => base)
-    const cliRows = [...container.querySelectorAll('.dsh-cxp-ps-cli-row')]
-    expect(cliRows[0]!.querySelector('.dsh-cxp-ps-guide')).toBeNull()
-    const guide = cliRows[1]!.querySelector('.dsh-cxp-ps-guide')
+    const cliRows = [...container.querySelectorAll('.dsh-wp-ps-cli-row')]
+    expect(cliRows[0]!.querySelector('.dsh-wp-ps-guide')).toBeNull()
+    const guide = cliRows[1]!.querySelector('.dsh-wp-ps-guide')
     expect(guide).not.toBeNull()
     expect(guide!.textContent).toContain('dsh-runtime-bridge')
   })
@@ -275,7 +275,7 @@ describe('插件设置页', () => {
       ok: true, target, count: target === 'dida' ? 5 : 2, message: target === 'dida' ? '连接正常 · 检测到 5 个可写清单' : '连接正常 · 检测到 2 个可写日历',
     }))
     const { container } = await mount(async () => base, testApi)
-    const testButtons = [...container.querySelectorAll<HTMLButtonElement>('#dsh-cxp-ps-panel-environment .dsh-cxp-ps-action')]
+    const testButtons = [...container.querySelectorAll<HTMLButtonElement>('#dsh-wp-ps-panel-environment .dsh-wp-ps-action')]
       .filter(btn => btn.textContent === '测试连接')
     expect(testButtons).toHaveLength(2)
     await act(async () => testButtons[0]!.click())

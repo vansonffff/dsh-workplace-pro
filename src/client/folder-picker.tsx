@@ -81,17 +81,17 @@ export function FolderPicker(props: FolderPickerProps): ReactNode {
   }
 
   return (
-    <div className="dsh-cxp-folder-picker" data-dsh-codex-project-folder-picker>
-      <div className="dsh-cxp-folder-picker-path" title={path}>
+    <div className="dsh-wp-folder-picker" data-dsh-workplace-folder-picker>
+      <div className="dsh-wp-folder-picker-path" title={path}>
         <IconFolderOpenOutlineRegular size={16} />
-        <span className="dsh-cxp-folder-picker-crumb">{path}</span>
+        <span className="dsh-wp-folder-picker-crumb">{path}</span>
       </div>
-      <div className="dsh-cxp-folder-picker-field">
-        <label className="dsh-cxp-folder-picker-label" htmlFor={inputId}>目录路径</label>
-        <div className="dsh-cxp-folder-picker-jump">
+      <div className="dsh-wp-folder-picker-field">
+        <label className="dsh-wp-folder-picker-label" htmlFor={inputId}>目录路径</label>
+        <div className="dsh-wp-folder-picker-jump">
           <input
             id={inputId}
-            className="dsh-cxp-folder-picker-input"
+            className="dsh-wp-folder-picker-input"
             type="text"
             value={draft}
             placeholder="输入目录路径，回车跳转"
@@ -102,9 +102,9 @@ export function FolderPicker(props: FolderPickerProps): ReactNode {
           <Button size="sm" variant="outline" disabled={busy || draft.trim() === ''} onClick={submitDraft}>跳转</Button>
         </div>
       </div>
-      {error !== null && <div className="dsh-cxp-panel-error" role="alert">无法读取目录：{error}</div>}
+      {error !== null && <div className="dsh-wp-panel-error" role="alert">无法读取目录：{error}</div>}
       {level !== null && (
-        <div className="dsh-cxp-folder-picker-actions">
+        <div className="dsh-wp-folder-picker-actions">
           <Button size="sm" variant="ghost" disabled={busy || level.parent === null} onClick={() => { if (level.parent !== null) void go(level.parent) }}>
             ↑ 上级
           </Button>
@@ -114,32 +114,32 @@ export function FolderPicker(props: FolderPickerProps): ReactNode {
           <span style={{ flex: 1 }} />
         </div>
       )}
-      {busy && <div role="status" className="dsh-cxp-folder-picker-busy">加载中…</div>}
+      {busy && <div role="status" className="dsh-wp-folder-picker-busy">加载中…</div>}
       {level !== null && (
-        <div className="dsh-cxp-folder-picker-list" aria-busy={busy}>
-          {level.dirs.length === 0 && !busy && <div className="dsh-cxp-dialog-empty">（无子目录）</div>}
+        <div className="dsh-wp-folder-picker-list" aria-busy={busy}>
+          {level.dirs.length === 0 && !busy && <div className="dsh-wp-dialog-empty">（无子目录）</div>}
           {level.dirs.map((dir: PickRoot) => (
             <button
               type="button"
               key={dir.path}
-              className="dsh-cxp-folder-picker-row"
+              className="dsh-wp-folder-picker-row"
               disabled={busy}
               onClick={() => { void go(dir.path) }}
               title={dir.path}
             >
               <IconFolderOpenOutlineRegular size={16} />
-              <span className="dsh-cxp-folder-picker-name">{dir.name}</span>
+              <span className="dsh-wp-folder-picker-name">{dir.name}</span>
             </button>
           ))}
         </div>
       )}
-      <div className="dsh-cxp-folder-picker-footer">
-        <span className="dsh-cxp-folder-picker-hint">选择当前所在目录作为附加可写目录</span>
+      <div className="dsh-wp-folder-picker-footer">
+        <span className="dsh-wp-folder-picker-hint">选择当前所在目录作为附加可写目录</span>
         <span style={{ flex: 1 }} />
         <Button size="sm" variant="ghost" onClick={onCancel}>取消</Button>
         {/* 一个视图只留一个明显的 Primary Action（设计体系 2.0 §12.2，40–44px）：
             确认键 40px，取消键保持 Quiet Action。 */}
-        <Button className="dsh-cxp-folder-picker-confirm" variant="primary" disabled={level === null || busy} onClick={() => { if (level !== null) onPick(level.path) }}>选择当前目录</Button>
+        <Button className="dsh-wp-folder-picker-confirm" variant="primary" disabled={level === null || busy} onClick={() => { if (level !== null) onPick(level.path) }}>选择当前目录</Button>
       </div>
     </div>
   )

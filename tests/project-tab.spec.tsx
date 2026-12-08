@@ -111,7 +111,7 @@ function fakeCtx(): { ctx: ClientRuntimeContext; chips: Array<{ ref: string; lab
   return { ctx, chips }
 }
 
-/** Render the tree tab and return the mounted `[data-dsh-codex-project-tab]`
+/** Render the tree tab and return the mounted `[data-dsh-workplace-tab]`
  *  node. Records which files were opened into the preview tab. */
 const mounted: Array<{ root: Root; container: HTMLElement }> = []
 /** A fresh Session per mount by default: the tree remembers its open
@@ -148,14 +148,14 @@ async function renderTab(
   })
   await act(async () => {})
   mounted.push({ root, container })
-  const tab = container.querySelector<HTMLElement>('[data-dsh-codex-project-tab]')
+  const tab = container.querySelector<HTMLElement>('[data-dsh-workplace-tab]')
   expect(tab).toBeDefined()
   return { tab: tab!, opened }
 }
 
 /** Find a toolbar button by its tooltip. */
 function toolbarButton(tab: HTMLElement, title: string): HTMLElement {
-  const button = Array.from(tab.querySelectorAll<HTMLElement>('.dsh-cxp-tab-icon-btn'))
+  const button = Array.from(tab.querySelectorAll<HTMLElement>('.dsh-wp-tab-icon-btn'))
     .find(candidate => candidate.getAttribute('title') === title)
   expect(button, `toolbar button "${title}"`).toBeDefined()
   return button!
@@ -293,7 +293,7 @@ describe('ProjectTab', () => {
     await act(async () => { rowByText(tab, 'proj (主)').click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 
-    const rows = Array.from(tab.querySelectorAll<HTMLElement>('.dsh-cxp-tree-row'))
+    const rows = Array.from(tab.querySelectorAll<HTMLElement>('.dsh-wp-tree-row'))
     expect(rows.length, 'the tree rendered rows').toBeGreaterThan(2)
     for (const row of rows) {
       const label = row.textContent ?? ''
@@ -306,7 +306,7 @@ describe('ProjectTab', () => {
       }
     }
     // 符号链接标记也走 16px（改前是 12px）。负向对照：改回 12 时本行与上面的循环同时红。
-    expect(tab.querySelector('.dsh-cxp-tree-symlink')?.getAttribute('width')).toBe('16')
+    expect(tab.querySelector('.dsh-wp-tree-symlink')?.getAttribute('width')).toBe('16')
   })
 
   it('the refresh toolbar button reloads an already-expanded directory', async () => {
@@ -326,7 +326,7 @@ describe('ProjectTab', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(fake.listed).toEqual([{ cwd: ROOT_A, path: ROOT_A }])
     // Click the refresh button in the toolbar → the still-open level is re-fetched.
-    const refreshBtn = Array.from(tab.querySelectorAll<HTMLButtonElement>('.dsh-cxp-files-toolbar button'))
+    const refreshBtn = Array.from(tab.querySelectorAll<HTMLButtonElement>('.dsh-wp-files-toolbar button'))
       .find(b => b.title === '刷新')!
     await act(async () => {
       refreshBtn.click()
@@ -362,7 +362,7 @@ describe('ProjectTab', () => {
     expect(opened).toEqual([`${ROOT_A}\\readme.md`])
     // Nothing inline: the tree owns no preview markup at all (the file opens in
     // the product's own preview tab, which this plugin does not implement).
-    expect(tab.querySelector('[data-dsh-codex-project-preview]')).toBeNull()
+    expect(tab.querySelector('[data-dsh-workplace-preview]')).toBeNull()
     expect(rowByText(tab, 'readme.md').getAttribute('aria-pressed')).toBe('true')
   })
 
@@ -374,7 +374,7 @@ describe('ProjectTab', () => {
     await act(async () => { toolbarButton(tab, '添加附加目录').click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 
-    const picker = tab.querySelector('[data-dsh-codex-project-folder-picker]')
+    const picker = tab.querySelector('[data-dsh-workplace-folder-picker]')
     expect(picker, 'the in-page picker replaces the tree').not.toBeNull()
     const choose = Array.from(picker!.querySelectorAll('button'))
       .find(button => button.textContent?.trim() === '选择当前目录')
@@ -388,7 +388,7 @@ describe('ProjectTab', () => {
     expect(fake.dirCalls).toEqual([{ workspaceId: PROJECT.workspaceId, dirs: [...PROJECT.dirs, ROOT_A] }])
     // Re-read, not patched locally: the server canonicalizes what it stores.
     expect(fake.projectReads).toBeGreaterThan(readsBefore)
-    expect(tab.querySelector('[data-dsh-codex-project-folder-picker]')).toBeNull()
+    expect(tab.querySelector('[data-dsh-workplace-folder-picker]')).toBeNull()
   })
 
   it('falls back to the registry id on a first-time add, and reports a failure', async () => {
@@ -438,12 +438,12 @@ describe('ProjectTab', () => {
     // No literal title in the tab content anymore.
     expect(tab.textContent).not.toContain('项目文件夹')
     // Toolbar controls are present.
-    expect(tab.querySelector('.dsh-cxp-files-search-input')).not.toBeNull()
-    const toolbar = tab.querySelector('.dsh-cxp-files-toolbar')!
+    expect(tab.querySelector('.dsh-wp-files-search-input')).not.toBeNull()
+    const toolbar = tab.querySelector('.dsh-wp-files-toolbar')!
     const buttons = Array.from(toolbar.querySelectorAll('button')).map(b => b.title)
     // 用户 2026-10-03 决定：后三个入口本质都是"往工作区里加东西"，工具栏只留一个。
     expect(buttons).toEqual(['刷新', '添加附加目录'])
-    expect(toolbar.querySelector('[data-dsh-codex-project-add-dir]')).not.toBeNull()
+    expect(toolbar.querySelector('[data-dsh-workplace-add-dir]')).not.toBeNull()
     // 上传能力仍在，只是移到了目录行的右键菜单（同一条上传路由，未删能力）。
     expect(toolbar.textContent).not.toContain('上传')
   })
@@ -646,7 +646,7 @@ describe('ProjectTab', () => {
     expect(action).toBeDefined()
     await act(async () => { action!.click() })
     expect(api.folderSessions).toHaveBeenCalledExactlyOnceWith('w1', ROOT_A)
-    expect(tab.querySelector('.dsh-cxp-folder-sessions-header p')?.textContent).toBe('根目录')
+    expect(tab.querySelector('.dsh-wp-folder-sessions-header p')?.textContent).toBe('根目录')
     for (const label of ['关联会话', '关联当前会话', '在此新建会话']) {
       const button = [...tab.querySelectorAll('button')].find(node => node.textContent?.trim() === label || node.getAttribute('aria-label') === label)
       expect(button).toBeDefined()
@@ -712,7 +712,7 @@ describe('ProjectTab', () => {
   it('runs a debounced project search from the toolbar and shows results', async () => {
     const fake = fakeApi(PROJECT)
     const { tab, opened } = await renderTab(fake.api, fakeCtx().ctx)
-    const input = tab.querySelector<HTMLInputElement>('.dsh-cxp-files-search-input')!
+    const input = tab.querySelector<HTMLInputElement>('.dsh-wp-files-search-input')!
     await act(async () => {
       const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
       setValue.call(input, 'readme')
@@ -722,12 +722,12 @@ describe('ProjectTab', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)) })
     await act(async () => {})
     expect(fake.searches).toEqual(['readme'])
-    const resultRow = Array.from(tab.querySelectorAll('.dsh-cxp-files-search-row'))
+    const resultRow = Array.from(tab.querySelectorAll('.dsh-wp-files-search-row'))
       .find(row => row.textContent?.includes('readme.md'))
     expect(resultRow).toBeDefined()
     // 搜索结果行的图标必须落在与树行同一条 Leading Rail 上（2.0 §4.6/§4.8）。
     // 已做负向对照：把图标的 leading 包装去掉时本行立刻红。
-    expect(resultRow!.querySelector('.dsh-cxp-leading'), 'the result icon sits in the leading rail')
+    expect(resultRow!.querySelector('.dsh-wp-leading'), 'the result icon sits in the leading rail')
       .not.toBeNull()
     await act(async () => {
       resultRow!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -754,7 +754,7 @@ describe('ProjectTab', () => {
       rowByText(tab, 'readme.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     })
     // The hover-@ button is gone; the row carries no trailing @ affordance.
-    expect(rowByText(tab, 'readme.md').querySelector('.dsh-cxp-row-ref')).toBeNull()
+    expect(rowByText(tab, 'readme.md').querySelector('.dsh-wp-row-ref')).toBeNull()
     await clickMenu('引用到对话')
     expect(runtime.chips).toEqual([{ ref: `${ROOT_A}\\readme.md`, label: 'readme.md' }])
   })

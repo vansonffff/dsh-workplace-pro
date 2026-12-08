@@ -50,10 +50,10 @@ describe('dirs API', () => {
 
   it('starts empty and supports the mount smoke', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const ping = await api('GET', '/codex-project/api/ping')
+    const ping = await api('GET', '/workplace-pro/api/project/ping')
     expect(ping.status).toBe(200)
     expect(ping.body).toEqual({ ok: true, plugin: 'dsh-workplace-pro' })
-    const list = await api('GET', '/codex-project/api/dirs')
+    const list = await api('GET', '/workplace-pro/api/project/dirs')
     expect(list.status).toBe(200)
     expect(list.body).toEqual({ ok: true, spaces: {} })
   })
@@ -61,11 +61,11 @@ describe('dirs API', () => {
   it('anchors a record, then sets and lists its dirs', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    const dirs = await api('PUT', '/codex-project/api/dirs', { workspaceId: 'w-known', dirs: [rootB] })
+    const dirs = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB] })
     expect(dirs.status).toBe(200)
     expect((dirs.body as { dirs: string[] }).dirs).toEqual([rootB])
 
-    const listed = await api('GET', '/codex-project/api/dirs?workspaceId=w-known')
+    const listed = await api('GET', '/workplace-pro/api/project/dirs?workspaceId=w-known')
     expect(listed.status).toBe(200)
     expect((listed.body as { dirs: string[] }).dirs).toEqual([rootB])
   })
@@ -73,14 +73,14 @@ describe('dirs API', () => {
   it('persists to the data file', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    await api('PUT', '/codex-project/api/dirs', { workspaceId: 'w-known', dirs: [rootB] })
+    await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB] })
     expect(loadWorkspaceDirs()['w-known']?.dirs).toEqual([rootB])
   })
 
   it('clears dirs with an empty array without deleting the record', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    const cleared = await api('PUT', '/codex-project/api/dirs', { workspaceId: 'w-known', dirs: [] })
+    const cleared = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [] })
     expect(cleared.status).toBe(200)
     expect((cleared.body as { dirs: string[] }).dirs).toEqual([])
     expect(loadWorkspaceDirs()['w-known']?.path).toBe(rootA)
@@ -89,20 +89,20 @@ describe('dirs API', () => {
   it('dedupes duplicate dirs', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    const set = await api('PUT', '/codex-project/api/dirs', { workspaceId: 'w-known', dirs: [rootB, rootB] })
+    const set = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB, rootB] })
     expect((set.body as { dirs: string[] }).dirs).toEqual([rootB])
   })
 
   it('reads a registry workspace WITHOUT a record as an empty list (200)', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const listed = await api('GET', '/codex-project/api/dirs?workspaceId=w-add')
+    const listed = await api('GET', '/workplace-pro/api/project/dirs?workspaceId=w-add')
     expect(listed.status).toBe(200)
     expect(listed.body).toEqual({ ok: true, dirs: [] })
   })
 
   it('anchors automatically on the first PUT for an unrecorded registry workspace', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const put = await api('PUT', '/codex-project/api/dirs', { workspaceId: 'w-add', dirs: [rootA] })
+    const put = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-add', dirs: [rootA] })
     expect(put.status).toBe(200)
     const record = loadWorkspaceDirs()['w-add']
     expect(record?.path).toBe(rootB)
@@ -111,27 +111,27 @@ describe('dirs API', () => {
 
   it('rejects a completely unknown workspace id with 404', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const get = await api('GET', '/codex-project/api/dirs?workspaceId=nope')
+    const get = await api('GET', '/workplace-pro/api/project/dirs?workspaceId=nope')
     expect(get.status).toBe(404)
-    const put = await api('PUT', '/codex-project/api/dirs', { workspaceId: 'nope', dirs: [rootB] })
+    const put = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'nope', dirs: [rootB] })
     expect(put.status).toBe(404)
   })
 
   it('rejects invalid input with 400', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const badBody = await api('PUT', '/codex-project/api/dirs', 'nonsense')
+    const badBody = await api('PUT', '/workplace-pro/api/project/dirs', 'nonsense')
     expect(badBody.status).toBe(400)
-    const missingId = await api('PUT', '/codex-project/api/dirs', { dirs: [rootB] })
+    const missingId = await api('PUT', '/workplace-pro/api/project/dirs', { dirs: [rootB] })
     expect(missingId.status).toBe(400)
-    const badDirs = await api('PUT', '/codex-project/api/dirs', { workspaceId: 'w-known', dirs: 'no' })
+    const badDirs = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: 'no' })
     expect(badDirs.status).toBe(400)
   })
 
   it('returns 405 for unsupported methods and 404 for unknown routes', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const method = await api('POST', '/codex-project/api/dirs')
+    const method = await api('POST', '/workplace-pro/api/project/dirs')
     expect(method.status).toBe(405)
-    const unknown = await api('GET', '/codex-project/api/other')
+    const unknown = await api('GET', '/workplace-pro/api/project/other')
     expect(unknown.status).toBe(404)
   })
 })
@@ -175,7 +175,7 @@ describe('project folder API (/project and /list)', () => {
 
   it('returns project null when no record anchors the cwd', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const res = await api('GET', `/codex-project/api/project?cwd=${encodeURIComponent(rootB)}`)
+    const res = await api('GET', `/workplace-pro/api/project/project?cwd=${encodeURIComponent(rootB)}`)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ ok: true, project: null })
   })
@@ -183,8 +183,8 @@ describe('project folder API (/project and /list)', () => {
   it('resolves the project anchored at the cwd with its shared dirs', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    await api('PUT', '/codex-project/api/dirs', { workspaceId: 'w-known', dirs: [rootB] })
-    const res = await api('GET', `/codex-project/api/project?cwd=${encodeURIComponent(rootA)}`)
+    await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB] })
+    const res = await api('GET', `/workplace-pro/api/project/project?cwd=${encodeURIComponent(rootA)}`)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({
       ok: true,
@@ -195,8 +195,8 @@ describe('project folder API (/project and /list)', () => {
   it('reports a vanished shared dir in missingDirs instead of failing', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    await api('PUT', '/codex-project/api/dirs', { workspaceId: 'w-known', dirs: [rootB, gone] })
-    const res = await api('GET', `/codex-project/api/project?cwd=${encodeURIComponent(rootA)}`)
+    await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB, gone] })
+    const res = await api('GET', `/workplace-pro/api/project/project?cwd=${encodeURIComponent(rootA)}`)
     expect(res.status).toBe(200)
     const project = (res.body as { project: { dirs: string[]; missingDirs: string[] } }).project
     expect(project.dirs).toEqual([rootB])
@@ -205,14 +205,14 @@ describe('project folder API (/project and /list)', () => {
 
   it('requires the cwd query parameter', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const res = await api('GET', '/codex-project/api/project')
+    const res = await api('GET', '/workplace-pro/api/project/project')
     expect(res.status).toBe(400)
   })
 
   it('lists a project-root directory level', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    const res = await api('GET', `/codex-project/api/list?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(rootA)}`)
+    const res = await api('GET', `/workplace-pro/api/project/list?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(rootA)}`)
     expect(res.status).toBe(200)
     const body = res.body as { ok: boolean; path: string; entries: Array<{ name: string; isDir: boolean }> }
     expect(body.ok).toBe(true)
@@ -234,20 +234,20 @@ describe('project folder API (/project and /list)', () => {
       saveWorkspaceProjectMode('w-other', 'multiple')
       registerProjectFolder('w-other', 'metadata')
       const scope = new URLSearchParams({ workspaceId: 'w-other', projectId: projectIdentity('w-other', 'metadata'), cwd: project })
-      const list = await api('GET', `/codex-project/api/list?${scope}&path=${encodeURIComponent(project)}`)
+      const list = await api('GET', `/workplace-pro/api/project/list?${scope}&path=${encodeURIComponent(project)}`)
       expect(list.status).toBe(200)
       const { entries } = list.body as { entries: { name: string; modifiedAt?: string; size?: number }[] }
       expect(entries.find(entry => entry.name === '检索.txt')).toMatchObject({ modifiedAt: expect.any(String), size: 3 })
       expect(entries.find(entry => entry.name === '.hidden')).toMatchObject({ modifiedAt: expect.any(String) })
       if (process.platform !== 'win32') expect(entries.find(entry => entry.name === '链接.txt')).not.toHaveProperty('modifiedAt')
-      const search = `/codex-project/api/search?${scope}&query=${encodeURIComponent('检索')}`
+      const search = `/workplace-pro/api/project/search?${scope}&query=${encodeURIComponent('检索')}`
       expect((await api('GET', search + '&hideHidden=1')).body).toMatchObject({
         results: [{ name: '检索.txt', size: 3, modifiedAt: expect.any(String) }],
       })
       expect((await api('GET', search)).body).toMatchObject({
         results: expect.arrayContaining([expect.objectContaining({ name: '隐藏检索.txt' })]),
       })
-      expect((await api('GET', `/codex-project/api/list?${scope}&path=${encodeURIComponent(rootA)}`)).status).toBe(403)
+      expect((await api('GET', `/workplace-pro/api/project/list?${scope}&path=${encodeURIComponent(rootA)}`)).status).toBe(403)
     } finally {
       rmSync(project, { recursive: true, force: true })
     }
@@ -258,26 +258,26 @@ describe('project folder API (/project and /list)', () => {
     await store.anchor('w-known', rootA)
     const outside = join(base, 'elsewhere')
     mkdirSync(outside)
-    const res = await api('GET', `/codex-project/api/list?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(outside)}`)
+    const res = await api('GET', `/workplace-pro/api/project/list?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(outside)}`)
     expect(res.status).toBe(403)
   })
 
   it('falls back to the cwd root when no project is configured', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     // No project anchors rootB: the tab's fallback lists the session's own cwd.
-    const inside = await api('GET', `/codex-project/api/list?cwd=${encodeURIComponent(rootB)}&path=${encodeURIComponent(rootB)}`)
+    const inside = await api('GET', `/workplace-pro/api/project/list?cwd=${encodeURIComponent(rootB)}&path=${encodeURIComponent(rootB)}`)
     expect(inside.status).toBe(200)
     expect((inside.body as { ok: boolean }).ok).toBe(true)
     // Still fenced to that cwd: a path outside it is rejected.
-    const outside = await api('GET', `/codex-project/api/list?cwd=${encodeURIComponent(rootB)}&path=${encodeURIComponent(rootA)}`)
+    const outside = await api('GET', `/workplace-pro/api/project/list?cwd=${encodeURIComponent(rootB)}&path=${encodeURIComponent(rootA)}`)
     expect(outside.status).toBe(403)
   })
 
   it('allows listing a surviving shared dir (cross-drive-style root)', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    await api('PUT', '/codex-project/api/dirs', { workspaceId: 'w-known', dirs: [rootB] })
-    const res = await api('GET', `/codex-project/api/list?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(rootB)}`)
+    await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB] })
+    const res = await api('GET', `/workplace-pro/api/project/list?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(rootB)}`)
     expect(res.status).toBe(200)
   })
 })
@@ -314,7 +314,7 @@ describe('project file API (/read, /write, /file)', () => {
 
   it('reads a text file within the project roots', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const res = await api('GET', `/codex-project/api/read?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(textFile)}`)
+    const res = await api('GET', `/workplace-pro/api/project/read?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(textFile)}`)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ ok: true, path: textFile, content: '# hello', truncated: false })
   })
@@ -322,10 +322,10 @@ describe('project file API (/read, /write, /file)', () => {
   it('writes and re-reads a file', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     const target = join(rootA, 'nested', 'out.ts')
-    const written = await api('POST', '/codex-project/api/write', { cwd: rootA, path: target, content: 'export const x = 1' })
+    const written = await api('POST', '/workplace-pro/api/project/write', { cwd: rootA, path: target, content: 'export const x = 1' })
     expect(written.status).toBe(200)
     expect(written.body).toEqual({ ok: true, path: target })
-    const res = await api('GET', `/codex-project/api/read?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(target)}`)
+    const res = await api('GET', `/workplace-pro/api/project/read?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(target)}`)
     expect(res.status).toBe(200)
     expect((res.body as { content: string }).content).toBe('export const x = 1')
   })
@@ -333,15 +333,15 @@ describe('project file API (/read, /write, /file)', () => {
   it('fences read/write to the project roots (403 outside)', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     const outside = join(base, 'elsewhere.txt')
-    const read = await api('GET', `/codex-project/api/read?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(outside)}`)
+    const read = await api('GET', `/workplace-pro/api/project/read?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(outside)}`)
     expect(read.status).toBe(403)
-    const write = await api('POST', '/codex-project/api/write', { cwd: rootA, path: outside, content: 'x' })
+    const write = await api('POST', '/workplace-pro/api/project/write', { cwd: rootA, path: outside, content: 'x' })
     expect(write.status).toBe(403)
   })
 
   it('serves raw bytes with a media content type', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const res = await api('GET', `/codex-project/api/file?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(imageFile)}`)
+    const res = await api('GET', `/workplace-pro/api/project/file?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(imageFile)}`)
     expect(res.status).toBe(200)
     expect(res.contentType).toBe('image/png')
     expect(res.raw).toBeDefined()
@@ -350,18 +350,18 @@ describe('project file API (/read, /write, /file)', () => {
 
   it('serves a download disposition for ?download=1', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const res = await api('GET', `/codex-project/api/file?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(imageFile)}&download=1`)
+    const res = await api('GET', `/workplace-pro/api/project/file?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(imageFile)}&download=1`)
     expect(res.status).toBe(200)
     expect(res.headers!['content-disposition']).toContain('pic.png')
   })
 
   it('rejects invalid or missing bodies', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const missingPath = await api('POST', '/codex-project/api/write', { cwd: rootA, content: 'x' })
+    const missingPath = await api('POST', '/workplace-pro/api/project/write', { cwd: rootA, content: 'x' })
     expect(missingPath.status).toBe(400)
-    const badContent = await api('POST', '/codex-project/api/write', { cwd: rootA, path: join(rootA, 'x.txt'), content: 5 })
+    const badContent = await api('POST', '/workplace-pro/api/project/write', { cwd: rootA, path: join(rootA, 'x.txt'), content: 5 })
     expect(badContent.status).toBe(400)
-    const noQuery = await api('GET', '/codex-project/api/read')
+    const noQuery = await api('GET', '/workplace-pro/api/project/read')
     expect(noQuery.status).toBe(400)
   })
 })

@@ -74,7 +74,7 @@ describe('pick routes', () => {
 
   it('serves the browsable roots', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const response = await dirsApi(store, registry, 'GET', '/codex-project/api/pick-roots', undefined)
+    const response = await dirsApi(store, registry, 'GET', '/workplace-pro/api/project/pick-roots', undefined)
     expect(response.status).toBe(200)
     const body = response.body as { ok: boolean; roots: Array<{ name: string; path: string }> }
     expect(body.ok).toBe(true)
@@ -83,7 +83,7 @@ describe('pick routes', () => {
 
   it('lists one directory level over the pick-list route', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const url = `/codex-project/api/pick-list?path=${encodeURIComponent(base)}`
+    const url = `/workplace-pro/api/project/pick-list?path=${encodeURIComponent(base)}`
     const response = await dirsApi(store, registry, 'GET', url, undefined)
     expect(response.status).toBe(200)
     const body = response.body as { ok: boolean; path: string; dirs: Array<{ name: string }> }
@@ -94,14 +94,14 @@ describe('pick routes', () => {
 
   it('rejects a missing pick-list path with a 400', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const url = `/codex-project/api/pick-list?path=${encodeURIComponent(join(base, 'gone'))}`
+    const url = `/workplace-pro/api/project/pick-list?path=${encodeURIComponent(join(base, 'gone'))}`
     const response = await dirsApi(store, registry, 'GET', url, undefined)
     expect(response.status).toBe(400)
   })
 
   it('405s a non-GET pick-list', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const response = await dirsApi(store, registry, 'POST', '/codex-project/api/pick-list', {})
+    const response = await dirsApi(store, registry, 'POST', '/workplace-pro/api/project/pick-list', {})
     expect(response.status).toBe(405)
   })
 })

@@ -3,7 +3,7 @@
  *
  * 用 Desktop 自带的 Electron 运行：`ELECTRON_RUN_AS_NODE=1`。
  * 挂真实 MCP 客户端连 Magpie hub 的 DSH 面（默认 `…/mcp/magpie/hub/dsh`），再以真实
- * ToolRuntime 装载本插件，走 `GET /codex-project/api/project-board?didaTargets=1` 读取
+ * ToolRuntime 装载本插件，走 `GET /workplace-pro/api/project/project-board?didaTargets=1` 读取
  * 滴答清单目标列表。该路由只读，不创建、不修改任何任务。
  *
  * 负向自证：`MAGPIE_HUB_URL` 指到一个不存在的地址时应失败，否则本探针不算有效。
@@ -52,7 +52,7 @@ const ctx = new Context()
     prompt: async () => undefined,
   })
   ctx.plugin(plugin, { features: { profile: false, multiProject: true } })
-  const pathname = '/codex-project/api/project-board'
+  const pathname = '/workplace-pro/api/project/project-board'
   const routeDeadline = Date.now() + 10_000
   while (routes.get(pathname) === undefined) {
     if (Date.now() > routeDeadline) throw new Error('10s 内没有注册项目总览路由')

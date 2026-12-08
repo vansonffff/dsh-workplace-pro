@@ -342,7 +342,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
    *  row's right-click menu, see {@link reference}). */
   const rowAction = (path: string): ReactNode => {
     if (copiedPath !== path) return null
-    return <span className="dsh-cxp-row-copied">已复制</span>
+    return <span className="dsh-wp-row-copied">已复制</span>
   }
 
   const openRowMenu = (event: MouseEvent, path: string, isFile: boolean): void => {
@@ -354,7 +354,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
   const rowMore = mainArea ? (path: string, isFile: boolean) => {
     const label = `${basename(path)}的文件操作`
     const expanded = rowMenu?.path === path && rowMenu.trigger !== undefined
-    return <button type="button" className="dsh-cxp-tab-icon-btn dsh-cxp-file-more" aria-label={label} title={label}
+    return <button type="button" className="dsh-wp-tab-icon-btn dsh-wp-file-more" aria-label={label} title={label}
       aria-haspopup="menu" aria-expanded={expanded} onClick={event => {
         const trigger = event.currentTarget
         const rect = trigger.getBoundingClientRect()
@@ -364,28 +364,28 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
 
   // The Files-style toolbar (replaces the old "项目文件夹" title header).
   const toolbar = (
-    <div className="dsh-cxp-files-toolbar">
-      <div className="dsh-cxp-files-search">
+    <div className="dsh-wp-files-toolbar">
+      <div className="dsh-wp-files-search">
         <IconSearchOutlineRegular size={16} />
         <input
-          className="dsh-cxp-files-search-input"
+          className="dsh-wp-files-search-input"
           value={query}
           placeholder="搜索文件名…"
           aria-label="搜索项目文件"
           spellCheck={false}
           onChange={(event) => { setQuery(event.target.value) }}
         />
-        {searching && <span role="status" className="dsh-cxp-files-search-spin">搜索中…</span>}
+        {searching && <span role="status" className="dsh-wp-files-search-spin">搜索中…</span>}
       </div>
       {/* 工具栏只留面板级操作（2.0 §3.3：行级操作走行右键菜单，不塞进行内也不铺满工具栏）：
           刷新 + 添加附加目录。上传是本树某个目录上的操作，改在目录行的右键菜单里。 */}
-      <div className="dsh-cxp-files-tools">
-        {mainArea && <button type="button" className="dsh-cxp-work-quiet" aria-pressed={showHidden}
+      <div className="dsh-wp-files-tools">
+        {mainArea && <button type="button" className="dsh-wp-work-quiet" aria-pressed={showHidden}
           onClick={() => { setSearchResults(null); setRowMenu(null); setShowHidden(value => !value) }}>显示隐藏文件</button>}
         {/* 刷新进行中必须有文字反馈（设计体系 2.0 §26.4）：按钮自带的 title/名称即时切换。 */}
         <button
           type="button"
-          className={`dsh-cxp-tab-icon-btn${refreshing ? ' dsh-cxp-refresh-spinning' : ''}`}
+          className={`dsh-wp-tab-icon-btn${refreshing ? ' dsh-wp-refresh-spinning' : ''}`}
           title={refreshing ? '正在刷新…' : '刷新'}
           aria-label={refreshing ? '正在刷新…' : '刷新'}
           aria-busy={refreshing}
@@ -396,10 +396,10 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
         </button>
         {!mainArea && <button
           type="button"
-          className="dsh-cxp-tab-icon-btn"
+          className="dsh-wp-tab-icon-btn"
           title="添加附加目录"
           aria-label="添加附加目录"
-          data-dsh-codex-project-add-dir
+          data-dsh-workplace-add-dir
           disabled={uploading || picking || cwd === undefined || cwd === ''}
           onClick={() => { setPickError(null); setPicking(true) }}
         >
@@ -452,32 +452,32 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
       />
     )
   } else if (error !== null) {
-    body = <div className="dsh-cxp-tab-note dsh-cxp-tab-error">{error}</div>
+    body = <div className="dsh-wp-tab-note dsh-wp-tab-error">{error}</div>
   } else if (project === undefined) {
-    body = <div className="dsh-cxp-tab-note">加载中…</div>
+    body = <div className="dsh-wp-tab-note">加载中…</div>
   } else if (needle !== '') {
     // Search mode: a flat results list replaces the tree.
     const results = searchResults
     body = (
-      <div className="dsh-cxp-files-search-results">
+      <div className="dsh-wp-files-search-results">
         {results === null || searching
-          ? <div className="dsh-cxp-tab-note">搜索中…</div>
+          ? <div className="dsh-wp-tab-note">搜索中…</div>
           : results.length === 0
-            ? <div className="dsh-cxp-tab-note">无匹配文件</div>
+            ? <div className="dsh-wp-tab-note">无匹配文件</div>
             : results.map(result => {
               const isDirectory = mainArea && result.isDir === true
-              const row = <button key={result.path} type="button" className="dsh-cxp-files-search-row"
+              const row = <button key={result.path} type="button" className="dsh-wp-files-search-row"
                 title={result.path} aria-pressed={selectedPath === result.path}
                 onContextMenu={mainArea ? event => openRowMenu(event, result.path, !isDirectory) : undefined}
                 onClick={() => isDirectory ? openWithSystem(result.path, 'directory') : openFile(result.path)}>
-                <span className="dsh-cxp-leading">{isDirectory ? <ProjectFolderIcon /> : <FileTypeIcon path={result.path} size={16} />}</span>
-                <span className="dsh-cxp-files-search-name">
-                  <span className="dsh-cxp-files-search-title">{basename(result.path)}</span>
-                  <span className="dsh-cxp-files-search-path">{relativePath(cwd ?? '', result.path)}</span>
+                <span className="dsh-wp-leading">{isDirectory ? <ProjectFolderIcon /> : <FileTypeIcon path={result.path} size={16} />}</span>
+                <span className="dsh-wp-files-search-name">
+                  <span className="dsh-wp-files-search-title">{basename(result.path)}</span>
+                  <span className="dsh-wp-files-search-path">{relativePath(cwd ?? '', result.path)}</span>
                 </span>
                 {mainArea && <FileMetadata entry={result} />}
               </button>
-              return rowMore ? <div key={result.path} className="dsh-cxp-file-line">{row}{rowMore(result.path, !isDirectory)}</div>
+              return rowMore ? <div key={result.path} className="dsh-wp-file-line">{row}{rowMore(result.path, !isDirectory)}</div>
                 : row
             })}
       </div>
@@ -493,9 +493,9 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
         ...project.missingDirs.map(path => ({ path, kind: 'missing' as const })),
       ]
     body = (
-      <div className={`dsh-cxp-tab-tree${refreshing ? ' dsh-cxp-tree-flash' : ''}`}>
+      <div className={`dsh-wp-tab-tree${refreshing ? ' dsh-wp-tree-flash' : ''}`}>
         {roots.length === 0 ? (
-          <div className="dsh-cxp-tab-note">等待工作区…</div>
+          <div className="dsh-wp-tab-note">等待工作区…</div>
         ) : roots.map(root => {
           if (root.kind === 'missing') {
             return <MissingRow key={root.path} path={root.path} />
@@ -526,15 +526,15 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
   }
 
   return (
-    <div className={`dsh-cxp-tab${mainArea ? " dsh-cxp-main-files" : ""}`} data-dsh-codex-project-tab>
+    <div className={`dsh-wp-tab${mainArea ? " dsh-wp-main-files" : ""}`} data-dsh-workplace-tab>
       {sessionFolder === null && toolbar}
       {pickError !== null && (
-        <div role="alert" className="dsh-cxp-files-status dsh-cxp-files-status-fail" title={pickError}>目录添加失败：
+        <div role="alert" className="dsh-wp-files-status dsh-wp-files-status-fail" title={pickError}>目录添加失败：
           {pickError}
         </div>
       )}
       {uploadStatus !== null && (
-        <div role={uploadStatus.failed ? 'alert' : 'status'} className={uploadStatus.failed ? 'dsh-cxp-files-status dsh-cxp-files-status-fail' : 'dsh-cxp-files-status'} title={uploadStatus.text}>
+        <div role={uploadStatus.failed ? 'alert' : 'status'} className={uploadStatus.failed ? 'dsh-wp-files-status dsh-wp-files-status-fail' : 'dsh-wp-files-status'} title={uploadStatus.text}>
           {uploadStatus.text}
         </div>
       )}
@@ -623,9 +623,9 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
 function MissingRow(props: { path: string }): ReactNode {
   const { path } = props
   return (
-    <div className="dsh-cxp-tree-row dsh-cxp-tree-missing" data-is-missing>
-      <span className="dsh-cxp-tree-icon"><IconWarningOutlineRegular /></span>
-      <span className="dsh-cxp-tree-name">{basename(path)} （目录不存在）</span>
+    <div className="dsh-wp-tree-row dsh-wp-tree-missing" data-is-missing>
+      <span className="dsh-wp-tree-icon"><IconWarningOutlineRegular /></span>
+      <span className="dsh-wp-tree-name">{basename(path)} （目录不存在）</span>
     </div>
   )
 }
@@ -722,7 +722,7 @@ function DirNode(props: {
   const row = <div
         role="button"
         tabIndex={0}
-        className="dsh-cxp-tree-row dsh-cxp-tree-dir"
+        className="dsh-wp-tree-row dsh-wp-tree-dir"
         data-is-dir
         aria-expanded={expanded}
         // 缩进只加在 Leading Rail 上（行自身 -8/+8 的 Surface Bleed 已把
@@ -742,18 +742,18 @@ function DirNode(props: {
         }}
         onContextMenu={(event) => { openRowMenu(event, path, false) }}
       >
-        <span className="dsh-cxp-tree-icon"><ProjectFolderIcon expanded={expanded} /></span>
-        <span className="dsh-cxp-tree-name">{name}</span>
+        <span className="dsh-wp-tree-icon"><ProjectFolderIcon expanded={expanded} /></span>
+        <span className="dsh-wp-tree-name">{name}</span>
         {rowMore && entry && <FileMetadata entry={entry} />}
         {rowAction(path)}
       </div>
   return (
     <div>
-      {rowMore ? <div className="dsh-cxp-file-line">{row}{rowMore(path, false)}</div> : row}
+      {rowMore ? <div className="dsh-wp-file-line">{row}{rowMore(path, false)}</div> : row}
       {expanded && (
         <div>
-          {loading && <div className="dsh-cxp-tree-note" style={{ paddingLeft: Math.min(depth + 1, 6) * 16 }}>加载中…</div>}
-          {loadError !== null && <div className="dsh-cxp-tree-note dsh-cxp-tab-error" style={{ paddingLeft: Math.min(depth + 1, 6) * 16 }}>{loadError}</div>}
+          {loading && <div className="dsh-wp-tree-note" style={{ paddingLeft: Math.min(depth + 1, 6) * 16 }}>加载中…</div>}
+          {loadError !== null && <div className="dsh-wp-tree-note dsh-wp-tab-error" style={{ paddingLeft: Math.min(depth + 1, 6) * 16 }}>{loadError}</div>}
           {listing !== null && listing.entries.filter(entry => !hideHidden || (!entry.hidden && !entry.name.startsWith('.'))).map(entry =>
             entry.isDir
               ? (
@@ -841,7 +841,7 @@ function FileRow(props: {
   const row = <div
       role="button"
       tabIndex={0}
-      className="dsh-cxp-tree-row dsh-cxp-tree-file"
+      className="dsh-wp-tree-row dsh-wp-tree-file"
       data-is-file
       aria-pressed={selectedPath === entry.path}
       // 与同层目录行同一公式：同级文件的名称必须与目录名共线。
@@ -856,22 +856,22 @@ function FileRow(props: {
       }}
       onContextMenu={(event) => { openRowMenu(event, entry.path, true) }}
     >
-      <span className="dsh-cxp-tree-icon">
+      <span className="dsh-wp-tree-icon">
         <FileTypeIcon kind={classifyFileType(entry.name)} size={16} />
       </span>
-      <span className="dsh-cxp-tree-name">{entry.name}</span>
+      <span className="dsh-wp-tree-name">{entry.name}</span>
       {/* 符号链接标记同为 16px：设计体系 2.0 §3.3「Nav Row 内只放 16px 图标，不放独立按钮」。 */}
-      {entry.isSymlink && <IconLinkOutlineRegular size={16} className="dsh-cxp-tree-symlink" />}
+      {entry.isSymlink && <IconLinkOutlineRegular size={16} className="dsh-wp-tree-symlink" />}
       {rowMore && <FileMetadata entry={entry} />}
       {rowAction(entry.path)}
     </div>
-  return rowMore ? <div className="dsh-cxp-file-line">{row}{rowMore(entry.path, true)}</div> : row
+  return rowMore ? <div className="dsh-wp-file-line">{row}{rowMore(entry.path, true)}</div> : row
 }
 
 function FileMetadata({ entry }: { entry: Pick<ProjectEntry, 'size' | 'modifiedAt'> }) {
   if (entry.size === undefined && !entry.modifiedAt) return null
-  return <span className="dsh-cxp-file-meta">
-    {entry.size !== undefined && <span className="dsh-cxp-file-size">{fileSizeText(entry.size)}</span>}
+  return <span className="dsh-wp-file-meta">
+    {entry.size !== undefined && <span className="dsh-wp-file-size">{fileSizeText(entry.size)}</span>}
     {entry.modifiedAt && <time dateTime={entry.modifiedAt} title={entry.modifiedAt}>{activityTime(entry.modifiedAt)}</time>}
   </span>
 }

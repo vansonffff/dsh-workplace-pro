@@ -104,7 +104,7 @@ describe('the volatile feature gate', () => {
   it('mounts both halves by default', () => {
     const { ctx, routes, provided, listeners } = fakeCtx()
     apply(ctx, configWith(true, true))
-    expect(routes).toContain('/codex-project/api/ping')
+    expect(routes).toContain('/workplace-pro/api/project/ping')
     expect(provided.has('workspaceDirs')).toBe(true)
     // The profile half's ensureReady hook and the multi half's reminder fold.
     expect(listeners('agent/pre-step')).toHaveLength(2)
@@ -146,7 +146,7 @@ describe('the volatile feature gate', () => {
   it('keeps the profile half unmounted when features.profile is false', () => {
     const { ctx, routes, listeners } = fakeCtx()
     apply(ctx, configWith(false, true))
-    expect(routes).toContain('/codex-project/api/ping')
+    expect(routes).toContain('/workplace-pro/api/project/ping')
     // 多目录独立挂载编排回流与工作区提示。
     expect(listeners('agent/pre-step')).toHaveLength(1)
     expect(listeners('agent/created')).toHaveLength(1)
@@ -156,23 +156,23 @@ describe('the volatile feature gate', () => {
     const { ctx, routes, unrouted, listeners } = fakeCtx()
     const config = configWith(true, true)
     apply(ctx, config)
-    expect(routes).toContain('/codex-project/api/ping')
+    expect(routes).toContain('/workplace-pro/api/project/ping')
 
     const fire = () => { for (const fn of listeners('loader/volatile-update')) fn() }
 
     config.features.multiProject.set(false)
     fire()
-    expect(unrouted).toContain('/codex-project/api/ping')
+    expect(unrouted).toContain('/workplace-pro/api/project/ping')
     expect(unrouted).not.toContain(ENVIRONMENT_PATH)
     expect(routes.filter(path => path === ENVIRONMENT_PATH)).toHaveLength(1)
 
     config.features.multiProject.set(true)
     fire()
-    expect(routes.filter(path => path === '/codex-project/api/ping')).toHaveLength(2)
+    expect(routes.filter(path => path === '/workplace-pro/api/project/ping')).toHaveLength(2)
 
     // A no-change event is a no-op (no third mount).
     fire()
-    expect(routes.filter(path => path === '/codex-project/api/ping')).toHaveLength(2)
+    expect(routes.filter(path => path === '/workplace-pro/api/project/ping')).toHaveLength(2)
   })
 
   it('withdraws the profile seams on a volatile flip and remounts them on recovery', () => {

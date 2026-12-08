@@ -117,11 +117,11 @@ function ProjectPageTabs({ page, busy, onChange }: { page: ProjectPage; busy: bo
     return () => observer.disconnect()
   }, [page])
 
-  return <nav ref={navRef} aria-label="项目页面" className="dsh-cxp-board-inner dsh-cxp-work-tabs"
+  return <nav ref={navRef} aria-label="项目页面" className="dsh-wp-board-inner dsh-wp-work-tabs"
     data-indicator={indicator ? 'ready' : undefined}>
     {projectPages.map(([id, label]) => <button key={id} type="button" aria-current={id === page ? 'page' : undefined}
       disabled={busy} onClick={() => onChange(id)}>{label}</button>)}
-    {indicator && <span aria-hidden="true" className="dsh-cxp-work-tab-indicator"
+    {indicator && <span aria-hidden="true" className="dsh-wp-work-tab-indicator"
       data-animated={indicator.animated ? 'true' : undefined}
       style={{ transform: `translateX(${indicator.left}px)`, width: `${indicator.width}px` }} />}
   </nav>
@@ -188,16 +188,16 @@ function HandoffModal({ api, workspaceId, folder, path, source, handoff, close, 
       setError(errorMessage(reason))
     } finally { setBusy(false) }
   }
-  return <form className="dsh-cxp-handoff-modal" aria-label="交接会话" aria-busy={busy || undefined}
+  return <form className="dsh-wp-handoff-modal" aria-label="交接会话" aria-busy={busy || undefined}
     onSubmit={event => { event.preventDefault(); void submit() }}>
-    <h3 className="dsh-cxp-handoff-title">交接会话</h3>
-    <p className="dsh-cxp-handoff-note">把「{source.title}」的核心内容整理成交接纪要，交给同项目的新会话继续。</p>
-    <div className="dsh-cxp-handoff-field">新会话标题
+    <h3 className="dsh-wp-handoff-title">交接会话</h3>
+    <p className="dsh-wp-handoff-note">把「{source.title}」的核心内容整理成交接纪要，交给同项目的新会话继续。</p>
+    <div className="dsh-wp-handoff-field">新会话标题
       <input ref={titleField} type="text" aria-label="新会话标题" value={title} maxLength={120} disabled={busy}
         placeholder="交接 · 原会话标题" onChange={event => setTitle(event.target.value)} />
     </div>
-    <div className="dsh-cxp-handoff-field">目标模型
-      <Select className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options" aria-label="目标模型"
+    <div className="dsh-wp-handoff-field">目标模型
+      <Select className="dsh-wp-board-select" listClassName="dsh-wp-board-options" aria-label="目标模型"
         value={route} disabled={busy || models === undefined}
         onChange={(event: { target: { value: string } }) => setRoute(event.target.value)}>
         <option value="">沿用当前会话模型</option>
@@ -207,16 +207,16 @@ function HandoffModal({ api, workspaceId, folder, path, source, handoff, close, 
         </option>)}
       </Select>
     </div>
-    <div className="dsh-cxp-handoff-field">补充说明
+    <div className="dsh-wp-handoff-field">补充说明
       <textarea aria-label="补充说明" rows={3} value={note} disabled={busy}
         placeholder="可选：交接重点、下一步要求" onChange={event => setNote(event.target.value)} />
     </div>
-    <label className="dsh-cxp-board-check"><input type="checkbox" checked={saveFile} disabled={busy}
+    <label className="dsh-wp-board-check"><input type="checkbox" checked={saveFile} disabled={busy}
       onChange={event => setSaveFile(event.target.checked)} />同时保存交接纪要到 Agents/过程稿/</label>
-    <label className="dsh-cxp-board-check"><input type="checkbox" checked={autoSend} disabled={busy}
+    <label className="dsh-wp-board-check"><input type="checkbox" checked={autoSend} disabled={busy}
       onChange={event => setAutoSend(event.target.checked)} />创建后立即发送（否则预填草稿）</label>
-    {error !== undefined && <p role="alert" className="dsh-cxp-handoff-error">{error}</p>}
-    <div className="dsh-cxp-board-actions dsh-cxp-handoff-actions">
+    {error !== undefined && <p role="alert" className="dsh-wp-handoff-error">{error}</p>}
+    <div className="dsh-wp-board-actions dsh-wp-handoff-actions">
       <Button type="button" variant="ghost" disabled={busy} onClick={close}>取消</Button>
       <Button type="submit" variant="primary" disabled={busy}>{busy ? '正在创建…' : '创建新会话'}</Button>
     </div>
@@ -249,11 +249,11 @@ function ProjectBoard({ services, navigation }: { services: Services; navigation
   useEffect(() => {
     if (currentWorkspaceId) try { localStorage.setItem(panel, currentWorkspaceId) } catch { /* browser storage is optional */ }
   }, [currentWorkspaceId])
-  return <section className="dsh-cxp-board" aria-label="工作区总览">
-    <header className="dsh-cxp-split-header dsh-cxp-board-header">
+  return <section className="dsh-wp-board" aria-label="工作区总览">
+    <header className="dsh-wp-split-header dsh-wp-board-header">
       <h2>工作区总览</h2>
-      {workspace && <div className="dsh-cxp-board-header-actions">
-        <Select className="dsh-cxp-board-select dsh-cxp-board-workspace" listClassName="dsh-cxp-board-options"
+      {workspace && <div className="dsh-wp-board-header-actions">
+        <Select className="dsh-wp-board-select dsh-wp-board-workspace" listClassName="dsh-wp-board-options"
           aria-label="切换工作区" title={workspace.title} value={workspace.workspaceId} onChange={(event: { target: { value: string } }) => {
             if (event.target.value !== workspace.workspaceId) {
               services.cancelPreview?.()
@@ -263,7 +263,7 @@ function ProjectBoard({ services, navigation }: { services: Services; navigation
           {registry.items.map(row => <option key={row.workspaceId} value={row.workspaceId} title={row.title}>{row.title}</option>)}
         </Select>
         {services.manageWorkspace && <Menu open={menuOpen} onClose={() => setMenuOpen(false)} align="end" portal
-          anchor={<Button ref={moreButton} type="button" size="sm" variant="ghost" className="dsh-cxp-board-more"
+          anchor={<Button ref={moreButton} type="button" size="sm" variant="ghost" className="dsh-wp-board-more"
             aria-label="工作区更多操作" title="工作区更多操作" aria-haspopup="menu" aria-expanded={menuOpen}
             onClick={() => setMenuOpen(open => !open)}><IconEllipsisOutlineRegular /></Button>}
           items={[{ id: 'manage', label: '管理工作区', icon: <IconSettingsOutlineRegular size={16} /> }]}
@@ -275,7 +275,7 @@ function ProjectBoard({ services, navigation }: { services: Services; navigation
     </header>
     {workspace ? <WorkspaceBoard key={`${workspace.workspaceId}:${projectTarget?.sequence ?? 0}`}
       workspace={workspace} sessions={sessions} services={services} targetPath={projectTarget?.path} />
-      : <div className="dsh-cxp-board-empty"><IconWorkspaceTreeOutlineRegular size={24} /><p>暂无工作区</p></div>}
+      : <div className="dsh-wp-board-empty"><IconWorkspaceTreeOutlineRegular size={24} /><p>暂无工作区</p></div>}
   </section>
 }
 
@@ -462,43 +462,43 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   const settings = data?.settings
   const choosingMode = settings?.mode === null
   const canRegister = settings?.mode === 'multiple'
-  const registerButton = canRegister && <Button type="button" size="sm" variant="ghost" className="dsh-cxp-board-more"
+  const registerButton = canRegister && <Button type="button" size="sm" variant="ghost" className="dsh-wp-board-more"
     aria-label="登记项目" title="登记项目" aria-expanded={registerOpen} disabled={busy}
     onClick={() => { setRegisterOpen(open => !open); setCandidate(''); setActionError(undefined) }}>
     <IconPlusOutlineRegular size={16} />
   </Button>
-  const registerControl = canRegister && registerOpen && <form ref={registerForm} className="dsh-cxp-board-form"
+  const registerControl = canRegister && registerOpen && <form ref={registerForm} className="dsh-wp-board-form"
     aria-label="登记项目" onSubmit={event => { event.preventDefault(); if (candidate) void setup(candidate, { action: 'register-project' }) }}>
     {settings.candidates.length ? <>
-      <div className="dsh-cxp-board-field">一级子文件夹
-        <Select className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options" aria-label="选择项目文件夹" value={candidate}
+      <div className="dsh-wp-board-field">一级子文件夹
+        <Select className="dsh-wp-board-select" listClassName="dsh-wp-board-options" aria-label="选择项目文件夹" value={candidate}
           disabled={busy} onChange={(event: { target: { value: string } }) => setCandidate(event.target.value)}>
           <option value="">选择项目文件夹</option>
           {settings.candidates.map(option => <option value={option.path} key={option.folder}>{option.folder}</option>)}
         </Select>
       </div>
       <Button type="submit" variant="outline" disabled={busy || !candidate}>设为项目</Button>
-    </> : <span className="dsh-cxp-board-meta">暂无可登记的一级子文件夹。</span>}
+    </> : <span className="dsh-wp-board-meta">暂无可登记的一级子文件夹。</span>}
   </form>
-  if (choosingMode) return <div className="dsh-cxp-board-inner dsh-cxp-board-project-body">
+  if (choosingMode) return <div className="dsh-wp-board-inner dsh-wp-board-project-body">
     <h3>选择工作区项目模式</h3>
     <ProjectModeButtons value={null} busy={busy} select={mode => void setup(workspace.path, { action: 'configure', mode })} />
     {actionError && <p role="alert">{actionError}</p>}
   </div>
-  if (data && settings?.mode === 'multiple' && !current) return <div className="dsh-cxp-board-inner dsh-cxp-board-project-body">
-    <div className="dsh-cxp-board-projects-heading dsh-cxp-board-index-heading"><h3>项目</h3>{registerButton}</div>
+  if (data && settings?.mode === 'multiple' && !current) return <div className="dsh-wp-board-inner dsh-wp-board-project-body">
+    <div className="dsh-wp-board-projects-heading dsh-wp-board-index-heading"><h3>项目</h3>{registerButton}</div>
     {registerControl}
-    {data.folders.length > 0 ? <ul className="dsh-cxp-board-project-list dsh-cxp-board-project-index" aria-label="项目文件夹">
+    {data.folders.length > 0 ? <ul className="dsh-wp-board-project-list dsh-wp-board-project-index" aria-label="项目文件夹">
       {data.folders.map(project => <li key={project.projectId ?? project.folder}>
         <button type="button" disabled={busy} onClick={() => selectFolder(project.folder)}>
-          <ProjectFolderIcon /><span className="dsh-cxp-board-project-name" title={project.folder}>{project.folder}</span>
-          {project.missing && <span className="dsh-cxp-board-meta">目录待关联</span>}
+          <ProjectFolderIcon /><span className="dsh-wp-board-project-name" title={project.folder}>{project.folder}</span>
+          {project.missing && <span className="dsh-wp-board-meta">目录待关联</span>}
         </button>
       </li>)}
-    </ul> : <p className="dsh-cxp-board-meta">工作区里暂无项目文件夹</p>}
+    </ul> : <p className="dsh-wp-board-meta">工作区里暂无项目文件夹</p>}
     {actionError && <p role="alert">{actionError}</p>}
   </div>
-  if (!data || !current) return <div className="dsh-cxp-board-empty" role={readError ? 'alert' : 'status'}>
+  if (!data || !current) return <div className="dsh-wp-board-empty" role={readError ? 'alert' : 'status'}>
     {data && !readError && <IconWorkspaceTreeOutlineRegular size={24} />}
     <p>{readError || (data ? '工作区里暂无项目文件夹' : '正在读取项目…')}</p>
   </div>
@@ -563,11 +563,11 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
     ? undefined
     : (id: string) => { setHandoffSource({ id, title: sessionName(id) }) }
   const splitButton = services.openSplit !== undefined && current.members.length > 0 &&
-    <Button type="button" variant="outline" size="sm" className="dsh-cxp-board-split"
+    <Button type="button" variant="outline" size="sm" className="dsh-wp-board-split"
       icon={<IconCompareSplitOutlineRegular size={14} />} disabled={busy}
       title="左右对照两个项目会话" onClick={() => openSplitPanel()}>双列对话</Button>
   const leadControl = lead ? <Menu open={leadMenuOpen} onClose={() => setLeadMenuOpen(false)} align="end" portal dense
-    anchor={<Button ref={leadMenuAnchor} type="button" size="sm" variant="ghost" className="dsh-cxp-board-more"
+    anchor={<Button ref={leadMenuAnchor} type="button" size="sm" variant="ghost" className="dsh-wp-board-more"
       aria-label="主会话更多操作" title="主会话更多操作" aria-haspopup="menu" aria-expanded={leadMenuOpen} disabled={busy}
       onClick={() => setLeadMenuOpen(open => !open)}><IconEllipsisOutlineRegular size={16} /></Button>}
     items={[
@@ -580,26 +580,26 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
       if (action === 'team') void change({ action: 'enable-team' })
     }} /> : <Button type="button" size="sm" variant="outline" disabled={busy || current.members.length === 0}
       onClick={event => configureLead(lead, event.currentTarget)}>设置主会话</Button>
-  return <div className={`dsh-cxp-board-layout${settings?.mode === 'single' ? ' dsh-cxp-board-single' : ''}`}>
-    {settings?.mode !== 'single' && <nav className="dsh-cxp-board-projects" aria-label="项目文件夹">
-      <div className="dsh-cxp-board-projects-heading"><h3>项目</h3>{registerButton}</div>
-      <div className="dsh-cxp-board-project-picker">
-        <Select className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options dsh-cxp-board-project-options"
+  return <div className={`dsh-wp-board-layout${settings?.mode === 'single' ? ' dsh-wp-board-single' : ''}`}>
+    {settings?.mode !== 'single' && <nav className="dsh-wp-board-projects" aria-label="项目文件夹">
+      <div className="dsh-wp-board-projects-heading"><h3>项目</h3>{registerButton}</div>
+      <div className="dsh-wp-board-project-picker">
+        <Select className="dsh-wp-board-select" listClassName="dsh-wp-board-options dsh-wp-board-project-options"
           aria-label="切换项目" title={folderLabel(currentFolder)} value={currentFolder} disabled={busy}
           onChange={(event: { target: { value: string } }) => selectFolder(event.target.value)}>
           {data.folders.map(project => <option key={project.folder} value={project.folder} title={folderLabel(project.folder)}>{folderLabel(project.folder)}</option>)}
         </Select>
       </div>
       {registerControl}
-      <ul ref={projectList} className="dsh-cxp-board-project-list">
+      <ul ref={projectList} className="dsh-wp-board-project-list">
         {data.folders.map(project => {
           const projectCounts = project === current ? counts : countTasks(project.tasks)
           const total = Object.values(projectCounts).reduce((sum, count) => sum + count, 0)
           return <li key={project.projectId ?? project.folder}><button type="button" disabled={busy} aria-pressed={project.folder === currentFolder}
             data-subdirectory={project.folder !== WORKSPACE_ROOT_FOLDER || undefined} onClick={() => selectFolder(project.folder)}
             onMouseEnter={event => {
-              const box = event.currentTarget.querySelector<HTMLElement>('.dsh-cxp-board-project-name')
-              const inner = box?.querySelector<HTMLElement>('.dsh-cxp-board-project-name-text')
+              const box = event.currentTarget.querySelector<HTMLElement>('.dsh-wp-board-project-name')
+              const inner = box?.querySelector<HTMLElement>('.dsh-wp-board-project-name-text')
               if (!box || !inner) return
               const overflow = Math.ceil(inner.scrollWidth - box.clientWidth)
               if (overflow > 2) {
@@ -609,32 +609,32 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
               }
             }}
             onMouseLeave={event => {
-              const box = event.currentTarget.querySelector<HTMLElement>('.dsh-cxp-board-project-name')
+              const box = event.currentTarget.querySelector<HTMLElement>('.dsh-wp-board-project-name')
               if (box) delete box.dataset.marquee
             }}>
             <ProjectFolderIcon />
-            <span className="dsh-cxp-board-project-label">
-              <span className="dsh-cxp-board-project-name" title={project.folder === WORKSPACE_ROOT_FOLDER ? project.path : project.folder}>
-                <span className="dsh-cxp-board-project-name-text">{folderLabel(project.folder)}</span>
+            <span className="dsh-wp-board-project-label">
+              <span className="dsh-wp-board-project-name" title={project.folder === WORKSPACE_ROOT_FOLDER ? project.path : project.folder}>
+                <span className="dsh-wp-board-project-name-text">{folderLabel(project.folder)}</span>
               </span>
-              {project.missing && <span className="dsh-cxp-board-meta">目录待关联</span>}
-              {projectCounts.review > 0 && <span className="dsh-cxp-board-project-review dsh-cxp-board-meta" data-task-state="review">{projectCounts.review} 项待验收</span>}
+              {project.missing && <span className="dsh-wp-board-meta">目录待关联</span>}
+              {projectCounts.review > 0 && <span className="dsh-wp-board-project-review dsh-wp-board-meta" data-task-state="review">{projectCounts.review} 项待验收</span>}
             </span>
-            {total > 0 && <span className="dsh-cxp-board-meta dsh-cxp-board-ratio" aria-label={`已完成 ${projectCounts.done} 项，共 ${total} 项`}>
+            {total > 0 && <span className="dsh-wp-board-meta dsh-wp-board-ratio" aria-label={`已完成 ${projectCounts.done} 项，共 ${total} 项`}>
               {projectCounts.done}/{total}
             </span>}
           </button></li>
         })}
       </ul>
     </nav>}
-    <div className="dsh-cxp-board-content">
-      <div className="dsh-cxp-board-project-header">
-        <div className="dsh-cxp-board-inner dsh-cxp-board-project-intro">
-          <div className="dsh-cxp-board-project-identity">
+    <div className="dsh-wp-board-content">
+      <div className="dsh-wp-board-project-header">
+        <div className="dsh-wp-board-inner dsh-wp-board-project-intro">
+          <div className="dsh-wp-board-project-identity">
             <ProjectFolderIcon size={24} />
             <div><h3>{settings?.mode === 'single' ? workspace.title : folderLabel(current.folder)}</h3><p>{current.members.length} 个项目会话{leadMeta ? ` · ${leadMeta}` : ''}</p></div>
           </div>
-          <div className="dsh-cxp-board-actions">
+          <div className="dsh-wp-board-actions">
             {current.missing ? <Button type="button" variant="outline" disabled={busy} onClick={event => {
               setMember(''); openForm('reattach', event.currentTarget)
             }}>重新关联目录</Button> : page === 'command' && <>{splitButton}{newSession}</>}
@@ -642,32 +642,32 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
         </div>
         {!current.missing && <ProjectPageTabs page={page} busy={busy} onChange={changePage} />}
       </div>
-      <div className="dsh-cxp-board-inner dsh-cxp-board-project-body">
-        {notice && <p role="alert" className="dsh-cxp-board-notice">{notice}</p>}
-        {statusMessage && <p role="status" className="dsh-cxp-board-meta">{statusMessage}</p>}
-        {locatingTarget && !requestedProject && <p role="status" className="dsh-cxp-board-meta">找不到该文件夹对应的项目，已显示列表中的第一个项目。</p>}
-        {current.missing && !mode && <p className="dsh-cxp-work-empty">原目录暂时不可用。重新关联同一工作区内的目录后，可以继续处理该项目。</p>}
-        {editor && <div className="dsh-cxp-work-modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) setEditor(undefined) }}>
+      <div className="dsh-wp-board-inner dsh-wp-board-project-body">
+        {notice && <p role="alert" className="dsh-wp-board-notice">{notice}</p>}
+        {statusMessage && <p role="status" className="dsh-wp-board-meta">{statusMessage}</p>}
+        {locatingTarget && !requestedProject && <p role="status" className="dsh-wp-board-meta">找不到该文件夹对应的项目，已显示列表中的第一个项目。</p>}
+        {current.missing && !mode && <p className="dsh-wp-work-empty">原目录暂时不可用。重新关联同一工作区内的目录后，可以继续处理该项目。</p>}
+        {editor && <div className="dsh-wp-work-modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) setEditor(undefined) }}>
           <WorkbenchEditor key={`${projectId}:${editor.id}`} editor={editor} members={current.members} sessionName={sessionName}
             busy={busy} onSave={action => void change(action)} onClose={() => setEditor(undefined)} />
         </div>}
-        {handoffSource && services.handoffSession && <div className="dsh-cxp-work-modal-backdrop"
+        {handoffSource && services.handoffSession && <div className="dsh-wp-work-modal-backdrop"
           onClick={event => { if (event.target === event.currentTarget) setHandoffSource(undefined) }}>
           <HandoffModal key={`${projectId}:${handoffSource.id}`} api={api} workspaceId={workspaceId}
             folder={currentFolder} path={current.path} source={handoffSource} handoff={services.handoffSession}
             close={() => setHandoffSource(undefined)}
             done={() => { setHandoffSource(undefined); setReload(value => value + 1) }} />
         </div>}
-        {mode && <div className="dsh-cxp-work-modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) { setMode(undefined); setActionError(undefined); formTrigger.current?.focus() } }}>
-          <form ref={form} className="dsh-cxp-board-form dsh-cxp-work-modal-card" aria-label={mode === 'reattach' ? '重新关联目录' : mode === 'bind' ? '关联会话' : '配置主会话'} onSubmit={event => {
+        {mode && <div className="dsh-wp-work-modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) { setMode(undefined); setActionError(undefined); formTrigger.current?.focus() } }}>
+          <form ref={form} className="dsh-wp-board-form dsh-wp-work-modal-card" aria-label={mode === 'reattach' ? '重新关联目录' : mode === 'bind' ? '关联会话' : '配置主会话'} onSubmit={event => {
           event.preventDefault()
           if (mode === 'reattach' && projectId && member) void change({ action: 'reattach', projectId, destination: member })
           if (mode === 'bind' && choices.includes(member)) void change({ action: 'bind', sessionId: member })
           if (mode === 'lead' && choices.includes(member)) void change({ action: 'lead', sessionId: member, strictRoles: strict, ...(strict ? { roleKeys } : {}) })
         }}>
-          {mode === 'reattach' ? <div className="dsh-cxp-board-fields">
-            <div className="dsh-cxp-board-field">新目录
-              <Select className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options" aria-label="选择新目录" value={member}
+          {mode === 'reattach' ? <div className="dsh-wp-board-fields">
+            <div className="dsh-wp-board-field">新目录
+              <Select className="dsh-wp-board-select" listClassName="dsh-wp-board-options" aria-label="选择新目录" value={member}
                 disabled={busy} onChange={(event: { target: { value: string } }) => setMember(event.target.value)}>
                 <option value="">选择当前工作区的目录</option>
                 {(settings?.candidates ?? data.folders.filter(item => !item.missing && item.folder !== WORKSPACE_ROOT_FOLDER)).map(item =>
@@ -675,20 +675,20 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
               </Select>
             </div>
           </div> : <>
-            <div className="dsh-cxp-board-field">{mode === 'lead' ? '主会话' : '关联会话'}
-              <Select className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options" aria-label="选择会话" value={member} disabled={busy} onChange={(event: { target: { value: string } }) => setMember(event.target.value)}>
+            <div className="dsh-wp-board-field">{mode === 'lead' ? '主会话' : '关联会话'}
+              <Select className="dsh-wp-board-select" listClassName="dsh-wp-board-options" aria-label="选择会话" value={member} disabled={busy} onChange={(event: { target: { value: string } }) => setMember(event.target.value)}>
                 <option value="">选择会话</option>
                 {choices.map(id => <option key={id} value={id}>{sessionName(id)}</option>)}
               </Select>
             </div>
-            {mode === 'lead' && data.canRestrict && <label className="dsh-cxp-board-check"><input type="checkbox" checked={strict} onChange={event => setStrict(event.target.checked)} disabled={busy} />仅通过工作区角色派遣</label>}
-            {mode === 'lead' && strict && <fieldset className="dsh-cxp-board-roles"><legend>允许的工作区角色</legend>
+            {mode === 'lead' && data.canRestrict && <label className="dsh-wp-board-check"><input type="checkbox" checked={strict} onChange={event => setStrict(event.target.checked)} disabled={busy} />仅通过工作区角色派遣</label>}
+            {mode === 'lead' && strict && <fieldset className="dsh-wp-board-roles"><legend>允许的工作区角色</legend>
               {data.roles.length === 0 && <span>请先在工作区设置启用 DSH 子代理</span>}
-              {data.roles.map(role => <label className="dsh-cxp-board-check" key={role.key}><input type="checkbox" checked={roleKeys.includes(role.key)} disabled={busy}
+              {data.roles.map(role => <label className="dsh-wp-board-check" key={role.key}><input type="checkbox" checked={roleKeys.includes(role.key)} disabled={busy}
                 onChange={event => setRoleKeys(keys => event.target.checked ? [...keys, role.key] : keys.filter(key => key !== role.key))} />{role.name}</label>)}
             </fieldset>}
           </>}
-          <div className="dsh-cxp-board-actions dsh-cxp-board-form-actions">
+          <div className="dsh-wp-board-actions dsh-wp-board-form-actions">
             <Button type="button" disabled={busy} variant="ghost" onClick={() => {
               setMode(undefined); setActionError(undefined); formTrigger.current?.focus()
             }}>取消</Button>
@@ -696,7 +696,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
           </div>
         </form>
         </div>}
-        {syncing && projectId && <div className="dsh-cxp-work-modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) setSyncing(undefined) }}>
+        {syncing && projectId && <div className="dsh-wp-work-modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) setSyncing(undefined) }}>
           <WorkbenchSync key={JSON.stringify([syncing.item, syncing.teamRoot, syncing.id])} item={syncing}
             api={api} scope={{ workspaceId, projectId }} busy={busy} close={() => setSyncing(undefined)} change={change}
             results={detail?.syncResults} />
@@ -721,7 +721,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
           syncEvent={item => { setEditor(undefined); setSyncing({ ...item, item: 'event' }) }}
           openFile={services.openFile ? path => openProjectFile(resolvePath(current.path, path)) : undefined}
           files={page === 'files' ? services.renderFiles?.(workspace, current, openProjectFile) : undefined}
-          sessionActions={<div className="dsh-cxp-board-actions">
+          sessionActions={<div className="dsh-wp-board-actions">
             {settings?.mode !== 'single' && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={event => {
               setMember(''); openForm('bind', event.currentTarget)
             }}>关联会话</Button>}
@@ -732,25 +732,25 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
           taskList={page === 'schedule-tasks' && <Block title="项目任务" button={<Button type="button" size="sm" variant="primary"
             disabled={busy || !projectId || editor?.kind === 'task'} icon={<IconPlusOutlineRegular />}
             onClick={() => editTask()}>新建任务</Button>}>
-        {tasks.length > 0 && <section className="dsh-cxp-board-progress">
-          <div className="dsh-cxp-board-progress-heading"><h4>完成进度</h4><span><strong>{counts.done}</strong> / {tasks.length}</span></div>
+        {tasks.length > 0 && <section className="dsh-wp-board-progress">
+          <div className="dsh-wp-board-progress-heading"><h4>完成进度</h4><span><strong>{counts.done}</strong> / {tasks.length}</span></div>
           <progress aria-label="任务完成进度" value={counts.done} max={tasks.length} />
-          {(counts.active > 0 || counts.review > 0) && <div className="dsh-cxp-board-progress-meta dsh-cxp-board-meta">
+          {(counts.active > 0 || counts.review > 0) && <div className="dsh-wp-board-progress-meta dsh-wp-board-meta">
             {counts.active > 0 && <span data-task-state="active">{counts.active} 项进行中</span>}
             {counts.review > 0 && <span data-task-state="review">{counts.review} 项待验收</span>}
           </div>}
         </section>}
-        {tasks.length > 0 && <div className="dsh-cxp-work-scope" role="group" aria-label="任务状态筛选">
+        {tasks.length > 0 && <div className="dsh-wp-work-scope" role="group" aria-label="任务状态筛选">
           <button type="button" aria-pressed={taskFilter === 'all'} onClick={() => setTaskFilter('all')}>全部</button>
           {states.map(state => <button type="button" key={state.id} aria-pressed={taskFilter === state.id}
             onClick={() => setTaskFilter(state.id)}>{state.label}</button>)}
         </div>}
-        {tasks.length === 0 ? <div className="dsh-cxp-board-empty">
+        {tasks.length === 0 ? <div className="dsh-wp-board-empty">
           <IconFlatListOutlineRegular size={24} /><p>暂无项目任务。可新建任务来跟进项目事项。</p>
-        </div> : !visibleTasks.length ? <p className="dsh-cxp-work-empty">当前状态下暂无任务</p> : <div className="dsh-cxp-board-table-scroll"><table className="dsh-cxp-board-table">
-          <thead><tr><th scope="col">任务</th><th className="dsh-cxp-board-model-column" scope="col">模型</th>
-            <th className="dsh-cxp-board-due-column" scope="col">到期日</th><th className="dsh-cxp-board-state-column" scope="col">状态</th>
-            <th className="dsh-cxp-board-sync-column" scope="col">同步</th></tr></thead>
+        </div> : !visibleTasks.length ? <p className="dsh-wp-work-empty">当前状态下暂无任务</p> : <div className="dsh-wp-board-table-scroll"><table className="dsh-wp-board-table">
+          <thead><tr><th scope="col">任务</th><th className="dsh-wp-board-model-column" scope="col">模型</th>
+            <th className="dsh-wp-board-due-column" scope="col">到期日</th><th className="dsh-wp-board-state-column" scope="col">状态</th>
+            <th className="dsh-wp-board-sync-column" scope="col">同步</th></tr></thead>
           <tbody>{visibleTasks.map(task => {
             const id = task.sessionId
             const status = id ? statuses?.get(id) : undefined
@@ -762,37 +762,37 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
             const taskStates = task.source === 'team' ? states.filter(item => item.id === 'review' || item.id === 'done') : states
             const canChange = task.source !== 'team' || task.state === 'review' || task.state === 'done'
             return <tr key={taskKey(task)}><td>
-              {launch ? <button className="dsh-cxp-board-task" type="button" onClick={() => { try { launch() } catch (error) { setActionError(errorMessage(error)) } }}>{name}</button>
-                : <span className="dsh-cxp-board-task-name">{name}</span>}
-              <div className="dsh-cxp-board-meta dsh-cxp-board-task-meta">
+              {launch ? <button className="dsh-wp-board-task" type="button" onClick={() => { try { launch() } catch (error) { setActionError(errorMessage(error)) } }}>{name}</button>
+                : <span className="dsh-wp-board-task-name">{name}</span>}
+              <div className="dsh-wp-board-meta dsh-wp-board-task-meta">
                 {[source, runtime ?? (task.source === 'team' && !id ? '待分派' : undefined)].filter(Boolean).join(' · ')}
-                {task.model && <span className="dsh-cxp-board-model-inline"> · {task.model}</span>}
-                {task.dueDate && <time className="dsh-cxp-board-due-inline" dateTime={task.dueDate}>到期 {task.dueDate}</time>}
+                {task.model && <span className="dsh-wp-board-model-inline"> · {task.model}</span>}
+                {task.dueDate && <time className="dsh-wp-board-due-inline" dateTime={task.dueDate}>到期 {task.dueDate}</time>}
               </div>
-              {task.error && <div className="dsh-cxp-board-task-error">{task.error}</div>}
-              {canUpdateTask(task) && <div className="dsh-cxp-board-actions dsh-cxp-work-task-actions">
+              {task.error && <div className="dsh-wp-board-task-error">{task.error}</div>}
+              {canUpdateTask(task) && <div className="dsh-wp-board-actions dsh-wp-work-task-actions">
                 <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => editTask(task)}>编辑</Button>
                 {(!launch || task.error) && <Button type="button" size="sm" variant="ghost" disabled={busy || !data.canCreate}
                   onClick={() => void change({ action: 'start-task', id: task.id })}>{task.error ? '恢复会话' : '创建会话'}</Button>}
               </div>}
-            </td><td className="dsh-cxp-board-model-column">{task.model || '—'}</td>
-            <td className="dsh-cxp-board-due-column">{task.implicit || task.source === 'team'
+            </td><td className="dsh-wp-board-model-column">{task.model || '—'}</td>
+            <td className="dsh-wp-board-due-column">{task.implicit || task.source === 'team'
               ? task.dueDate ? <time dateTime={task.dueDate}>{task.dueDate}</time> : '—'
               : <WorkbenchDateField compact label={`到期日 ${name}`} value={task.dueDate ?? ''} required={false} disabled={busy}
                 change={dueDate => void change({ action: 'set-task-due', id: task.id, dueDate })} />}</td>
-            <td className="dsh-cxp-board-state-column">
-              <div className="dsh-cxp-board-state" data-task-state={task.state}>{canChange ? <Select className="dsh-cxp-board-select dsh-cxp-board-state-select"
-                listClassName="dsh-cxp-board-options" aria-label={`${name}的任务状态`} value={task.state} disabled={busy}
+            <td className="dsh-wp-board-state-column">
+              <div className="dsh-wp-board-state" data-task-state={task.state}>{canChange ? <Select className="dsh-wp-board-select dsh-wp-board-state-select"
+                listClassName="dsh-wp-board-options" aria-label={`${name}的任务状态`} value={task.state} disabled={busy}
                 onChange={(event: { target: { value: ProjectTaskState } }) => void change({ action: 'state', id: task.id, state: event.target.value, revision: task.revision, teamRoot: task.teamRoot })}>
                 {taskStates.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </Select> : <span className="dsh-cxp-board-state-label">{states.find(item => item.id === task.state)?.label}</span>}</div>
-            </td><td className="dsh-cxp-board-sync-column">
-              <button type="button" className="dsh-cxp-work-quiet" disabled={busy || !syncTitle(task)}
+              </Select> : <span className="dsh-wp-board-state-label">{states.find(item => item.id === task.state)?.label}</span>}</div>
+            </td><td className="dsh-wp-board-sync-column">
+              <button type="button" className="dsh-wp-work-quiet" disabled={busy || !syncTitle(task)}
                 aria-label={`同步任务 ${name}`} onClick={() => {
                   setEditor(undefined); setSyncing({ ...task, title: syncTitle(task), date: task.dueDate, item: 'task' })
                 }}>同步…</button>
-              {sync && sync.targets.size > 0 && <span className="dsh-cxp-board-meta dsh-cxp-work-sync-target">{[...sync.targets].join('、')}</span>}
-              {sync?.latestError && <span className="dsh-cxp-board-meta dsh-cxp-work-sync-target" title={sync.latestError}>上次同步失败</span>}
+              {sync && sync.targets.size > 0 && <span className="dsh-wp-board-meta dsh-wp-work-sync-target">{[...sync.targets].join('、')}</span>}
+              {sync?.latestError && <span className="dsh-wp-board-meta dsh-wp-work-sync-target" title={sync.latestError}>上次同步失败</span>}
             </td></tr>
           })}</tbody>
         </table></div>}

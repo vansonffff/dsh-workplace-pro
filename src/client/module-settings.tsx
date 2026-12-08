@@ -47,10 +47,10 @@ export function ModuleSettings({ form, embedded = false }: { form: ModuleConfigF
     }
   }
   return (
-    <section className="dsh-cxp-module-settings" aria-label="模块设置" data-embedded={embedded ? 'true' : undefined}>
+    <section className="dsh-wp-module-settings" aria-label="模块设置" data-embedded={embedded ? 'true' : undefined}>
       {!embedded && <h4>模块设置</h4>}
       {MODULES.map(item => (
-        <div className="dsh-cxp-module-settings-row" key={item.key}>
+        <div className="dsh-wp-module-settings-row" key={item.key}>
           <div><span>{item.title}</span><p>{item.description}</p></div>
           <Switch checked={state.value?.features?.[item.key] !== false}
             disabled={busy || !state.writable} label={`启用${item.title}`}

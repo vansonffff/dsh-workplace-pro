@@ -18,7 +18,7 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 describe('createSpacesApi', () => {
-  const api = createSpacesApi('/codex-project/api')
+  const api = createSpacesApi('/workplace-pro/api/project')
   const fetchMock = vi.fn<typeof fetch>()
 
   beforeEach(() => {
@@ -33,7 +33,7 @@ describe('createSpacesApi', () => {
   it('gets one workspace dirs through the encoded id query', async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { ok: true, dirs: ['D:\\b'] }))
     expect(await api.getDirs('s/1')).toEqual(['D:\\b'])
-    expect(fetchMock.mock.calls[0]![0]).toBe('/codex-project/api/dirs?workspaceId=s%2F1')
+    expect(fetchMock.mock.calls[0]![0]).toBe('/workplace-pro/api/project/dirs?workspaceId=s%2F1')
   })
 
   it('sets dirs with a JSON body', async () => {
@@ -48,7 +48,7 @@ describe('createSpacesApi', () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { ok: true }))
     await api.openPath('E:\\proj')
     const [url, init] = fetchMock.mock.calls[0]!
-    expect(url).toBe('/codex-project/api/open-directory')
+    expect(url).toBe('/workplace-pro/api/project/open-directory')
     expect(init?.method).toBe('POST')
     expect(init?.body).toBe(JSON.stringify({ path: 'E:\\proj', cwd: 'E:\\proj' }))
   })

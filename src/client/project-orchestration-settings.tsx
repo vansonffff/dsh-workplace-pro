@@ -78,24 +78,24 @@ export function ProjectOrchestrationSettings({ api, workspace }: { api: ProjectA
 
   const projects = snapshot?.folders.filter(project => !project.missing) ?? []
   const project = projects.find(project => project.folder === folder)
-  return <section className="dsh-cxp-orchestration dsh-cxp-settings-stack" aria-label="主会话编排策略">
-    {error && <div className="dsh-cxp-panel-error" role="alert">{error}
+  return <section className="dsh-wp-orchestration dsh-wp-settings-stack" aria-label="主会话编排策略">
+    {error && <div className="dsh-wp-panel-error" role="alert">{error}
       <Button type="button" variant="ghost" size="sm" onClick={() => { setError(''); setRetry(value => value + 1) }}>重试</Button>
     </div>}
-    {!snapshot && !error && <div className="dsh-cxp-settings-card"><div className="dsh-cxp-dialog-hint" role="status">正在读取项目编排策略…</div></div>}
-    {snapshot && projects.length === 0 && <div className="dsh-cxp-settings-card">
-      <div className="dsh-cxp-settings-empty-inline">请在「项目与目录」设置项目模式，或在工作区总览登记项目。</div>
+    {!snapshot && !error && <div className="dsh-wp-settings-card"><div className="dsh-wp-dialog-hint" role="status">正在读取项目编排策略…</div></div>}
+    {snapshot && projects.length === 0 && <div className="dsh-wp-settings-card">
+      <div className="dsh-wp-settings-empty-inline">请在「项目与目录」设置项目模式，或在工作区总览登记项目。</div>
     </div>}
-    {projects.length > 1 && <section className="dsh-cxp-settings-group" aria-label="配置项目">
-      <div className="dsh-cxp-settings-group-head"><h4>配置项目</h4></div>
-      <div className="dsh-cxp-settings-card">
-        <div className="dsh-cxp-settings-row">
-          <div className="dsh-cxp-settings-row-copy">
-            <span className="dsh-cxp-settings-row-label">当前项目</span>
-            <span className="dsh-cxp-settings-row-desc">编排策略与分流规则按项目独立保存。</span>
+    {projects.length > 1 && <section className="dsh-wp-settings-group" aria-label="配置项目">
+      <div className="dsh-wp-settings-group-head"><h4>配置项目</h4></div>
+      <div className="dsh-wp-settings-card">
+        <div className="dsh-wp-settings-row">
+          <div className="dsh-wp-settings-row-copy">
+            <span className="dsh-wp-settings-row-label">当前项目</span>
+            <span className="dsh-wp-settings-row-desc">编排策略与分流规则按项目独立保存。</span>
           </div>
-          <div className="dsh-cxp-settings-control-fit">
-            <Select aria-label="配置项目" className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options"
+          <div className="dsh-wp-settings-control-fit">
+            <Select aria-label="配置项目" className="dsh-wp-board-select" listClassName="dsh-wp-board-options"
               value={folder} disabled={saving} onChange={(event: { target: { value: string } }) => setFolder(event.target.value)}>
               <option value="">选择项目</option>
               {projects.map(item => <option key={item.folder} value={item.folder}>{item.folder === '.' ? workspace.title : item.folder}</option>)}
@@ -241,36 +241,36 @@ function PolicyForm({ project, api, workspaceId, models, saving, setSaving }: {
     } finally { setSaving(false) }
   }
 
-  return <form className="dsh-cxp-settings-stack dsh-cxp-orchestration-form" aria-label="主会话编排策略" aria-busy={saving} onSubmit={save}>
-    <section className="dsh-cxp-settings-group" aria-label="主会话编排">
-      <div className="dsh-cxp-settings-group-head"><h4>主会话编排</h4></div>
-      <div className="dsh-cxp-settings-card">
-        <div className="dsh-cxp-settings-row">
-          <div className="dsh-cxp-settings-row-copy">
-            <span className="dsh-cxp-settings-row-label">主会话模式</span>
-            <span className="dsh-cxp-settings-row-desc">随时可在对话中用 /work 与 /lead 切换。</span>
+  return <form className="dsh-wp-settings-stack dsh-wp-orchestration-form" aria-label="主会话编排策略" aria-busy={saving} onSubmit={save}>
+    <section className="dsh-wp-settings-group" aria-label="主会话编排">
+      <div className="dsh-wp-settings-group-head"><h4>主会话编排</h4></div>
+      <div className="dsh-wp-settings-card">
+        <div className="dsh-wp-settings-row">
+          <div className="dsh-wp-settings-row-copy">
+            <span className="dsh-wp-settings-row-label">主会话模式</span>
+            <span className="dsh-wp-settings-row-desc">随时可在对话中用 /work 与 /lead 切换。</span>
           </div>
-          <div className="dsh-cxp-segmented" role="group" aria-label="主会话模式">
-            <button type="button" className="dsh-cxp-segmented-item" aria-pressed={leadMode === 'work'} disabled={saving}
+          <div className="dsh-wp-segmented" role="group" aria-label="主会话模式">
+            <button type="button" className="dsh-wp-segmented-item" aria-pressed={leadMode === 'work'} disabled={saving}
               onClick={() => { setLeadMode('work'); markDirty() }}>一般工作 (/work)</button>
-            <button type="button" className="dsh-cxp-segmented-item" aria-pressed={leadMode === 'lead'} disabled={saving}
+            <button type="button" className="dsh-wp-segmented-item" aria-pressed={leadMode === 'lead'} disabled={saving}
               onClick={() => { setLeadMode('lead'); markDirty() }}>任务拆解 (/lead)</button>
           </div>
         </div>
-        <div className="dsh-cxp-settings-divider" />
-        <div className="dsh-cxp-settings-row">
-          <div className="dsh-cxp-settings-row-copy">
-            <span className="dsh-cxp-settings-row-label">派发前确认</span>
-            <span className="dsh-cxp-settings-row-desc">拆解任务后等待你确认再创建新会话或子代理。</span>
+        <div className="dsh-wp-settings-divider" />
+        <div className="dsh-wp-settings-row">
+          <div className="dsh-wp-settings-row-copy">
+            <span className="dsh-wp-settings-row-label">派发前确认</span>
+            <span className="dsh-wp-settings-row-desc">拆解任务后等待你确认再创建新会话或子代理。</span>
           </div>
           <SwitchControl checked={confirmBeforeDispatch} disabled={saving} label="派发前确认"
             onChange={next => { setConfirmBeforeDispatch(next); markDirty() }} />
         </div>
-        <div className="dsh-cxp-settings-divider" />
-        <div className="dsh-cxp-settings-row">
-          <div className="dsh-cxp-settings-row-copy">
-            <span className="dsh-cxp-settings-row-label">独立会话自动回流</span>
-            <span className="dsh-cxp-settings-row-desc">被派发会话完成后自动汇总结论与产出文件回主会话。</span>
+        <div className="dsh-wp-settings-divider" />
+        <div className="dsh-wp-settings-row">
+          <div className="dsh-wp-settings-row-copy">
+            <span className="dsh-wp-settings-row-label">独立会话自动回流</span>
+            <span className="dsh-wp-settings-row-desc">被派发会话完成后自动汇总结论与产出文件回主会话。</span>
           </div>
           <SwitchControl checked={autoCallback} disabled={saving} label="独立会话自动回流"
             onChange={next => { setAutoCallback(next); markDirty() }} />
@@ -278,22 +278,22 @@ function PolicyForm({ project, api, workspaceId, models, saving, setSaving }: {
       </div>
     </section>
 
-    <section className="dsh-cxp-settings-group" aria-label="分流规则">
-      <div className="dsh-cxp-settings-group-head">
+    <section className="dsh-wp-settings-group" aria-label="分流规则">
+      <div className="dsh-wp-settings-group-head">
         <h4>分流规则</h4>
         <Button type="button" variant="outline" size="sm" disabled={saving || rows.length >= 20} onClick={addRule}>
           <IconPlusOutlineRegular size={14} /> 添加规则
         </Button>
       </div>
-      <div className="dsh-cxp-settings-card">
-        <div className="dsh-cxp-orchestration-builtin">
-          <span className="dsh-cxp-settings-row-label">内置分流规则（默认生效）</span>
-          <span className="dsh-cxp-settings-row-desc">
+      <div className="dsh-wp-settings-card">
+        <div className="dsh-wp-orchestration-builtin">
+          <span className="dsh-wp-settings-row-label">内置分流规则（默认生效）</span>
+          <span className="dsh-wp-settings-row-desc">
             产出正式文件、耗时长或需多轮追问默认走<strong>独立会话</strong>；一次性短平快检索或核对可走<strong>子代理</strong>；支持 <code>+codex</code> / <code>+agy</code> / <code>+wb</code> 快捷指定。自定义规则优先于内置规则。
           </span>
         </div>
 
-        {rows.length > 0 && <div className="dsh-cxp-orchestration-rule-list">
+        {rows.length > 0 && <div className="dsh-wp-orchestration-rule-list">
         {rows.map((row, index) => {
           const providerOptions = providers.some(p => p.id === row.provider) || !row.provider
             ? providers
@@ -309,11 +309,11 @@ function PolicyForm({ project, api, workspaceId, models, saving, setSaving }: {
             ? (efforts.find(e => e.id === selectedModel.defaultEffort)?.name ?? selectedModel.defaultEffort)
             : undefined
 
-          return <fieldset key={row.uid} className="dsh-cxp-orchestration-rule-card">
-            <div className="dsh-cxp-orchestration-rule-head">
+          return <fieldset key={row.uid} className="dsh-wp-orchestration-rule-card">
+            <div className="dsh-wp-orchestration-rule-head">
               <input
                 type="text"
-                className="dsh-cxp-orchestration-scenario"
+                className="dsh-wp-orchestration-scenario"
                 aria-label={`规则 ${index + 1} 场景名称`}
                 placeholder="场景名称，如：债权审查、法条快查、代码开发"
                 maxLength={40}
@@ -321,38 +321,38 @@ function PolicyForm({ project, api, workspaceId, models, saving, setSaving }: {
                 value={row.scenario}
                 onChange={event => updateRow(row.uid, { scenario: event.target.value })}
               />
-              <button type="button" className="dsh-cxp-icon-btn" aria-label={`删除规则 ${row.scenario || index + 1}`}
+              <button type="button" className="dsh-wp-icon-btn" aria-label={`删除规则 ${row.scenario || index + 1}`}
                 title="删除此规则" disabled={saving} onClick={() => removeRule(row.uid)}>
                 <IconTrashOutlineRegular size={14} />
               </button>
             </div>
-            <div className="dsh-cxp-orchestration-rule-grid">
-              <div className="dsh-cxp-board-field">执行方式
-                <Select aria-label={`${row.scenario || `规则 ${index + 1}`}执行方式`} className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options"
+            <div className="dsh-wp-orchestration-rule-grid">
+              <div className="dsh-wp-board-field">执行方式
+                <Select aria-label={`${row.scenario || `规则 ${index + 1}`}执行方式`} className="dsh-wp-board-select" listClassName="dsh-wp-board-options"
                   value={row.dispatchMode} disabled={saving}
                   onChange={(event: { target: { value: ProjectDispatchMode } }) => updateRow(row.uid, { dispatchMode: event.target.value })}>
                   <option value="session">独立会话</option>
                   <option value="subagent">子代理</option>
                 </Select>
               </div>
-              <div className="dsh-cxp-board-field">执行器
-                <Select aria-label={`${row.scenario || `规则 ${index + 1}`}执行器`} className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options"
+              <div className="dsh-wp-board-field">执行器
+                <Select aria-label={`${row.scenario || `规则 ${index + 1}`}执行器`} className="dsh-wp-board-select" listClassName="dsh-wp-board-options"
                   value={row.provider} disabled={saving || providerOptions.length === 0}
                   onChange={(event: { target: { value: string } }) => changeProvider(row.uid, event.target.value)}>
                   <option value="">{providerOptions.length ? '选择执行器' : '暂无可用执行器'}</option>
                   {providerOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
                 </Select>
               </div>
-              <div className="dsh-cxp-board-field">模型
-                <Select aria-label={`${row.scenario || `规则 ${index + 1}`}模型`} className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options"
+              <div className="dsh-wp-board-field">模型
+                <Select aria-label={`${row.scenario || `规则 ${index + 1}`}模型`} className="dsh-wp-board-select" listClassName="dsh-wp-board-options"
                   value={row.model} disabled={saving || !row.provider || modelOptions.length === 0}
                   onChange={(event: { target: { value: string } }) => changeModel(row.uid, row, event.target.value)}>
                   <option value="">{row.provider ? '选择模型' : '先选执行器'}</option>
                   {modelOptions.map(item => <option key={item.model} value={item.model}>{item.label}</option>)}
                 </Select>
               </div>
-              <div className="dsh-cxp-board-field">思考强度
-                <Select aria-label={`${row.scenario || `规则 ${index + 1}`}思考强度`} className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options"
+              <div className="dsh-wp-board-field">思考强度
+                <Select aria-label={`${row.scenario || `规则 ${index + 1}`}思考强度`} className="dsh-wp-board-select" listClassName="dsh-wp-board-options"
                   value={hasEfforts ? row.reasoningEffort : ''} disabled={saving || !hasEfforts}
                   onChange={(event: { target: { value: string } }) => updateRow(row.uid, { reasoningEffort: event.target.value })}>
                   <option value="">{hasEfforts ? (defaultEffortLabel ? `自动（默认：${defaultEffortLabel}）` : '自动（模型默认）') : '模型不支持'}</option>
@@ -366,9 +366,9 @@ function PolicyForm({ project, api, workspaceId, models, saving, setSaving }: {
       </div>
     </section>
 
-    {error && <div className="dsh-cxp-panel-error" role="alert">{error}</div>}
-    <div className="dsh-cxp-settings-footer">
-      {status && <span className="dsh-cxp-dialog-hint" role="status">{status}</span>}
+    {error && <div className="dsh-wp-panel-error" role="alert">{error}</div>}
+    <div className="dsh-wp-settings-footer">
+      {status && <span className="dsh-wp-dialog-hint" role="status">{status}</span>}
       <Button type="submit" variant="primary" disabled={saving || !dirty}>{saving ? '正在保存…' : '保存编排策略'}</Button>
     </div>
   </form>

@@ -317,7 +317,7 @@ describe('双向通信总线（宿主侧）', () => {
     await dispatch('lawyer-task')
     const ask = await board.askLead(child(), { question: '押金是否计入核验范围？', options: ['计入', '不计入'] })
     const store = new DirsStore()
-    const post = (body: { [key: string]: unknown }) => dirsApi(store, registry, 'POST', '/codex-project/api/project-board', {
+    const post = (body: { [key: string]: unknown }) => dirsApi(store, registry, 'POST', '/workplace-pro/api/project/project-board', {
       workspaceId: 'workspace', path: root, action: 'reply-question', ...body,
     }, { projectBoard: board })
     expect((await post({ id: 'launch:lawyer-task', askId: ask.askId, answer: '计入，押金也按合同附件一核。' })).status).toBe(200)

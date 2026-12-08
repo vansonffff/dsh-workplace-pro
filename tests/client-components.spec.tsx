@@ -177,7 +177,7 @@ it('routes the overview to the requested workspace and closest registered projec
   const root = createRoot(container)
   const selected = () => ({
     workspace: container.querySelector('[aria-label="切换工作区"]')?.getAttribute('title'),
-    project: container.querySelector('.dsh-cxp-board-project-intro h3')?.textContent,
+    project: container.querySelector('.dsh-wp-board-project-intro h3')?.textContent,
   })
   try {
     overview.show('w2', `${ROOT_B}\\a\\nested\\notes`)
@@ -190,7 +190,7 @@ it('routes the overview to the requested workspace and closest registered projec
     expect(selected()).toEqual({ workspace: 'proj-a', project: 'a\\nested' })
     await act(async () => { overview.show('w1', ROOT_A) })
     expect(selected()).toEqual({ workspace: 'proj-a', project: '根目录' })
-    expect(container.querySelector('.dsh-cxp-board-project-list button')?.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('.dsh-wp-board-project-list button')?.getAttribute('aria-pressed')).toBe('true')
   } finally {
     await act(async () => { root.unmount(); overview.dispose() })
     container.remove()
@@ -294,14 +294,14 @@ describe('项目工作台', () => {
       const nav = container.querySelector('[aria-label="项目页面"]')!
       expect([...nav.querySelectorAll('button')].map(node => node.textContent)).toEqual(['指挥台', '会话', '文件', '日程与任务'])
       expect(nav.querySelector('[aria-current]')?.textContent).toBe('指挥台')
-      const rows = [...container.querySelectorAll('.dsh-cxp-work-dispatch')]
-      expect(rows.map(row => row.querySelector('.dsh-cxp-board-task')?.textContent)).toEqual(['文书起草', '核对租金', '主办会话', '完成对账'])
+      const rows = [...container.querySelectorAll('.dsh-wp-work-dispatch')]
+      expect(rows.map(row => row.querySelector('.dsh-wp-board-task')?.textContent)).toEqual(['文书起草', '核对租金', '主办会话', '完成对账'])
       expect(rows.map(row => row.querySelector('[data-runtime-provider]')?.getAttribute('data-runtime-provider')))
         .toEqual(['codex-runtime', undefined, 'agy-runtime', 'workbuddy-runtime'])
       expect(rows[1]?.textContent).toContain('进行中')
       expect(rows[1]?.textContent).toContain('今天到期')
-      expect(container.querySelector('.dsh-cxp-work-lead')?.textContent).toContain('运行中')
-      const title = container.querySelector('.dsh-cxp-board-project-name')
+      expect(container.querySelector('.dsh-wp-work-lead')?.textContent).toContain('运行中')
+      const title = container.querySelector('.dsh-wp-board-project-name')
       expect(title?.getAttribute('title')).toBe(folder)
       expect(container.querySelector('form[aria-label="登记项目"]')).toBeNull()
       await click('登记项目')
@@ -325,7 +325,7 @@ describe('项目工作台', () => {
       expect(lead.textContent).toContain('一般工作模式 · /work')
       await click('进入主会话 ↗', lead)
       expect(openSession).toHaveBeenLastCalledWith('lead')
-      const row = container.querySelector('.dsh-cxp-work-dispatch')!
+      const row = container.querySelector('.dsh-wp-work-dispatch')!
       expect(row.querySelector('svg[data-runtime-provider="codex-runtime"]')?.getAttribute('width')).toBe('14')
       expect(row.textContent).toContain('独立会话')
       expect(row.textContent).toContain('已起草文书。')
@@ -346,7 +346,7 @@ describe('项目工作台', () => {
       expect(buttons.filter(button => button.textContent?.trim().startsWith('新建')).map(button => button.textContent?.trim())).toEqual(['新建日程', '新建任务'])
       expect(container.querySelector('[aria-label="日程视图"]')).toBeNull()
       expect(container.querySelector('[aria-label="日程来源"]')).toBeNull()
-      expect(container.querySelector('.dsh-cxp-work-calendar button[aria-current="date"]')?.textContent).toContain('+1')
+      expect(container.querySelector('.dsh-wp-work-calendar button[aria-current="date"]')?.textContent).toContain('+1')
       await click('新建日程')
       expect(container.querySelector('form[aria-label="新建日程"] [aria-haspopup="dialog"]')?.textContent).toBe(deadline.replaceAll('-', '/'))
     })
@@ -361,7 +361,7 @@ describe('项目工作台', () => {
       await click('进行中', container.querySelector('[aria-label="任务状态筛选"]')!)
       expect(table.textContent).not.toContain('完成对账')
       expect(table.textContent).toContain(deadline)
-      expect(table.querySelector('.dsh-cxp-board-sync-column button[aria-label="同步任务 核对租金"]')).not.toBeNull()
+      expect(table.querySelector('.dsh-wp-board-sync-column button[aria-label="同步任务 核对租金"]')).not.toBeNull()
       expect(table.textContent).toContain('滴答清单')
       await click('同步任务 核对租金')
       expect(container.querySelector('form[aria-label="同步项目事项"]')?.textContent).toContain('同步 核对租金')
@@ -392,7 +392,7 @@ describe('项目工作台', () => {
       expect(table.querySelector('[aria-label^="到期日 文书起草"]')?.textContent).toBe('设到期日')
       await click('到期日 文书起草：请选择日期')
       const dialog = document.querySelector('[role="dialog"][aria-label="到期日 文书起草"]')!
-      const day = [...dialog.querySelectorAll<HTMLButtonElement>('.dsh-cxp-work-date-grid button')]
+      const day = [...dialog.querySelectorAll<HTMLButtonElement>('.dsh-wp-work-date-grid button')]
         .find(button => button.getAttribute('data-outside') === null)!
       const date = day.getAttribute('aria-label')!
       await act(async () => day.click())
@@ -436,7 +436,7 @@ describe('项目工作台', () => {
     const openSplit = vi.fn()
     await withBoard(async ({ container, click }) => {
       // 一级入口与「新建会话」并排出现在指挥台动作区。
-      expect(container.querySelector('.dsh-cxp-board-split')?.textContent).toBe('双列对话')
+      expect(container.querySelector('.dsh-wp-board-split')?.textContent).toBe('双列对话')
       await click('双列对话')
       expect(openSplit).toHaveBeenCalledWith('w1', path,
         [{ id: 'lead', title: '主办会话' }, { id: 'second', title: '流水核验' }],
@@ -448,7 +448,7 @@ describe('项目工作台', () => {
     const openSplit = vi.fn()
     await withBoard(async ({ container, click }) => {
       await click('会话', container.querySelector('[aria-label="项目页面"]')!)
-      const rows = [...container.querySelectorAll('.dsh-cxp-work-action-row')]
+      const rows = [...container.querySelectorAll('.dsh-wp-work-action-row')]
       expect(rows.length).toBe(2)
       // 主会话那一行同样有入口：此时左栏退化为「另一条会话」。
       const secondary = rows.find(row => row.textContent?.includes('流水核验'))!
@@ -466,9 +466,9 @@ describe('项目工作台', () => {
 
   it('宿主没接双列时不渲染双列入口', async () => {
     await withBoard(async ({ container, click }) => {
-      expect(container.querySelector('.dsh-cxp-board-split')).toBeNull()
+      expect(container.querySelector('.dsh-wp-board-split')).toBeNull()
       await click('会话', container.querySelector('[aria-label="项目页面"]')!)
-      expect(container.querySelector('.dsh-cxp-work-compare')).toBeNull()
+      expect(container.querySelector('.dsh-wp-work-compare')).toBeNull()
     })
   })
 })
@@ -738,7 +738,7 @@ describe('WorkspaceDialog', () => {
       }))
     })
     await act(async () => {})
-    expect(container.querySelectorAll('.dsh-cxp-dialog-row').length).toBe(0)
+    expect(container.querySelectorAll('.dsh-wp-dialog-row').length).toBe(0)
     clickButton(container, '添加附加目录')
     await act(async () => {})
     // The in-page picker opened (no OS dialog), listing ROOT_A's subdirs.
@@ -800,7 +800,7 @@ describe('WorkspaceDialog', () => {
     clickButton(container, '添加附加目录')
     await act(async () => {})
     // Type a Git-Bash root and press Enter → the picker asks pickList('/d').
-    const input = container.querySelector<HTMLInputElement>('.dsh-cxp-folder-picker-input')!
+    const input = container.querySelector<HTMLInputElement>('.dsh-wp-folder-picker-input')!
     const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
     await act(async () => {
       setValue.call(input, '/d')
@@ -946,7 +946,7 @@ describe('WorkspaceDialog module switches', () => {
   it('模块开关移到插件设置页，工作区对话框不再提供开关写入口', async () => {
     const { bridge, writes } = fakeSwitchableProfile({ profile: true, multiProject: true })
     const { container, root } = await renderDialog(bridge)
-    expect(container.querySelector('[data-dsh-codex-project-module-menu]')).toBeNull()
+    expect(container.querySelector('[data-dsh-workplace-module-menu]')).toBeNull()
     expect(writes).toHaveLength(0)
     root.unmount()
     container.remove()
@@ -955,7 +955,7 @@ describe('WorkspaceDialog module switches', () => {
   it('停用的目录模块提示去插件设置页恢复，不发起开关写入', async () => {
     const { bridge, writes } = fakeSwitchableProfile({ profile: true, multiProject: false })
     const { container, root } = await renderDialog(bridge)
-    expect(container.querySelector('[data-dsh-codex-project-feature-off="multiProject"]')).not.toBeNull()
+    expect(container.querySelector('[data-dsh-workplace-feature-off="multiProject"]')).not.toBeNull()
     expect(container.textContent).toContain('插件 → dsh-workplace-pro 的设置页面')
     expect(writes).toHaveLength(0)
     root.unmount()
@@ -1096,7 +1096,7 @@ it('管理工作区切换三个页签并保存所选项目的编排策略', asyn
     const orchestrationSwitches = container.querySelectorAll<HTMLButtonElement>('form[aria-label="主会话编排策略"] button[role="switch"]')
     expect(orchestrationSwitches.length).toBeGreaterThan(0)
     // §2.4.4：开关统一走宿主 Switch，不再自绘 34×20 轨道。
-    expect(container.querySelector('.dsh-cxp-switch')).toBeNull()
+    expect(container.querySelector('.dsh-wp-switch')).toBeNull()
     for (const toggle of orchestrationSwitches) {
       await act(async () => toggle.click())
     }

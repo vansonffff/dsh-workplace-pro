@@ -4,7 +4,7 @@
  * route, this feed must navigate the whole filesystem so the user can grant
  * write access to any folder (mirroring the OS FolderBrowserDialog's reach).
  *
- * Security boundary: the whole `/codex-project/api` prefix is loopback-guarded
+ * Security boundary: the whole `/workplace-pro/api/project` prefix is loopback-guarded
  * in `src/index.ts`, and this feed is READ-ONLY — it only returns directory
  * names and ancestry for navigation, never file contents. It exists solely to
  * let the user point the add-dir action at an arbitrary local folder, the same

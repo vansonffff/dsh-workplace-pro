@@ -37,7 +37,7 @@ const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; label: string }> = [
 ]
 
 function WarnIcon() {
-  return <svg className="dsh-cxp-ps-warn" viewBox="0 0 16 16" role="img" aria-label="注意"
+  return <svg className="dsh-wp-ps-warn" viewBox="0 0 16 16" role="img" aria-label="注意"
     fill="none" stroke="currentColor" strokeWidth="1.2">
     <path d="M8 2.4 14.2 13H1.8L8 2.4Z" strokeLinejoin="round" />
     <path d="M8 6.4v3.2M8 11.2v.4" strokeLinecap="round" />
@@ -48,7 +48,7 @@ type BadgeTone = 'ready' | 'pending' | 'muted' | 'warn'
 
 /** 状态徽标：实心点 = 就绪，空心环 = 待补齐/待验证，纯文字 = 无需关注，警示图标 = 失败。 */
 function Badge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
-  return <span className="dsh-cxp-ps-badge" data-tone={tone}>
+  return <span className="dsh-wp-ps-badge" data-tone={tone}>
     {(tone === 'ready' || tone === 'pending') && <i aria-hidden="true" />}
     {tone === 'warn' && <WarnIcon />}
     {children}
@@ -80,22 +80,22 @@ function SetupGuide({ spec }: { spec: GuideSpec }) {
     }
   }
   const validLinks = (spec.links ?? []).filter(link => link.href.trim().length > 0)
-  return <details className="dsh-cxp-ps-guide">
+  return <details className="dsh-wp-ps-guide">
     <summary>{spec.summary}</summary>
-    <div className="dsh-cxp-ps-guide-body">
-      <ol className="dsh-cxp-ps-guide-steps">
+    <div className="dsh-wp-ps-guide-body">
+      <ol className="dsh-wp-ps-guide-steps">
         {spec.steps.map((step, index) => <li key={index}>{step}</li>)}
       </ol>
-      {spec.prompt && <div className="dsh-cxp-ps-guide-prompt">
+      {spec.prompt && <div className="dsh-wp-ps-guide-prompt">
         <pre>{spec.prompt}</pre>
-        <div className="dsh-cxp-ps-guide-actions">
-          <button type="button" className="dsh-cxp-ps-action" onClick={() => { void copyPrompt() }}>
+        <div className="dsh-wp-ps-guide-actions">
+          <button type="button" className="dsh-wp-ps-action" onClick={() => { void copyPrompt() }}>
             {copied === '已复制' ? '已复制' : '复制给 AI 配置'}
           </button>
-          {copied && copied !== '已复制' && <span className="dsh-cxp-ps-meta">{copied}</span>}
+          {copied && copied !== '已复制' && <span className="dsh-wp-ps-meta">{copied}</span>}
         </div>
       </div>}
-      {validLinks.length > 0 && <div className="dsh-cxp-ps-guide-links">
+      {validLinks.length > 0 && <div className="dsh-wp-ps-guide-links">
         {validLinks.map(link => <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer">
           {link.label} ↗
         </a>)}
@@ -287,13 +287,13 @@ function StatusRow({ title, tone, badge, copy, action, extra, guide }: {
   extra?: ReactNode
   guide?: GuideSpec
 }) {
-  return <div className="dsh-cxp-ps-status-row">
-    <div className="dsh-cxp-ps-status-top">
-      <div className="dsh-cxp-ps-status-main">
-        <div className="dsh-cxp-ps-status-title">{title}</div>
-        <div className="dsh-cxp-ps-status-copy">{copy}</div>
+  return <div className="dsh-wp-ps-status-row">
+    <div className="dsh-wp-ps-status-top">
+      <div className="dsh-wp-ps-status-main">
+        <div className="dsh-wp-ps-status-title">{title}</div>
+        <div className="dsh-wp-ps-status-copy">{copy}</div>
       </div>
-      <div className="dsh-cxp-ps-status-aside">
+      <div className="dsh-wp-ps-status-aside">
         <Badge tone={tone}>{badge}</Badge>
         {action}
       </div>
@@ -306,28 +306,28 @@ function StatusRow({ title, tone, badge, copy, action, extra, guide }: {
 function CliRow({ cli, onRetry }: { cli: CliInspection; onRetry?: () => void }) {
   const state = cliState(cli)
   const path = cli.executablePath
-  return <div className="dsh-cxp-ps-cli-row">
-    <div className="dsh-cxp-ps-cli-main">
-      <span className="dsh-cxp-ps-cli-name">
+  return <div className="dsh-wp-ps-cli-row">
+    <div className="dsh-wp-ps-cli-main">
+      <span className="dsh-wp-ps-cli-name">
         <RuntimeIcon provider={cli.providerId} />
         {cli.displayName}
         {cli.version && <em>{cli.version}</em>}
       </span>
-      <span className="dsh-cxp-ps-cli-state">
+      <span className="dsh-wp-ps-cli-state">
         <Badge tone={state.tone}>{state.label}</Badge>
-        {state.tone === 'warn' && onRetry && <button type="button" className="dsh-cxp-ps-action"
+        {state.tone === 'warn' && onRetry && <button type="button" className="dsh-wp-ps-action"
           onClick={onRetry}>重试</button>}
       </span>
     </div>
-    <div className="dsh-cxp-ps-row-copy">
-      <span className="dsh-cxp-ps-cli-note">
+    <div className="dsh-wp-ps-row-copy">
+      <span className="dsh-wp-ps-cli-note">
         {state.note}{cli.subagentRegistered && ' · 已注册子代理'}
       </span>
-      {path && <span className="dsh-cxp-ps-pathline">
-        <code className="dsh-cxp-ps-path" tabIndex={0} title={path} aria-label={`完整路径：${path}`}>
+      {path && <span className="dsh-wp-ps-pathline">
+        <code className="dsh-wp-ps-path" tabIndex={0} title={path} aria-label={`完整路径：${path}`}>
           {shortPath(path)}
         </code>
-        <em className="dsh-cxp-ps-source">来自{cli.pathSource === 'PATH' ? ' PATH' : '补充目录'}</em>
+        <em className="dsh-wp-ps-source">来自{cli.pathSource === 'PATH' ? ' PATH' : '补充目录'}</em>
       </span>}
     </div>
     {state.guide && <SetupGuide spec={state.guide} />}
@@ -511,62 +511,62 @@ function Overview({ summary, busy, failed, checkedAt, onRefresh, onInspect }: {
   onRefresh: () => void
   onInspect: () => void
 }) {
-  const refreshBtn = <button type="button" className="dsh-cxp-ps-action dsh-cxp-ps-refresh" disabled={busy}
+  const refreshBtn = <button type="button" className="dsh-wp-ps-action dsh-wp-ps-refresh" disabled={busy}
     onClick={onRefresh}>{busy ? '检测中…' : failed ? '重试' : '重新检测'}</button>
   if (summary.status === 'ready') {
-    return <div className="dsh-cxp-ps-meta-bar" data-status="ready" role="status">
-      <span className="dsh-cxp-ps-meta-bar-main">
-        <i className="dsh-cxp-ps-dot" data-tone="ready" aria-hidden="true" />
+    return <div className="dsh-wp-ps-meta-bar" data-status="ready" role="status">
+      <span className="dsh-wp-ps-meta-bar-main">
+        <i className="dsh-wp-ps-dot" data-tone="ready" aria-hidden="true" />
         <span>{summary.title}</span>
       </span>
-      <span className="dsh-cxp-ps-meta-bar-actions">
-        <span className="dsh-cxp-ps-meta">{checkedAt}</span>
-        <button type="button" className="dsh-cxp-ps-link" onClick={onInspect}>查看环境</button>
+      <span className="dsh-wp-ps-meta-bar-actions">
+        <span className="dsh-wp-ps-meta">{checkedAt}</span>
+        <button type="button" className="dsh-wp-ps-link" onClick={onInspect}>查看环境</button>
         {refreshBtn}
       </span>
     </div>
   }
   const loading = summary.status === 'loading'
-  return <div className={summary.status === 'blocked' ? 'dsh-cxp-ps-banner-blocked' : 'dsh-cxp-ps-banner'}
+  return <div className={summary.status === 'blocked' ? 'dsh-wp-ps-banner-blocked' : 'dsh-wp-ps-banner'}
     data-status={summary.status} role="status" aria-busy={busy || loading}>
-    {loading ? <div className="dsh-cxp-ps-skeleton" aria-hidden="true">
+    {loading ? <div className="dsh-wp-ps-skeleton" aria-hidden="true">
       <span style={{ width: '42%' }} /><span style={{ width: '64%' }} />
     </div> : summary.status === 'blocked'
       ? <WarnIcon />
-      : <i className="dsh-cxp-ps-dot" data-tone="pending" aria-hidden="true" />}
-    <div className="dsh-cxp-ps-summary">
+      : <i className="dsh-wp-ps-dot" data-tone="pending" aria-hidden="true" />}
+    <div className="dsh-wp-ps-summary">
       <strong>{summary.title}</strong>
       {summary.detail && <p>{summary.detail}</p>}
-      {summary.status !== 'blocked' && <span className="dsh-cxp-ps-meta">{checkedAt}</span>}
+      {summary.status !== 'blocked' && <span className="dsh-wp-ps-meta">{checkedAt}</span>}
     </div>
-    <span className="dsh-cxp-ps-banner-actions">
-      {!loading && summary.status !== 'blocked' && <button type="button" className="dsh-cxp-ps-link" onClick={onInspect}>查看环境</button>}
+    <span className="dsh-wp-ps-banner-actions">
+      {!loading && summary.status !== 'blocked' && <button type="button" className="dsh-wp-ps-link" onClick={onInspect}>查看环境</button>}
       {refreshBtn}
     </span>
   </div>
 }
 
 function Group({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
-  return <section className="dsh-cxp-ps-group">
-    <div className="dsh-cxp-ps-group-head">
+  return <section className="dsh-wp-ps-group">
+    <div className="dsh-wp-ps-group-head">
       <h3>{title}</h3>
-      {aside && <div className="dsh-cxp-ps-group-aside">{aside}</div>}
+      {aside && <div className="dsh-wp-ps-group-aside">{aside}</div>}
     </div>
     {children}
   </section>
 }
 
 function SettingRow({ title, children }: { title: string; children: ReactNode }) {
-  return <div className="dsh-cxp-ps-row">
+  return <div className="dsh-wp-ps-row">
     <h4>{title}</h4>
-    <div className="dsh-cxp-ps-row-value">{children}</div>
+    <div className="dsh-wp-ps-row-value">{children}</div>
   </div>
 }
 
 /** 骨架条与真实行同高，数量与真实内容一致，数据到达直接替换。 */
 function SkeletonRows({ lines }: { lines: number }) {
-  return <div className="dsh-cxp-ps-skeleton" aria-hidden="true" data-lines={lines}>
-    {Array.from({ length: lines }, (_, index) => <div className="dsh-cxp-ps-skeleton-row" key={index}>
+  return <div className="dsh-wp-ps-skeleton" aria-hidden="true" data-lines={lines}>
+    {Array.from({ length: lines }, (_, index) => <div className="dsh-wp-ps-skeleton-row" key={index}>
       <i style={{ width: index % 2 === 0 ? '84%' : '60%' }} />
     </div>)}
   </div>
@@ -574,10 +574,10 @@ function SkeletonRows({ lines }: { lines: number }) {
 
 /** 首次读取失败与「真实空态」分开：失败给线框警示 + 就地重试。 */
 function FailureRow({ onRetry }: { onRetry: () => void }) {
-  return <div className="dsh-cxp-ps-fail" role="alert">
+  return <div className="dsh-wp-ps-fail" role="alert">
     <WarnIcon />
     <span>{FIRST_LOAD_ERROR}</span>
-    <button type="button" className="dsh-cxp-ps-action" onClick={onRetry}>重试</button>
+    <button type="button" className="dsh-wp-ps-action" onClick={onRetry}>重试</button>
   </div>
 }
 
@@ -707,25 +707,25 @@ export function PluginSettingsPage({
   const renderTestFeedback = (target: EnvironmentTestTarget) => {
     const result = testResults[target]
     if (!result) return null
-    return <p className="dsh-cxp-ps-test-result" data-ok={result.ok ? 'true' : 'false'} role="status">
+    return <p className="dsh-wp-ps-test-result" data-ok={result.ok ? 'true' : 'false'} role="status">
       {result.message}
     </p>
   }
 
-  return <div className="dsh-cxp-plugin-settings" data-ps-settings-page="true">
-    <header className="dsh-cxp-ps-header">
-      <div className="dsh-cxp-ps-title-group">
+  return <div className="dsh-wp-plugin-settings" data-ps-settings-page="true">
+    <header className="dsh-wp-ps-header">
+      <div className="dsh-wp-ps-title-group">
         <h1>插件设置</h1>
         <p>配置工作区规则、项目工作台与运行环境</p>
       </div>
-      <div className="dsh-cxp-ps-tabs" role="tablist" aria-label="插件设置分区">
+      <div className="dsh-wp-ps-tabs" role="tablist" aria-label="插件设置分区">
         {SETTINGS_TABS.map((tab, index) => <button
           key={tab.id}
-          id={`dsh-cxp-ps-tab-${tab.id}`}
+          id={`dsh-wp-ps-tab-${tab.id}`}
           type="button"
           role="tab"
           aria-selected={activeTab === tab.id}
-          aria-controls={`dsh-cxp-ps-panel-${tab.id}`}
+          aria-controls={`dsh-wp-ps-panel-${tab.id}`}
           tabIndex={activeTab === tab.id ? 0 : -1}
           onClick={() => setActiveTab(tab.id)}
           onKeyDown={event => onTabKeyDown(event, index)}
@@ -733,19 +733,19 @@ export function PluginSettingsPage({
       </div>
     </header>
 
-    <div id="dsh-cxp-ps-panel-general" role="tabpanel" aria-labelledby="dsh-cxp-ps-tab-general"
-      className="dsh-cxp-ps-panel" hidden={activeTab !== 'general'}>
+    <div id="dsh-wp-ps-panel-general" role="tabpanel" aria-labelledby="dsh-wp-ps-tab-general"
+      className="dsh-wp-ps-panel" hidden={activeTab !== 'general'}>
       <Overview summary={summary} busy={busy} failed={failed} checkedAt={checkedAt}
         onRefresh={retry} onInspect={() => setActiveTab('environment')} />
-      {failed && <p className="dsh-cxp-ps-notice" role="alert">{REFRESH_ERROR}</p>}
+      {failed && <p className="dsh-wp-ps-notice" role="alert">{REFRESH_ERROR}</p>}
 
       <Group title="功能模块">
         <ModuleSettings form={form} embedded />
-        {!profile && !multiProject && <p className="dsh-cxp-ps-hint">重新开启模块即可恢复工作区入口。</p>}
+        {!profile && !multiProject && <p className="dsh-wp-ps-hint">重新开启模块即可恢复工作区入口。</p>}
       </Group>
 
       <Group title="配置入口">
-        <div className="dsh-cxp-ps-card">
+        <div className="dsh-wp-ps-card">
           <SettingRow title="工作区管理">
             在左栏工作区「… → 管理工作区」配置项目模式、附加目录、规则与编排。
           </SettingRow>
@@ -756,17 +756,17 @@ export function PluginSettingsPage({
       </Group>
     </div>
 
-    <div id="dsh-cxp-ps-panel-environment" role="tabpanel" aria-labelledby="dsh-cxp-ps-tab-environment"
-      className="dsh-cxp-ps-panel" hidden={activeTab !== 'environment'}>
-      {failed && <p className="dsh-cxp-ps-notice" role="alert">{REFRESH_ERROR}</p>}
+    <div id="dsh-wp-ps-panel-environment" role="tabpanel" aria-labelledby="dsh-wp-ps-tab-environment"
+      className="dsh-wp-ps-panel" hidden={activeTab !== 'environment'}>
+      {failed && <p className="dsh-wp-ps-notice" role="alert">{REFRESH_ERROR}</p>}
 
       <Group title="宿主能力" aside={<>
-        <span className="dsh-cxp-ps-meta">{checkedAt}</span>
-        <button type="button" className="dsh-cxp-ps-action" disabled={busy} onClick={retry}>
+        <span className="dsh-wp-ps-meta">{checkedAt}</span>
+        <button type="button" className="dsh-wp-ps-action" disabled={busy} onClick={retry}>
           {busy ? '检测中…' : failed ? '重试' : '重新检测'}
         </button>
       </>}>
-        <div className="dsh-cxp-ps-card" aria-busy={busy}>
+        <div className="dsh-wp-ps-card" aria-busy={busy}>
           {!snapshot ? (busy ? <SkeletonRows lines={HOST_SKELETON_ROWS} /> : <FailureRow onRetry={retry} />) : <>
             <StatusRow title="DSH 宿主模型目录" tone={modelState!.tone} badge={modelState!.label}
               copy={modelState!.copy} guide={modelState!.guide} />
@@ -775,51 +775,51 @@ export function PluginSettingsPage({
         </div>
       </Group>
 
-      <Group title="外部 CLI 执行器" aside={<span className="dsh-cxp-ps-meta">可选</span>}>
-        <div className="dsh-cxp-ps-card" aria-busy={busy}>
+      <Group title="外部 CLI 执行器" aside={<span className="dsh-wp-ps-meta">可选</span>}>
+        <div className="dsh-wp-ps-card" aria-busy={busy}>
           {!snapshot ? (busy ? <SkeletonRows lines={CLI_SKELETON_ROWS} /> : <FailureRow onRetry={retry} />) : (
-            <div className="dsh-cxp-ps-cli" role="group" aria-label="本机 CLI Runtime">
+            <div className="dsh-wp-ps-cli" role="group" aria-label="本机 CLI Runtime">
               {snapshot.clis.map(cli => <CliRow key={cli.id} cli={cli} onRetry={retry} />)}
             </div>
           )}
         </div>
       </Group>
 
-      <Group title="日程与任务集成" aside={<span className="dsh-cxp-ps-meta">可选</span>}>
-        <div className="dsh-cxp-ps-card" aria-busy={busy}>
+      <Group title="日程与任务集成" aside={<span className="dsh-wp-ps-meta">可选</span>}>
+        <div className="dsh-wp-ps-card" aria-busy={busy}>
           {!snapshot ? (busy ? <SkeletonRows lines={INTEGRATION_SKELETON_ROWS} /> : <FailureRow onRetry={retry} />) : <>
             <StatusRow
               title="滴答清单（MCP）"
               tone={didaState!.tone}
               badge={didaState!.label}
               copy={didaState!.copy}
-              action={didaState!.testable && <button type="button" className="dsh-cxp-ps-action"
+              action={didaState!.testable && <button type="button" className="dsh-wp-ps-action"
                 disabled={!!testing.dida} onClick={() => { void runTest('dida') }}>
                 {testing.dida ? '测试中…' : '测试连接'}
               </button>}
               extra={renderTestFeedback('dida')}
               guide={didaState!.guide}
             />
-            <div className="dsh-cxp-ps-status-row">
-              <div className="dsh-cxp-ps-status-top">
-                <div className="dsh-cxp-ps-status-main">
-                  <div className="dsh-cxp-ps-status-title">Magpie MCP 网关通道</div>
-                  <div className="dsh-cxp-ps-status-copy">未检测到直连滴答 MCP 时，自动检测并经 Magpie 网关转发。</div>
+            <div className="dsh-wp-ps-status-row">
+              <div className="dsh-wp-ps-status-top">
+                <div className="dsh-wp-ps-status-main">
+                  <div className="dsh-wp-ps-status-title">Magpie MCP 网关通道</div>
+                  <div className="dsh-wp-ps-status-copy">未检测到直连滴答 MCP 时，自动检测并经 Magpie 网关转发。</div>
                 </div>
-                <div className="dsh-cxp-ps-status-aside">
+                <div className="dsh-wp-ps-status-aside">
                   <Switch checked={magpieGateway} disabled={gatewaySaving || !formState.writable}
                     label="启用 Magpie MCP 网关通道"
                     onChange={checked => { void toggleMagpieGateway(checked) }} />
                 </div>
               </div>
-              {gatewayNotice && <p className="dsh-cxp-ps-test-result" data-ok="true" role="status">{gatewayNotice}</p>}
+              {gatewayNotice && <p className="dsh-wp-ps-test-result" data-ok="true" role="status">{gatewayNotice}</p>}
             </div>
             <StatusRow
               title="外部日历同步"
               tone={calendarState!.tone}
               badge={calendarState!.label}
               copy={calendarState!.copy}
-              action={calendarState!.testable && <button type="button" className="dsh-cxp-ps-action"
+              action={calendarState!.testable && <button type="button" className="dsh-wp-ps-action"
                 disabled={!!testing.calendar} onClick={() => { void runTest('calendar') }}>
                 {testing.calendar ? '测试中…' : '测试连接'}
               </button>}
@@ -831,12 +831,12 @@ export function PluginSettingsPage({
       </Group>
     </div>
 
-    <div id="dsh-cxp-ps-panel-about" role="tabpanel" aria-labelledby="dsh-cxp-ps-tab-about"
-      className="dsh-cxp-ps-panel" hidden={activeTab !== 'about'}>
-      <Group title="版本与运行平台" aside={<button type="button" className="dsh-cxp-ps-action" onClick={() => { void copyDiagnostic() }}>
+    <div id="dsh-wp-ps-panel-about" role="tabpanel" aria-labelledby="dsh-wp-ps-tab-about"
+      className="dsh-wp-ps-panel" hidden={activeTab !== 'about'}>
+      <Group title="版本与运行平台" aside={<button type="button" className="dsh-wp-ps-action" onClick={() => { void copyDiagnostic() }}>
         {diagCopied || '复制诊断摘要'}
       </button>}>
-        <div className="dsh-cxp-ps-card">
+        <div className="dsh-wp-ps-card">
           <SettingRow title="插件版本">v{version}</SettingRow>
           <SettingRow title="运行平台">
             {platform ? `${PLATFORM_NAMES[platform.os] ?? platform.os} (${platform.arch}) · Node ${platform.nodeVersion}` : '—'}

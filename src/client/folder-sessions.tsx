@@ -111,9 +111,9 @@ export function FolderSessions({ api, workspaceId, path, isWorkspaceRoot, curren
   const reloadList = () => { setLoading(true); setReload(value => value + 1) }
 
   return (
-    <section className="dsh-cxp-folder-sessions" aria-label="文件夹会话">
-      <header className="dsh-cxp-folder-sessions-header">
-        <button type="button" className="dsh-cxp-tab-icon-btn" title="返回文件夹" aria-label="返回文件夹" onClick={onBack}>
+    <section className="dsh-wp-folder-sessions" aria-label="文件夹会话">
+      <header className="dsh-wp-folder-sessions-header">
+        <button type="button" className="dsh-wp-tab-icon-btn" title="返回文件夹" aria-label="返回文件夹" onClick={onBack}>
           <IconChevronLeftOutlineRegular size={16} />
         </button>
         <div>
@@ -121,9 +121,9 @@ export function FolderSessions({ api, workspaceId, path, isWorkspaceRoot, curren
           <p title={path}>{isWorkspaceRoot ? '根目录' : basename(path)}</p>
         </div>
       </header>
-      <div className="dsh-cxp-folder-sessions-body">
-        <div className="dsh-cxp-folder-sessions-tools" role="group" aria-label="会话操作">
-          {data?.canCreate && <Button variant="primary" size="sm" className="dsh-cxp-folder-session-create" disabled={disabled} onClick={() => void change({ action: 'create' })}>
+      <div className="dsh-wp-folder-sessions-body">
+        <div className="dsh-wp-folder-sessions-tools" role="group" aria-label="会话操作">
+          {data?.canCreate && <Button variant="primary" size="sm" className="dsh-wp-folder-session-create" disabled={disabled} onClick={() => void change({ action: 'create' })}>
             在此新建会话
           </Button>}
           {data !== undefined && !data.implicitMembers && (canLinkCurrent || choices.length > 0 || linking) &&
@@ -131,13 +131,13 @@ export function FolderSessions({ api, workspaceId, path, isWorkspaceRoot, curren
               setLinking(!linking); setHandoffFile(undefined)
             }}>关联会话</Button>}
           {ids.length >= 1 && navigation.openSplit !== undefined &&
-            <button type="button" className="dsh-cxp-tab-icon-btn" title="双窗查看" aria-label="双窗查看" disabled={disabled}
+            <button type="button" className="dsh-wp-tab-icon-btn" title="双窗查看" aria-label="双窗查看" disabled={disabled}
               onClick={() => {
                 try { navigation.openSplit?.(workspaceId, path, ids.map(id => ({ id, title: title(id) })), currentSessionId) }
                 catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
               }}><IconCompareSplitOutlineRegular size={16} /></button>}
           <Menu open={menu === 'toolbar'} onClose={() => setMenu(null)} align="end" portal dense
-            anchor={<button type="button" className="dsh-cxp-tab-icon-btn" title="更多操作" aria-label="更多操作"
+            anchor={<button type="button" className="dsh-wp-tab-icon-btn" title="更多操作" aria-label="更多操作"
               aria-haspopup="menu" aria-expanded={menu === 'toolbar'} disabled={disabled}
               onClick={() => setMenu(menu === 'toolbar' ? null : 'toolbar')}><IconEllipsisOutlineRegular size={16} /></button>}
             items={[
@@ -150,9 +150,9 @@ export function FolderSessions({ api, workspaceId, path, isWorkspaceRoot, curren
               if (item === 'handoff') { setHandoffFile(''); setLinking(false) }
             }} />
         </div>
-        {error !== undefined && <div role="alert" className="dsh-cxp-folder-sessions-error">{error}</div>}
-        {loading && <div role="status" className="dsh-cxp-folder-sessions-meta">正在加载会话…</div>}
-        {linking && !data?.implicitMembers && <div className="dsh-cxp-folder-sessions-form">
+        {error !== undefined && <div role="alert" className="dsh-wp-folder-sessions-error">{error}</div>}
+        {loading && <div role="status" className="dsh-wp-folder-sessions-meta">正在加载会话…</div>}
+        {linking && !data?.implicitMembers && <div className="dsh-wp-folder-sessions-form">
           {canLinkCurrent && <Button size="sm" variant="ghost" disabled={disabled}
             onClick={() => void change({ action: 'bind', sessionId: currentSessionId })}>关联当前会话</Button>}
           {choices.length > 0 && <form onSubmit={event => {
@@ -167,31 +167,31 @@ export function FolderSessions({ api, workspaceId, path, isWorkspaceRoot, curren
             <Button type="submit" variant="outline" size="sm" disabled={disabled || !choices.includes(picked)}>关联</Button>
           </form>}
         </div>}
-        {handoffFile !== undefined && <div className="dsh-cxp-folder-sessions-form">
-          <label htmlFor="dsh-cxp-handoff-file">交接文件相对路径</label>
+        {handoffFile !== undefined && <div className="dsh-wp-folder-sessions-form">
+          <label htmlFor="dsh-wp-handoff-file">交接文件相对路径</label>
           <form onSubmit={event => {
             event.preventDefault()
             if (handoffFile.trim() !== '') void change({ action: 'create', handoffFile: handoffFile.trim() })
           }}>
-            <input id="dsh-cxp-handoff-file" type="text" aria-label="交接文件相对路径" placeholder="例如 过程稿/交接.md" value={handoffFile}
+            <input id="dsh-wp-handoff-file" type="text" aria-label="交接文件相对路径" placeholder="例如 过程稿/交接.md" value={handoffFile}
               disabled={disabled} onChange={event => setHandoffFile(event.target.value)} />
             <Button type="submit" variant="outline" size="sm" disabled={disabled || handoffFile.trim() === ''}>打开交接草稿</Button>
             <Button size="sm" disabled={busy} onClick={() => setHandoffFile(undefined)}>取消</Button>
           </form>
         </div>}
         {!loading && data !== undefined && ids.length === 0 &&
-          <div className="dsh-cxp-folder-sessions-meta">暂无关联会话</div>}
-        {ids.length > 0 && <ul className="dsh-cxp-folder-session-list" aria-label="已关联会话">
+          <div className="dsh-wp-folder-sessions-meta">暂无关联会话</div>}
+        {ids.length > 0 && <ul className="dsh-wp-folder-session-list" aria-label="已关联会话">
           {ids.map(id => {
             const state = statuses.get(id)
             const label = state?.pendingInteraction !== undefined ? '待处理' : state?.running === true ? '运行中' : undefined
             const rowMenu = 'row:' + id
             return <li key={id} data-current={id === currentSessionId || undefined}>
-              <button type="button" className="dsh-cxp-folder-session-title" title={title(id)}
+              <button type="button" className="dsh-wp-folder-session-title" title={title(id)}
                 aria-current={id === currentSessionId ? 'true' : undefined} onClick={() => navigation.openSession(id)}>{title(id)}</button>
-              {label !== undefined && <span role="status" className="dsh-cxp-folder-sessions-meta">{label}</span>}
+              {label !== undefined && <span role="status" className="dsh-wp-folder-sessions-meta">{label}</span>}
               {!data?.implicitMembers && <Menu open={menu === rowMenu} onClose={() => setMenu(null)} align="end" portal dense
-                anchor={<button type="button" className="dsh-cxp-tab-icon-btn" title="会话操作" aria-label={`会话操作：${title(id)}`}
+                anchor={<button type="button" className="dsh-wp-tab-icon-btn" title="会话操作" aria-label={`会话操作：${title(id)}`}
                   aria-haspopup="menu" aria-expanded={menu === rowMenu} disabled={disabled}
                   onClick={() => setMenu(menu === rowMenu ? null : rowMenu)}><IconEllipsisOutlineRegular size={16} /></button>}
                 items={[{ id: 'unbind', label: '解除关联' }]}

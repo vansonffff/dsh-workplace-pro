@@ -116,7 +116,7 @@ describe('会话交接 · 路由与命令', () => {
   })
 
   const registry = () => ({ list: () => [{ id: 'workspace', path: root, sessionIds: members }] })
-  const endpoint = '/codex-project/api/folder-sessions'
+  const endpoint = '/workplace-pro/api/project/folder-sessions'
 
   it('action handoff-session 绑定目录并返回新会话与交接提示', async () => {
     const handoffSession = vi.fn(async (input: { sourceSessionId: string; note?: string }) => {

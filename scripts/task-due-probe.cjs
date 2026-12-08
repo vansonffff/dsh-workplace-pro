@@ -35,7 +35,7 @@ const ctx = new Context()
   ctx.provide('llm', { listModels: async () => [], resolveCallConfig: async config => config })
   ctx.provide('sessionController', { create: async () => { throw new Error('此探针不创建会话') }, resolveAgent: async () => undefined, prompt: async () => undefined })
   ctx.plugin(plugin, { features: { profile: false, multiProject: true } })
-  const pathname = '/codex-project/api/project-board'
+  const pathname = '/workplace-pro/api/project/project-board'
   const deadline = Date.now() + 10_000
   while (routes.get(pathname) === undefined) {
     if (Date.now() > deadline) throw new Error('10s 内没有注册项目总览路由')

@@ -185,7 +185,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
 
   /** 停用模块仍保留工作区数据，在插件设置页可以重新开启。 */
   const disabledNotice = (feature: 'profile' | 'multiProject'): ReactNode => (
-    <div className="dsh-cxp-dialog-empty" data-dsh-codex-project-feature-off={feature}>
+    <div className="dsh-wp-dialog-empty" data-dsh-workplace-feature-off={feature}>
       「{FEATURE_LABEL[feature]}」模块已停用。可在插件 → dsh-workplace-pro 的设置页面重新开启；已保存的配置不会丢失。
     </div>
   )
@@ -193,7 +193,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
   const profilePanel = (controlledTab: 'rules' | 'subagents', active: boolean): ReactNode => {
     if (features !== null && features.profile === false) return disabledNotice('profile')
     if (remote === undefined || remote === null) {
-      return <div className="dsh-cxp-dialog-empty">Remote 通道不可用，无法读取工作区配置。</div>
+      return <div className="dsh-wp-dialog-empty">Remote 通道不可用，无法读取工作区配置。</div>
     }
     return createElement(SectionBoundary, {
       children: createElement(WorkspaceCompositionSection, {
@@ -212,48 +212,48 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
     if (features !== null && features.multiProject === false) return disabledNotice('multiProject')
     return (
       <>
-        {dirs === null && <div className="dsh-cxp-dialog-empty">加载中…</div>}
+        {dirs === null && <div className="dsh-wp-dialog-empty">加载中…</div>}
 
         {dirs !== null && (
-          <div className="dsh-cxp-dialog-content dsh-cxp-settings-stack" aria-busy={busy}>
-            <section className="dsh-cxp-settings-group" aria-label="工作区与项目模式">
-              <div className="dsh-cxp-settings-group-head">
+          <div className="dsh-wp-dialog-content dsh-wp-settings-stack" aria-busy={busy}>
+            <section className="dsh-wp-settings-group" aria-label="工作区与项目模式">
+              <div className="dsh-wp-settings-group-head">
                 <h4>工作区与项目模式</h4>
               </div>
-              <div className="dsh-cxp-settings-card">
-                <div className="dsh-cxp-primary-directory">
-                  <div className="dsh-cxp-root-info">
-                    <span className="dsh-cxp-root-label">{workspace.title} · 主目录</span>
-                    <span className="dsh-cxp-root-path">{workspace.path}</span>
+              <div className="dsh-wp-settings-card">
+                <div className="dsh-wp-primary-directory">
+                  <div className="dsh-wp-root-info">
+                    <span className="dsh-wp-root-label">{workspace.title} · 主目录</span>
+                    <span className="dsh-wp-root-path">{workspace.path}</span>
                   </div>
                 </div>
                 {props.projectApi && <>
-                  <div className="dsh-cxp-settings-divider" />
+                  <div className="dsh-wp-settings-divider" />
                   <ProjectDirectorySettings api={props.projectApi} workspace={workspace}
                     onModeChanged={() => setProjectModeRevision(value => value + 1)} />
                 </>}
               </div>
             </section>
 
-            <section className="dsh-cxp-settings-group" aria-label="附加可写目录">
-              <div className="dsh-cxp-settings-group-head">
+            <section className="dsh-wp-settings-group" aria-label="附加可写目录">
+              <div className="dsh-wp-settings-group-head">
                 <h4>附加可写目录</h4>
-                <Button variant="outline" size="sm" className="dsh-cxp-dialog-add dsh-cxp-dialog-add-compact" disabled={busy} onClick={() => setPicking(true)}>
+                <Button variant="outline" size="sm" className="dsh-wp-dialog-add dsh-wp-dialog-add-compact" disabled={busy} onClick={() => setPicking(true)}>
                   <IconPlusOutlineRegular size={13} /> 添加附加目录
                 </Button>
               </div>
-              <div className="dsh-cxp-settings-card">
-                <span className="dsh-cxp-settings-row-desc">当前工作区内的会话可读写这些目录。</span>
-                {dirs.length > 0 && <div className="dsh-cxp-dialog-rows">
+              <div className="dsh-wp-settings-card">
+                <span className="dsh-wp-settings-row-desc">当前工作区内的会话可读写这些目录。</span>
+                {dirs.length > 0 && <div className="dsh-wp-dialog-rows">
                   {dirs.map(root => (
-                    <div key={root} className="dsh-cxp-dialog-row">
-                      <div className="dsh-cxp-root-info">
-                        <span className="dsh-cxp-root-label">{basename(root)}</span>
-                        <span className="dsh-cxp-root-path">{root}</span>
+                    <div key={root} className="dsh-wp-dialog-row">
+                      <div className="dsh-wp-root-info">
+                        <span className="dsh-wp-root-label">{basename(root)}</span>
+                        <span className="dsh-wp-root-path">{root}</span>
                       </div>
                       <button
                         type="button"
-                        className="dsh-cxp-icon-btn"
+                        className="dsh-wp-icon-btn"
                         title="移除附加目录"
                         aria-label={`移除附加目录 ${basename(root)}`}
                         disabled={busy}
@@ -264,7 +264,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
                     </div>
                   ))}
                 </div>}
-                {busy && <div role="status" className="dsh-cxp-dialog-hint">正在更新目录…</div>}
+                {busy && <div role="status" className="dsh-wp-dialog-hint">正在更新目录…</div>}
               </div>
             </section>
           </div>
@@ -275,8 +275,8 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
 
   return (
     <div
-      className="dsh-cxp-dialog-overlay"
-      data-dsh-codex-project-dialog
+      className="dsh-wp-dialog-overlay"
+      data-dsh-workplace-dialog
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           if (picking) setPicking(false)
@@ -284,12 +284,12 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
         }
       }}
     >
-      <div className="dsh-cxp-dialog" role="dialog" aria-modal="true" aria-label={`管理工作区：${workspace.title}`}>
-        <div className="dsh-cxp-dialog-header">
-          <div className="dsh-cxp-dialog-headtext">
-            <span className="dsh-cxp-dialog-title">{picking ? '选择附加可写目录' : '管理工作区'}</span>
+      <div className="dsh-wp-dialog" role="dialog" aria-modal="true" aria-label={`管理工作区：${workspace.title}`}>
+        <div className="dsh-wp-dialog-header">
+          <div className="dsh-wp-dialog-headtext">
+            <span className="dsh-wp-dialog-title">{picking ? '选择附加可写目录' : '管理工作区'}</span>
             {!picking && (
-              <span className="dsh-cxp-dialog-context" title={workspace.path}>{workspace.title} · {workspace.path}</span>
+              <span className="dsh-wp-dialog-context" title={workspace.path}>{workspace.title} · {workspace.path}</span>
             )}
           </div>
           <span style={{ flex: 1 }} />
@@ -305,7 +305,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
           </Button>
         </div>
         {!picking && (
-          <div ref={tabsWrapRef} className="dsh-cxp-dialog-tabs" data-indicator={tabIndicator ? 'ready' : undefined}>
+          <div ref={tabsWrapRef} className="dsh-wp-dialog-tabs" data-indicator={tabIndicator ? 'ready' : undefined}>
             {createElement(SectionTabs, {
               tabs: TAB_DEFS.map(def => ({ id: def.id, label: def.label })),
               activeId: tab,
@@ -314,13 +314,13 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
                 if (next === 'orchestration') setOrchestrationVisited(true)
               },
             })}
-            {tabIndicator && <span aria-hidden="true" className="dsh-cxp-dialog-tab-indicator"
+            {tabIndicator && <span aria-hidden="true" className="dsh-wp-dialog-tab-indicator"
               data-animated={tabIndicator.animated ? 'true' : undefined}
               style={{ transform: `translateX(${tabIndicator.left}px)`, width: `${tabIndicator.width}px` }} />}
           </div>
         )}
-        <div className={`dsh-cxp-dialog-body${picking ? ' dsh-cxp-dialog-picking' : ''}`}>
-          {error !== null && <div className="dsh-cxp-panel-error" role="alert">操作失败：{error}</div>}
+        <div className={`dsh-wp-dialog-body${picking ? ' dsh-wp-dialog-picking' : ''}`}>
+          {error !== null && <div className="dsh-wp-panel-error" role="alert">操作失败：{error}</div>}
           {picking ? (
             <FolderPicker
               api={api}
@@ -336,12 +336,12 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
               <div id={tab === 'orchestration' ? 'workspace-profile-panel-rules' : 'workspace-profile-panel-orchestration'} hidden />
               <div role="tabpanel" id={`workspace-profile-panel-${tab === 'orchestration' ? 'orchestration' : 'rules'}`}
                 aria-labelledby={`workspace-profile-tab-${tab === 'orchestration' ? 'orchestration' : 'rules'}`} hidden={tab === 'dirs'}>
-                <div className="dsh-cxp-dialog-orchestration" hidden={tab !== 'orchestration'}>
+                <div className="dsh-wp-dialog-orchestration" hidden={tab !== 'orchestration'}>
                   {orchestrationVisited && (features?.multiProject === false ? disabledNotice('multiProject')
                     : props.projectApi ? <ProjectOrchestrationSettings key={projectModeRevision} api={props.projectApi} workspace={workspace} />
-                      : <div className="dsh-cxp-dialog-empty">项目编排服务不可用。</div>)}
+                      : <div className="dsh-wp-dialog-empty">项目编排服务不可用。</div>)}
                 </div>
-                <div className="dsh-cxp-dialog-profile">
+                <div className="dsh-wp-dialog-profile">
                   {profilePanel(tab === 'orchestration' ? 'subagents' : 'rules', tab === 'rules')}
                 </div>
               </div>

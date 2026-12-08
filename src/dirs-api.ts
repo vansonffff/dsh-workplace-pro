@@ -1,58 +1,58 @@
 import { openPathRequest, type PathOpener } from './open-path.ts'
 /**
- * The /codex-project/api JSON route logic as a pure function over the store
+ * The /workplace-pro/api/project JSON route logic as a pure function over the store
  * — the authenticated HTTP adapter in `src/dirs-http.ts` parses the request and calls
  * `dirsApi`, so the whole surface is testable without a server.
  *
  * Routes:
- *  - GET    /codex-project/api/ping        → mount smoke
- *  - GET    /codex-project/api/dirs        → one workspace's additional dirs
+ *  - GET    /workplace-pro/api/project/ping        → mount smoke
+ *  - GET    /workplace-pro/api/project/dirs        → one workspace's additional dirs
  *                                            (?workspaceId=<id>) — a workspace
  *                                            with NO recorded dirs returns an
  *                                            empty list (never 404: any
  *                                            registry workspace can manage its
  *                                            additional dirs)
- *  - PUT    /codex-project/api/dirs        → replace one workspace's dirs
+ *  - PUT    /workplace-pro/api/project/dirs        → replace one workspace's dirs
  *                                            ({ workspaceId, dirs }); the
  *                                            workspace is anchored first so a
  *                                            first-time addition creates its
  *                                            record
- *  - GET    /codex-project/api/project     → the project anchored at a cwd
+ *  - GET    /workplace-pro/api/project/project     → the project anchored at a cwd
  *                                            (?cwd=<path>) — { path, dirs,
  *                                            missingDirs } or null
- *  - GET    /codex-project/api/list        → one project-root directory level
+ *  - GET    /workplace-pro/api/project/list        → one project-root directory level
  *                                            (?cwd=<path>&path=<abs>), fenced
  *                                            to the project's roots
- *  - GET    /codex-project/api/read        → one text file's content
+ *  - GET    /workplace-pro/api/project/read        → one text file's content
  *                                            (?cwd=<path>&path=<abs>), fenced;
  *                                            capped at READ_CAP bytes with a
  *                                            `truncated` flag
- *  - POST   /codex-project/api/write       → save a text file
+ *  - POST   /workplace-pro/api/project/write       → save a text file
  *                                            ({ cwd, path, content }), fenced
- *  - GET    /codex-project/api/file        → raw file bytes
+ *  - GET    /workplace-pro/api/project/file        → raw file bytes
  *                                            (?cwd=<path>&path=<abs>[&download=1]),
  *                                            fenced; download sets an
  *                                            attachment disposition
- *  - POST   /codex-project/api/open-directory → native-open a path (file: default
+ *  - POST   /workplace-pro/api/project/open-directory → native-open a path (file: default
  *                                              application; directory: file manager)
- *  - GET    /codex-project/api/pick-roots     → the in-page picker's navigable
+ *  - GET    /workplace-pro/api/project/pick-roots     → the in-page picker's navigable
  *                                              roots (drive letters / home)
- *  - GET    /codex-project/api/pick-list      → one arbitrary absolute directory's
+ *  - GET    /workplace-pro/api/project/pick-list      → one arbitrary absolute directory's
  *                                              subdirectories + parent (in-page
  *                                              picker; UNFENCED — lets the user
  *                                              grant any folder, like the native
  *                                              picker, but read-only listings)
- *  - GET    /codex-project/api/search         → recursive file-name search over the
+ *  - GET    /workplace-pro/api/project/search         → recursive file-name search over the
  *                                              project roots
  *                                              (?cwd=<path>&query=<name>), fenced
- *  - POST   /codex-project/api/upload         → write uploaded files under the
+ *  - POST   /workplace-pro/api/project/upload         → write uploaded files under the
  *                                              project roots
  *                                              ({ cwd, dir, files: [{ path, contentBase64 }] }),
  *                                              fenced (bounded file count + total bytes)
  *
- *  - GET/POST /codex-project/api/folder-sessions → native Session bindings for a registered Workspace directory
- *  - GET /codex-project/api/project-board → 项目总览或工作台，含编排配置
- *  - POST /codex-project/api/project-board (configure-orchestration) → 更新项目编排配置
+ *  - GET/POST /workplace-pro/api/project/folder-sessions → native Session bindings for a registered Workspace directory
+ *  - GET /workplace-pro/api/project/project-board → 项目总览或工作台，含编排配置
+ *  - POST /workplace-pro/api/project/project-board (configure-orchestration) → 更新项目编排配置
  *
  * Errors: 400 for invalid input (bad shape, missing dir, unknown workspace
  * cannot be resolved from the registry), 403 for a path outside a project's
@@ -64,6 +64,8 @@ import { explicitlyRegisteredFolders, projectFoldersWithRecords, projectMemberId
 import { WORKSPACE_ROOT_FOLDER } from './project-board-types.ts'
 import { open, stat } from 'node:fs/promises'
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
+
+import { DIRS_API_BASE } from './api-paths.ts'
 
 import type { DirsStore, WorkspaceRegistryFace } from './dirs-store.ts'
 import { bindFolderSession, unbindFolderSession } from './dirs-config.ts'
@@ -255,7 +257,7 @@ export async function readProjectFileRaw(
  * @param registry - the host workspace registry (path resolution for anchoring).
  * @param method - the HTTP method (uppercased).
  * @param pathname - the request path INCLUDING any query
- *   (`/codex-project/api/dirs?workspaceId=<id>`).
+ *   (`/workplace-pro/api/project/dirs?workspaceId=<id>`).
  * @param body - the parsed JSON body (PUT).
  * @returns the response.
  */
@@ -268,10 +270,10 @@ export async function dirsApi(
   authority: DirsApiAuthority = {},
 ): Promise<ApiResponse> {
   try {
-    if (pathname.split('?')[0] === '/codex-project/api/ping') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/ping`) {
       return ok({ ok: true, plugin: 'dsh-workplace-pro' })
     }
-    if (pathname.split('?')[0] === '/codex-project/api/project-board') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/project-board`) {
       const board = authority.projectBoard
       if (!board) return json(503, { ok: false, error: '项目总览服务尚未加载' })
       if (method === 'GET') {
@@ -292,7 +294,7 @@ export async function dirsApi(
       const fields = body as Record<string, unknown>
       return ok(await board.change(requireString(fields, 'workspaceId'), requireString(fields, 'path'), fields))
     }
-    if (pathname.split('?')[0] === '/codex-project/api/folder-sessions') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/folder-sessions`) {
       if (method !== 'GET' && method !== 'POST') return json(405, { ok: false, error: 'method not allowed' })
       const input = method === 'GET'
         ? Object.fromEntries(new URL(pathname, 'http://127.0.0.1').searchParams)
@@ -381,7 +383,7 @@ export async function dirsApi(
       }
       return ok({ ids: sessions(), sessionId, ...(handoffFile === undefined ? {} : { handoffFile }) })
     }
-    if (pathname.split('?')[0] === '/codex-project/api/dirs') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/dirs`) {
       if (method === 'GET') {
         const query = new URL(pathname, 'http://127.0.0.1').searchParams
         const requested = query.get('workspaceId')
@@ -407,7 +409,7 @@ export async function dirsApi(
       }
       return json(405, { ok: false, error: 'method-not-allowed' })
     }
-    if (pathname.split('?')[0] === '/codex-project/api/open-directory') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/open-directory`) {
       if (method !== 'POST') return json(405, { ok: false, error: 'method-not-allowed' })
       if (typeof body !== 'object' || body === null) throw new DirsStoreError('invalid', 'request body must be an object')
       const record = body as Record<string, unknown>
@@ -425,7 +427,7 @@ export async function dirsApi(
       const expected = record.action === 'directory' ? 'directory' : record.action === 'file' ? 'file' : undefined
       return openPathRequest({ path: checkedPath }, authority.openPath, action, expected)
     }
-    if (pathname.split('?')[0] === '/codex-project/api/project') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/project`) {
       if (method !== 'GET') {
         return json(405, { ok: false, error: 'method-not-allowed' })
       }
@@ -440,7 +442,7 @@ export async function dirsApi(
       const project = projectFor(records, canonical)
       return ok({ ok: true, project: project ?? null })
     }
-    if (pathname.split('?')[0] === '/codex-project/api/list') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/list`) {
       if (method !== 'GET') {
         return json(405, { ok: false, error: 'method-not-allowed' })
       }
@@ -463,7 +465,7 @@ export async function dirsApi(
         throw new DirsStoreError('invalid', `cannot list "${rawPath}": ${message}`)
       }
     }
-    if (pathname.split('?')[0] === '/codex-project/api/search') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/search`) {
       if (method !== 'GET') {
         return json(405, { ok: false, error: 'method-not-allowed' })
       }
@@ -479,7 +481,7 @@ export async function dirsApi(
       })
       return ok({ ok: true, results })
     }
-    if (pathname.split('?')[0] === '/codex-project/api/read') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/read`) {
       if (method !== 'GET') {
         return json(405, { ok: false, error: 'method-not-allowed' })
       }
@@ -502,7 +504,7 @@ export async function dirsApi(
         throw new DirsStoreError('invalid', `cannot read "${rawPath}": ${message}`)
       }
     }
-    if (pathname.split('?')[0] === '/codex-project/api/write') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/write`) {
       if (method !== 'POST') {
         return json(405, { ok: false, error: 'method-not-allowed' })
       }
@@ -532,7 +534,7 @@ export async function dirsApi(
         throw new DirsStoreError('invalid', `cannot write "${rawPath}": ${message}`)
       }
     }
-    if (pathname.split('?')[0] === '/codex-project/api/upload') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/upload`) {
       if (method !== 'POST') {
         return json(405, { ok: false, error: 'method-not-allowed' })
       }
@@ -594,7 +596,7 @@ export async function dirsApi(
         throw new DirsStoreError('invalid', `upload failed: ${message}`)
       }
     }
-    if (pathname.split('?')[0] === '/codex-project/api/file') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/file`) {
       if (method !== 'GET') {
         return json(405, { ok: false, error: 'method-not-allowed' })
       }
@@ -617,13 +619,13 @@ export async function dirsApi(
         throw new DirsStoreError('invalid', `cannot read "${rawPath}": ${message}`)
       }
     }
-    if (pathname.split('?')[0] === '/codex-project/api/pick-roots') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/pick-roots`) {
       if (method !== 'GET') {
         return json(405, { ok: false, error: 'method-not-allowed' })
       }
       return ok({ ok: true, roots: pickRoots() })
     }
-    if (pathname.split('?')[0] === '/codex-project/api/pick-list') {
+    if (pathname.split('?')[0] === `${DIRS_API_BASE}/pick-list`) {
       if (method !== 'GET') {
         return json(405, { ok: false, error: 'method-not-allowed' })
       }

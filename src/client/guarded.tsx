@@ -43,7 +43,7 @@ class Boundary extends Component<GuardedProps, GuardedState> {
     if (this.state.error === undefined) return this.props.children
     const message = this.state.error instanceof Error ? this.state.error.message : String(this.state.error)
     return (
-      <div className="dsh-cxp-tab-note" data-dsh-codex-project-crash={this.props.label}>
+      <div className="dsh-wp-tab-note" data-dsh-workplace-crash={this.props.label}>
         {this.props.label}渲染失败：{message}
       </div>
     )

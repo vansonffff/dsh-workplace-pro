@@ -196,9 +196,9 @@ export function mountFolderSplit(
     const handoff = actions.handoffToPane
     const left = selection.pair[0]
 
-    return <section className="dsh-cxp-split-pane" aria-label={`${label}会话`}>
-      <div className="dsh-cxp-split-toolbar" role="group" aria-label={`${label2}会话工具条`}>
-        <Select className="dsh-cxp-split-select" listClassName="dsh-cxp-split-options"
+    return <section className="dsh-wp-split-pane" aria-label={`${label}会话`}>
+      <div className="dsh-wp-split-toolbar" role="group" aria-label={`${label2}会话工具条`}>
+        <Select className="dsh-wp-split-select" listClassName="dsh-wp-split-options"
           aria-label={index === 0 ? '选择左侧会话' : '选择右侧会话'} title={selection.sessions.find(item => item.id === id)?.title}
           value={id ?? ''} disabled={busy}
           onChange={(event: { target: { value: string } }) => {
@@ -213,25 +213,25 @@ export function mountFolderSplit(
             <option key={item.id} value={item.id} title={item.title}>{item.title}</option>
           ))}
         </Select>
-        {actions.createSession !== undefined && <button type="button" className="dsh-cxp-split-action" disabled={busy}
+        {actions.createSession !== undefined && <button type="button" className="dsh-wp-split-action" disabled={busy}
           title={`在${label2}新建对话`} onClick={() => void createInto(index)}>+ 新对话</button>}
-        {handoff !== undefined && id !== null && <button type="button" className="dsh-cxp-split-action" disabled={busy}
+        {handoff !== undefined && id !== null && <button type="button" className="dsh-wp-split-action" disabled={busy}
           title="把本栏会话交接成对侧的新对话" onClick={() => void handoffInto(id, index === 0 ? 1 : 0)}>交接到对侧</button>}
-        {actions.openSingle !== undefined && id !== null && <button type="button" className="dsh-cxp-split-icon-btn"
+        {actions.openSingle !== undefined && id !== null && <button type="button" className="dsh-wp-split-icon-btn"
           title="全屏" aria-label={`${label}会话全屏`} disabled={busy}
           onClick={() => { actions.openSingle!(id); back() }}><IconFullscreenOutlineRegular size={16} /></button>}
       </div>
-      {error !== undefined && <div role="alert" className="dsh-cxp-split-error">{error}</div>}
-      {id === null ? <div className="dsh-cxp-split-empty" aria-label="右栏空白新建态">
-        <p className="dsh-cxp-split-empty-title">右栏还没有会话</p>
-        <p className="dsh-cxp-split-empty-note">在此新建一个对话即可左右对照，也可以从左侧会话交接新建。</p>
-        <div className="dsh-cxp-split-empty-actions">
+      {error !== undefined && <div role="alert" className="dsh-wp-split-error">{error}</div>}
+      {id === null ? <div className="dsh-wp-split-empty" aria-label="右栏空白新建态">
+        <p className="dsh-wp-split-empty-title">右栏还没有会话</p>
+        <p className="dsh-wp-split-empty-note">在此新建一个对话即可左右对照，也可以从左侧会话交接新建。</p>
+        <div className="dsh-wp-split-empty-actions">
           <Button type="button" size="sm" variant="primary" disabled={busy || actions.createSession === undefined}
             onClick={() => void createInto(1)}>在此新建对话</Button>
           {handoff !== undefined && left !== null && <Button type="button" size="sm" variant="outline" disabled={busy}
             onClick={() => void handoffInto(left, 1)}>从左侧会话交接新建</Button>}
         </div>
-      </div> : <div className="dsh-cxp-split-chat">
+      </div> : <div className="dsh-wp-split-chat">
         <Pane key={id} id={id} sessions={sessions} SessionProvider={props.SessionProvider} renderSlot={props.renderSlot} />
       </div>}
     </section>
@@ -239,15 +239,15 @@ export function mountFolderSplit(
 
   function MainPanel(props: MainSlots): ReactNode {
     const selection = useSyncExternalStore(subscribe, snapshot)
-    return <section className="dsh-cxp-split" aria-label="文件夹会话分屏">
-      <header className="dsh-cxp-split-header">
-        <Button size="sm" variant="ghost" className="dsh-cxp-split-back" title="返回单会话" aria-label="返回单会话" onClick={back}>
+    return <section className="dsh-wp-split" aria-label="文件夹会话分屏">
+      <header className="dsh-wp-split-header">
+        <Button size="sm" variant="ghost" className="dsh-wp-split-back" title="返回单会话" aria-label="返回单会话" onClick={back}>
           <IconChevronLeftOutlineRegular size={16} />
         </Button>
         <h2 title={selection?.path}>{selection === undefined ? '文件夹会话' : basename(selection.path)}</h2>
       </header>
       {selection === undefined ? <p>从项目文件夹选择要分屏的会话。</p> : (
-        <div className="dsh-cxp-split-body">
+        <div className="dsh-wp-split-body">
           <SplitPane key="left" index={0} selection={selection}
             SessionProvider={props.SessionProvider} renderSlot={props.renderSlot} />
           <SplitPane key="right" index={1} selection={selection}

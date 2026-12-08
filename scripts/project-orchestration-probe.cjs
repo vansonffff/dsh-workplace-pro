@@ -49,7 +49,7 @@ const ctx = new Context()
   const fiber = ctx.plugin(plugin, { features: { profile: false, multiProject: true } })
   await settle()
   await settle()
-  const pathname = '/codex-project/api/project-board'
+  const pathname = '/workplace-pro/api/project/project-board'
   const change = async body => {
     const request = Object.assign(Readable.from([Buffer.from(JSON.stringify({ ...body, path: temp, workspaceId: 'ws' }))]), {
       method: 'POST', url: pathname, headers: { host: 'localhost' }, socket: { remoteAddress: '127.0.0.1' },

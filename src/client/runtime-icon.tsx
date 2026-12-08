@@ -11,7 +11,7 @@ export function RuntimeIcon({ provider }: { provider?: string }) {
   const gradient = useId()
   const name = provider && Object.hasOwn(names, provider) ? names[provider] : undefined
   if (!name) return null
-  return <svg className="dsh-cxp-work-runtime" width="14" height="14" viewBox="0 0 24 24"
+  return <svg className="dsh-wp-work-runtime" width="14" height="14" viewBox="0 0 24 24"
     role="img" aria-label={name} data-runtime-provider={provider}>
     <title>{name}</title>
     {provider === 'agy-runtime' && <>
