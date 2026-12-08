@@ -1385,19 +1385,145 @@ button.dsh-cxp-work-entry:hover .dsh-cxp-work-entry-title { text-decoration: und
 .dsh-cxp-split-pane + .dsh-cxp-split-pane {
   border-inline-start: 1px solid var(--dsw-alias-border-l2);
 }
+/* 每栏工具条：会话下拉 + 新对话 + 全屏（可选的交接到对侧）恒为一横排。
+   flex:1 + min-width:0 让下拉吃掉剩余宽度，按钮组用 flex:none 不被压扁。 */
 .dsh-cxp-split-toolbar {
+  box-sizing: border-box;
   flex: none;
-  padding: 16px 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 4px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 .dsh-cxp-split-select {
   box-sizing: border-box;
-  width: 100%;
+  flex: 1;
   min-width: 0;
-  padding: 0 12px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
+}
+.dsh-cxp-split-action {
+  box-sizing: border-box;
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dsh-cxp-split-action:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.dsh-cxp-split-action:disabled {
+  cursor: default;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-cxp-split-icon-btn {
+  box-sizing: border-box;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+.dsh-cxp-split-icon-btn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.dsh-cxp-split-icon-btn:disabled {
+  cursor: default;
+  opacity: .5;
+}
+.dsh-cxp-split-error {
+  flex: none;
+  padding: 8px 4px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+}
+/* 右栏空白新建态：单会话开双列时的引导，不画卡片不叠阴影。 */
+.dsh-cxp-split-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 0;
+  padding: 24px 16px;
+  text-align: center;
+}
+.dsh-cxp-split-empty-title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-cxp-split-empty-note {
+  margin: 0;
+  max-width: 280px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-cxp-split-empty-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+/* 一级入口「双列对话」：与 + 新建会话 同高（28px）并排，图标 14px 留 6px 间隙。 */
+.dsh-cxp-board-split {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 18px;
+}
+/* 「会话」页每行的「右栏对照」：紧凑次级动作，不与主按钮抢视觉重量。 */
+.dsh-cxp-work-compare {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dsh-cxp-work-compare:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 .dsh-cxp-split-select:hover {
   background: var(--dsw-alias-interactive-bg-hover);

@@ -127,6 +127,8 @@ interface PageProps {
   busy: boolean
   sessionName(id: string): string
   openSession(id: string): void
+  /** 「右栏对照」：以该会话作右栏直接开双列；宿主没接双列时不渲染该动作。 */
+  compareSession?(id: string): void
   changePage(page: ProjectPage): void
   editTask(task?: ProjectTask): void
   canUpdateTask(task: ProjectTask): boolean
@@ -163,7 +165,8 @@ export function WorkbenchPages(props: PageProps) {
 
   if (page === 'sessions') return <div className="dsh-cxp-work-stack">
     <ProjectSessions rows={props.sessions} lead={lead} actions={props.sessionActions}
-      open={props.openSession} configureLead={props.configureLead} unlink={props.unlinkSession} busy={props.busy} />
+      open={props.openSession} configureLead={props.configureLead} unlink={props.unlinkSession} busy={props.busy}
+      compare={props.compareSession} />
   </div>
 
   if (page === 'files') return <div className="dsh-cxp-work-stack">
@@ -271,9 +274,9 @@ export function WorkbenchPages(props: PageProps) {
   </div>
 }
 
-function ProjectSessions({ rows, lead, open, configureLead, unlink, busy, actions }: {
+function ProjectSessions({ rows, lead, open, configureLead, unlink, busy, actions, compare }: {
   rows: PageProps['sessions']; lead?: string; open(id: string): void; configureLead: PageProps['configureLead']
-  unlink?: PageProps['unlinkSession']; busy: boolean; actions: ReactNode
+  unlink?: PageProps['unlinkSession']; busy: boolean; actions: ReactNode; compare?(id: string): void
 }) {
   const [query, setQuery] = useState('')
   const [leadOnly, setLeadOnly] = useState(false)
@@ -298,6 +301,8 @@ function ProjectSessions({ rows, lead, open, configureLead, unlink, busy, action
       const time = row.updatedAt && row.updatedAt > 0 ? `更新于 ${activityTime(row.updatedAt)}` : undefined
       return <div className="dsh-cxp-work-action-row" key={row.id}>
         <Entry title={row.title} icon={<RuntimeIcon provider={row.runtimeProvider} />} badge={isLead ? '主会话' : undefined} meta={time} onClick={() => open(row.id)} />
+        {compare && <button type="button" className="dsh-cxp-work-compare" disabled={busy}
+          title={`以「${row.title}」为右栏打开双列`} onClick={() => compare(row.id)}>右栏对照</button>}
         <Menu open={menu === row.id} onClose={() => setMenu(undefined)} align="end" portal dense
           anchor={<Button type="button" size="sm" variant="ghost" className="dsh-cxp-board-more" aria-label={label} title={label}
             aria-haspopup="menu" aria-expanded={menu === row.id} disabled={busy}

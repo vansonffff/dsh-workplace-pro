@@ -130,7 +130,7 @@ export function FolderSessions({ api, workspaceId, path, isWorkspaceRoot, curren
             <Button variant="outline" size="sm" disabled={disabled} aria-expanded={linking} onClick={() => {
               setLinking(!linking); setHandoffFile(undefined)
             }}>关联会话</Button>}
-          {ids.length >= 2 && navigation.openSplit !== undefined &&
+          {ids.length >= 1 && navigation.openSplit !== undefined &&
             <button type="button" className="dsh-cxp-tab-icon-btn" title="双窗查看" aria-label="双窗查看" disabled={disabled}
               onClick={() => {
                 try { navigation.openSplit?.(workspaceId, path, ids.map(id => ({ id, title: title(id) })), currentSessionId) }

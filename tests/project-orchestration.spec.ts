@@ -14,7 +14,7 @@ import { ProjectBoardHost } from '../src/project-board-host.ts'
 import { closeDirsDb, readProjectWork } from '../src/dirs-config.ts'
 import { dirsApi } from '../src/dirs-api.ts'
 import { DirsStore } from '../src/dirs-store.ts'
-import { projectModeCommands } from '../src/project-orchestration.ts'
+import { callbackContext, collectProjectArtifacts, projectModeCommands } from '../src/project-orchestration.ts'
 import type { ProjectTask } from '../src/project-board-types.ts'
 
 const signal = new AbortController().signal
@@ -240,8 +240,15 @@ describe('项目主会话编排', () => {
       text: `已完成核对\n- [交付](产出%20文件.md)\n- [第三项](<${pathToFileURL(third).href}>)\n- \`越界.md\`\n- \`../外部.md\`\n- \`/etc/hosts\`\n- \`缺失.md\`` }] } })
     await Promise.all([event('child', 'turn/end', { turn, reason: { kind: 'completed' } }), event('child', 'turn/end', { turn, reason: { kind: 'completed' } })])
     expect(record()).toMatchObject({ state: 'review', callbackPending: 0, artifactsJson: ['第二项.md', '产出 文件.md', '第三项.md'], callbackSummary: expect.stringContaining('已完成核对') })
-    expect(content(inject.mock.calls[0]![0])).toContain('file:')
-    expect(content(inject.mock.calls[0]![0]).split('已验证产出：')[1]).not.toContain('越界')
+    // 0.3 回执裸路径：链接是 `- [relPath](</abs/path>)`，不再是 `file:` URL——
+    // 模型复述回执时不会在对话框里贴出点不开的 file:// 链接。
+    const receipt = content(inject.mock.calls[0]![0])
+    // 子会话回报正文会被引用（那里可能有 file: URL），只对「已验证产出」段做断言。
+    const artifacts = receipt.split('已验证产出：')[1] ?? ''
+    expect(artifacts).not.toContain('file:')
+    expect(artifacts).toContain(`- [产出 文件.md](<${join(root, '产出 文件.md')}>)`)
+    expect(artifacts).toContain(`- [第三项.md](<${join(root, '第三项.md')}>)`)
+    expect(artifacts).not.toContain('越界')
     expect(content(send.mock.calls[0]![0])).toContain('不向任何会话或子代理追加派发')
     await begin('child')
     await end('child', '用户追问后的答复')
@@ -326,5 +333,29 @@ describe('项目主会话编排', () => {
     finishObservation()
     await accept
     expect(record()).toMatchObject({ state: 'done', callbackPending: 0, callbackSummary: '验收材料已提交' })
+  })
+})
+
+describe('回执产出路径（Phase 0.3：裸绝对路径）', () => {
+  let root: string
+  beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), 'workplace-receipt-'))) })
+  afterEach(() => { rmSync(root, { recursive: true, force: true }) })
+
+  it('回执写裸绝对路径，且 collectProjectArtifacts 同时兼容裸路径与 file: URL', async () => {
+    writeFileSync(join(root, '甲 文件.md'), 'a')
+    writeFileSync(join(root, '乙.md'), 'b')
+    writeFileSync(join(root, '丙.md'), 'c')
+    const task = { id: 'receipt-1', title: '核对租金', source: 'delegated', state: 'review', sessionId: 'child' } as ProjectTask
+    const receipt = callbackContext(task, root, ['丙.md'])
+    // 链接形状为 `- [relPath](</abs/path>)`，绝不含 `file:`。
+    expect(receipt).toContain(`- [丙.md](<${join(root, '丙.md')}>)`)
+    expect(receipt).not.toContain('file:')
+    // 三种历史/现行写法都要能解析回相对路径。
+    const reply = [
+      `- [甲 文件.md](<${join(root, '甲 文件.md')}>)`,
+      `- [乙.md](<${pathToFileURL(join(root, '乙.md')).href}>)`,
+      '- `丙.md`',
+    ].join('\n')
+    expect(await collectProjectArtifacts(root, reply)).toEqual(['甲 文件.md', '乙.md', '丙.md'])
   })
 })

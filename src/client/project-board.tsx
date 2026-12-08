@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Button, IconEllipsisOutlineRegular, IconFlatListOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconCompareSplitOutlineRegular, IconEllipsisOutlineRegular, IconFlatListOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ProjectBoardChange, ProjectBoardFolder, ProjectBoardSnapshot, ProjectTask, ProjectTaskState, ProjectWorkbench } from '../project-board-types.ts'
 import { WORKSPACE_ROOT_FOLDER, projectTaskSyncKey } from '../project-board-types.ts'
 import type { createProjectBoardApi } from './api.ts'
@@ -43,6 +43,9 @@ interface Services {
   renderFiles?(workspace: ClientWorkspaceView, project: ProjectBoardFolder, openFile: (path: string) => void): ReactNode
   cancelPreview?(): void
   manageWorkspace?(workspace: ClientWorkspaceView, returnFocus?: HTMLElement): void
+  /** 一级入口：直接以项目会话列表唤起双列面板（`secondaryId` 可强制指定右栏）。 */
+  openSplit?(workspaceId: string, path: string, sessions: { id: string; title: string }[], currentId: string,
+    options?: { secondaryId?: string | null }): void
 }
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error) }
@@ -431,6 +434,25 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   }
   const newSession = <Button type="button" variant="primary" size="sm" icon={<IconPlusOutlineRegular />}
     disabled={busy || !data.canCreate} onClick={() => void change({ action: 'new-session' })}>新建会话</Button>
+  // 双列一级入口：左取主会话（无主会话时取当前/第一个会话），右沿用上次记忆或「空白新建态」。
+  const openSplitPanel = (left?: string, options?: { secondaryId?: string | null }) => {
+    const openSplit = services.openSplit
+    const [fallback] = current.members
+    if (openSplit === undefined || fallback === undefined) return
+    const preferred = left ?? lead ?? fallback
+    const first = current.members.includes(preferred) ? preferred : fallback
+    openSplit(workspaceId, current.path,
+      current.members.map(id => ({ id, title: sessionName(id) })), first, options)
+  }
+  const compareSession = (id: string) => {
+    // 「右栏对照」：主会话（或该行之外的第一条会话）作左，该行会话强制作右。
+    const left = lead !== undefined && lead !== id ? lead : current.members.find(member => member !== id)
+    openSplitPanel(left ?? id, { secondaryId: left === undefined ? null : id })
+  }
+  const splitButton = services.openSplit !== undefined && current.members.length > 0 &&
+    <Button type="button" variant="outline" size="sm" className="dsh-cxp-board-split"
+      icon={<IconCompareSplitOutlineRegular size={14} />} disabled={busy}
+      title="左右对照两个项目会话" onClick={() => openSplitPanel()}>双列对话</Button>
   const leadControl = lead ? <Menu open={leadMenuOpen} onClose={() => setLeadMenuOpen(false)} align="end" portal dense
     anchor={<Button ref={leadMenuAnchor} type="button" size="sm" variant="ghost" className="dsh-cxp-board-more"
       aria-label="主会话更多操作" title="主会话更多操作" aria-haspopup="menu" aria-expanded={leadMenuOpen} disabled={busy}
@@ -502,7 +524,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
           <div className="dsh-cxp-board-actions">
             {current.missing ? <Button type="button" variant="outline" disabled={busy} onClick={event => {
               setMember(''); openForm('reattach', event.currentTarget)
-            }}>重新关联目录</Button> : page === 'command' && newSession}
+            }}>重新关联目录</Button> : page === 'command' && <>{splitButton}{newSession}</>}
           </div>
         </div>
         {!current.missing && <ProjectPageTabs page={page} busy={busy} onChange={changePage} />}
@@ -570,6 +592,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
           configureLead={configureLead} unlinkSession={services.unlinkSession && settings?.mode === 'multiple'
             ? id => void change({ action: 'unlink', sessionId: id }) : undefined}
           sessionName={sessionName} openSession={openSession} openTask={openTask}
+          compareSession={services.openSplit !== undefined ? compareSession : undefined}
           acceptTask={task => void change({ action: 'state', id: task.id, state: 'done', revision: task.revision, teamRoot: task.teamRoot })}
           changePage={changePage} editTask={editTask} canUpdateTask={canUpdateTask} editEvent={editEvent}
           editReview={() => { setMode(undefined); setSyncing(undefined); setEditor({ kind: 'review', id: crypto.randomUUID() }) }}

@@ -1,5 +1,5 @@
 import type { FolderSessionNavigation } from './folder-sessions.tsx'
-import { mountFolderSplit, type SplitLayout, type SplitSessionService } from './folder-session-split.tsx'
+import { mountFolderSplit, type SplitLayout, type SplitPanelActions, type SplitSessionService } from './folder-session-split.tsx'
 import { mountProjectBoard, projectForPath } from './project-board.tsx'
 import { mountLeadSessionMark } from './lead-session-mark.tsx'
 import { OverviewIcon } from './overview-icon.tsx'
@@ -74,6 +74,23 @@ let claimed = false
 
 /** The project tree's tab type id — also the key its body registers under. */
 const PROJECT_TYPE_ID = 'dsh-workplace-pro/project'
+
+/** The Session projection's list store, as far as this module reads it. */
+interface SessionIndexList {
+  getSnapshot(): { byId: Record<string, { displayTitle?: string } | undefined> }
+  subscribe(listener: () => void): () => void
+}
+
+/** One native workspace 「…」 menu item (the `contextMenus` provider contract). */
+interface WorkspaceMenuItem { id: string; label: string; icon?: { key: string }; run(): void }
+interface WorkspaceMenuService {
+  register(provider: {
+    id: string
+    target: 'workspace'
+    order: number
+    resolve(value: { workspaceId: string; path: string; displayTitle: string }): WorkspaceMenuItem[]
+  }): () => void
+}
 
 /**
  * Client plugin body.
@@ -203,12 +220,44 @@ export function apply(ctx: Context): void {
         overview?.show(workspaceId, path)
       }
       if (slots !== undefined) mount('主会话侧栏图标', () => mountLeadSessionMark(slots, projectApi))
+
+      // ── 双列会话 ─────────────────────────────────────────────────────────
+      // Mounted BEFORE 工作区总览 so the overview's 「双列对话」/「右栏对照」
+      // entries can hand it a project's Session list. Three entry points land
+      // here: the workspace 「…」 menu (双列会话), the overview workbench button,
+      // and the folder-session 双窗查看 icon in the project tree.
+      const layoutService = probeService(ctx, 'layout') as SplitLayout | undefined
+      const uiWorkspace = probeService(ctx, 'uiWorkspace') as {
+        openSession(target: string | NonNullable<ProjectTask['child']>): void
+      } | undefined
+      const sessionIndex = probeService(ctx, 'sessions') as { list?: SessionIndexList } | undefined
+      /** 会话标题，新会话尚未进入投影时退化为「新对话」。 */
+      const sessionTitle = (id: string): string =>
+        sessionIndex?.list?.getSnapshot().byId[id]?.displayTitle?.trim() || '新对话'
+      /** 工作区自己的会话（工作区右键「双列会话」的候选）。 */
+      const workspaceSessions = (workspaceId: string): { id: string; title: string }[] =>
+        (ctx.workspaces.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)?.sessionIds ?? [])
+          .map(id => ({ id, title: sessionTitle(id) }))
+      let split: ReturnType<typeof mountFolderSplit> | undefined
+      if (slots !== undefined) mount('文件夹会话双列', () => {
+        const sessionService = probeService(ctx, 'sessions') as SplitSessionService | undefined
+        if (typeof layoutService?.selectPanel !== 'function' || typeof sessionService?.retain !== 'function') return
+        split = mountFolderSplit(slots, layoutService, sessionService, {
+          // 新对话：与项目工作台「新建会话」同一条宿主路由，成功后挂到本栏。
+          async createSession(workspaceId, path) {
+            const created = await projectApi.change(workspaceId, path, { action: 'new-session' })
+            const id = created.sessionId
+            if (id === undefined) throw new Error('原生会话已创建，但项目关联尚未完成')
+            return { id, title: sessionTitle(id) }
+          },
+          // 全屏：把这一栏的会话交回产品的主会话视图。
+          openSingle: uiWorkspace === undefined ? undefined : id => uiWorkspace.openSession(id),
+        })
+        return () => { split?.dispose(); split = undefined }
+      })
       if (slots !== undefined) mount('工作区总览', () => {
-        const layout = probeService(ctx, 'layout') as SplitLayout | undefined
-        const uiWorkspace = probeService(ctx, 'uiWorkspace') as {
-          openSession(target: string | NonNullable<ProjectTask['child']>): void
-        } | undefined
-        const sessions = probeService(ctx, 'sessions') as { list?: Parameters<typeof mountProjectBoard>[2]['sessions'] } | undefined
+        const layout = layoutService
+        const sessions = sessionIndex
         const uiSession = probeService(ctx, 'uiSession') as { sessionStatus?: FolderSessionNavigation['status'] } | undefined
         if (typeof layout?.selectPanel !== 'function' || typeof uiWorkspace?.openSession !== 'function') return
         let pending: AbortController | undefined
@@ -262,6 +311,9 @@ export function apply(ctx: Context): void {
             }
           },
           manageWorkspace: management?.openDialog,
+          // 双列一级入口：左取主会话（无主会话时取第一个），右沿用记忆或空白新建态。
+          openSplit: split === undefined ? undefined : (workspaceId, path, records, currentId, options) =>
+            split?.show(workspaceId, path, records, currentId, options),
         })
         return () => { overview?.dispose(); overview = undefined }
       })
@@ -271,13 +323,9 @@ export function apply(ctx: Context): void {
         ) ?? (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.overview' }, () => createElement(OverviewIcon)),
       )
       if (overview) mount('原生工作区总览菜单', () => {
-        const menus = probeService(ctx, 'contextMenus') as {
-          register(provider: {
-            id: string; target: 'workspace'; order: number
-            resolve(value: { workspaceId: string; path: string; displayTitle: string }): { id: string; label: string; icon?: { key: string }; run(): void }[]
-          }): () => void
-        } | undefined
-        return menus?.register({
+        const menus = probeService(ctx, 'contextMenus') as WorkspaceMenuService | undefined
+        if (menus === undefined) return
+        const offOverview = menus.register({
           id: 'dsh-workplace-pro:workspace-overview', target: 'workspace', order: 30,
           resolve(value) {
             const { workspaceId, path } = value
@@ -285,20 +333,25 @@ export function apply(ctx: Context): void {
             return [{ id: 'workspace-overview', label: '工作区总览', icon: { key: 'dsh-workplace-pro.overview' }, run: () => overview?.show(workspaceId, path) }]
           },
         })
+        // 双列会话：该工作区自己的会话列表直接进双列面板，左栏取第一条。
+        // 没有双列面板（或这个工作区还没有会话）时不出现，避免点了没反应。
+        const offSplit = split === undefined ? undefined : menus.register({
+          id: 'dsh-workplace-pro:workspace-split', target: 'workspace', order: 35,
+          resolve(value) {
+            const { workspaceId, path } = value
+            if (!workspaceId || !path) return []
+            const records = workspaceSessions(workspaceId)
+            const [first] = records
+            if (first === undefined) return []
+            return [{ id: 'workspace-split', label: '双列会话', run: () => split?.show(workspaceId, path, records, first.id) }]
+          },
+        })
+        return () => { offOverview(); offSplit?.() }
       })
       if (tabs === undefined || sidebar === undefined || slots === undefined) {
         console.warn('[dsh-workplace-pro] right sidebar services unavailable; 项目文件夹 tab not registered')
         return
       }
-
-      let split: ReturnType<typeof mountFolderSplit> | undefined
-      mount('文件夹会话双窗', () => {
-        const layout = probeService(ctx, 'layout') as SplitLayout | undefined
-        const sessions = probeService(ctx, 'sessions') as SplitSessionService | undefined
-        if (typeof layout?.selectPanel !== 'function' || typeof sessions?.retain !== 'function') return
-        split = mountFolderSplit(slots, layout, sessions)
-        return () => { split?.dispose(); split = undefined }
-      })
 
       // --- the project tree page -------------------------------------------
       // A page type: no `patterns`, so it is opened by kind alone.

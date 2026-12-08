@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -153,8 +153,18 @@ export async function collectProjectArtifacts(project: string, reply: string, ex
   return [...verified]
 }
 
+/**
+ * The 回执 handed back to the lead Session.
+ *
+ * Artifact links are **bare absolute paths** — `- [relPath](</abs/path>)` — not
+ * `file:` URLs: the native model tends to echo the 回执 verbatim into the chat
+ * box, and a `file://` link does not open there (some Runtimes also treat it as
+ * an external link). The link shape stays markdown, so the UI resolves it as a
+ * local path. `collectProjectArtifacts()` still accepts BOTH bare paths and
+ * `file:` URLs, so 回执 already persisted remain parseable.
+ */
 export function callbackContext(task: ProjectTask, project: string, files: string[]): string {
-  const paths = files.map(path => `- [${path.replace(/[\\[\]]/g, '\\$&')}](<${pathToFileURL(resolve(project, path)).href}>)`)
+  const paths = files.map(path => `- [${path.replace(/[\\[\]]/g, '\\$&')}](<${resolve(project, path)}>)`)
   return [
     '## 项目独立会话回执',
     `任务：${task.title}`, `任务会话：${task.sessionId}`,

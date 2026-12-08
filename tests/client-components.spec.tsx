@@ -218,9 +218,9 @@ describe('项目工作台', () => {
 
   async function withBoard(run: (view: {
     container: HTMLElement; change: ReturnType<typeof vi.fn>; unlinkSession: ReturnType<typeof vi.fn>
-    openFile: ReturnType<typeof vi.fn>; openSession: ReturnType<typeof vi.fn>
+    openFile: ReturnType<typeof vi.fn>; openSession: ReturnType<typeof vi.fn>; openSplit?: ReturnType<typeof vi.fn>
     click(label: string, area?: ParentNode): Promise<void>
-  }) => Promise<void>) {
+  }) => Promise<void>, extra: { openSplit?: ReturnType<typeof vi.fn> } = {}) {
     const { service } = fakeWorkspaces()
     let renderPanel: (() => ReactNode) | undefined
     const slots: ClientSlotsService = {
@@ -242,6 +242,7 @@ describe('项目工作台', () => {
     const openFile = vi.fn(async () => {})
     const openSession = vi.fn()
     const unlinkSession = vi.fn(async () => {})
+    const openSplit = extra.openSplit ?? undefined
     const sessions = { byId: {
       lead: { displayTitle: '主办会话', updatedAt: Date.UTC(2026, 11, 3), running: true },
       second: { displayTitle: '流水核验', updatedAt: Date.UTC(2026, 11, 4) },
@@ -264,6 +265,7 @@ describe('项目工作台', () => {
       },
       sessions: { getSnapshot: () => sessions, subscribe: () => () => {} },
       openSession, unlinkSession, openFile,
+      openSplit: openSplit as Parameters<typeof mountProjectBoard>[2]['openSplit'],
       renderFiles: () => createElement('div', null, '项目文件树'),
     })
     const container = document.body.appendChild(document.createElement('div'))
@@ -277,7 +279,7 @@ describe('项目工作台', () => {
     try {
       overview.show('w1', path)
       await act(async () => root.render(renderPanel?.()))
-      await run({ container, change, unlinkSession, click, openFile, openSession })
+      await run({ container, change, unlinkSession, click, openFile, openSession, openSplit })
     } finally {
       await act(async () => { root.unmount(); overview.dispose() })
       container.remove()
@@ -427,6 +429,46 @@ describe('项目工作台', () => {
       await click('流水核验的会话操作')
       await click('解除关联', document.body)
       expect(unlinkSession).toHaveBeenCalledWith('w1', path, 'second')
+    })
+  })
+
+  it('指挥台「双列对话」以主会话为左栏、右栏沿用记忆开双列', async () => {
+    const openSplit = vi.fn()
+    await withBoard(async ({ container, click }) => {
+      // 一级入口与「新建会话」并排出现在指挥台动作区。
+      expect(container.querySelector('.dsh-cxp-board-split')?.textContent).toBe('双列对话')
+      await click('双列对话')
+      expect(openSplit).toHaveBeenCalledWith('w1', path,
+        [{ id: 'lead', title: '主办会话' }, { id: 'second', title: '流水核验' }],
+        'lead', undefined)
+    }, { openSplit })
+  })
+
+  it('会话页「右栏对照」把该行会话强制作右栏，主会话作左栏', async () => {
+    const openSplit = vi.fn()
+    await withBoard(async ({ container, click }) => {
+      await click('会话', container.querySelector('[aria-label="项目页面"]')!)
+      const rows = [...container.querySelectorAll('.dsh-cxp-work-action-row')]
+      expect(rows.length).toBe(2)
+      // 主会话那一行同样有入口：此时左栏退化为「另一条会话」。
+      const secondary = rows.find(row => row.textContent?.includes('流水核验'))!
+      await click('右栏对照', secondary)
+      expect(openSplit).toHaveBeenLastCalledWith('w1', path,
+        [{ id: 'lead', title: '主办会话' }, { id: 'second', title: '流水核验' }],
+        'lead', { secondaryId: 'second' })
+      const primary = rows.find(row => row.textContent?.includes('主办会话'))!
+      await click('右栏对照', primary)
+      expect(openSplit).toHaveBeenLastCalledWith('w1', path,
+        [{ id: 'lead', title: '主办会话' }, { id: 'second', title: '流水核验' }],
+        'second', { secondaryId: 'lead' })
+    }, { openSplit })
+  })
+
+  it('宿主没接双列时不渲染双列入口', async () => {
+    await withBoard(async ({ container, click }) => {
+      expect(container.querySelector('.dsh-cxp-board-split')).toBeNull()
+      await click('会话', container.querySelector('[aria-label="项目页面"]')!)
+      expect(container.querySelector('.dsh-cxp-work-compare')).toBeNull()
     })
   })
 })
