@@ -16,7 +16,7 @@ function callingAgent(exec: { agent?: Agent }, where: string): Agent {
 export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost): () => void {
   const unregister = ctx.tools.register(defineTool({
     name: 'workspace_project_delegate',
-    description: 'Primary task-delegation tool for a designated project lead (especially in /lead mode). Creates an independent persistent DSH conversation in this project (or continues an existing project conversation via session_id), directly switches that conversation to the requested Runtime/provider and model (supports exact provider IDs such as codex-runtime, agy-runtime, workbuddy-runtime or aliases codex, agy, workbuddy; omits model to use that provider\'s default model), sends its task, and automatically reports results and produced files back to this lead session when done. Always pass provider when the user requests a specific runtime/model; never omit provider and tell the new session in prose to call codex/agy CLI or subagents. Reuse task_key verbatim when retrying the same request.',
+    description: 'Primary task-delegation tool for a designated project lead (especially in /lead mode). Creates an independent persistent DSH conversation in this project (or continues an existing project conversation via session_id), directly switches that conversation to the requested Runtime/provider and model (supports exact provider IDs such as codex-runtime, agy-runtime, workbuddy-runtime or aliases codex, agy, workbuddy; omits model to use that provider\'s default model), sends its task, and automatically reports results and produced files back to this lead session when done. Always pass provider when the user requests a specific runtime/model; never omit provider and tell the new session in prose to call codex/agy CLI or subagents. Reuse task_key verbatim when retrying the same request. Pass depends_on to make this task wait for prerequisite tasks, decision_gate when a lawyer must approve before downstream tasks run, and acceptance_criteria to have the criteria echoed back with the receipt.',
     parameters: {
       task_key: { type: 'string', required: true, description: 'A stable ASCII request key of 8–100 letters, digits, underscores or hyphens.' },
       title: { type: 'string', required: true, description: 'Title of the new project task and conversation.' },
@@ -27,6 +27,9 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
       expectedArtifacts: { type: 'array', items: { type: 'string' }, description: 'Expected project-relative deliverable paths. Use one path per entry.' },
       session_id: { type: 'string', description: 'Optional Session id of another ordinary conversation already bound to this project. Omit to create a fresh conversation. When no provider is supplied, retain its current model.' },
       run_id: { type: 'string', description: 'Optional orchestration run/batch id.' },
+      depends_on: { type: 'array', items: { type: 'string' }, description: 'Optional prerequisite task keys (task_key, launch:<task_key> or session:<id>). The task is queued as blocked until every prerequisite is done and its decision gate (if any) is approved.' },
+      decision_gate: { type: 'boolean', description: 'Mark this task as requiring lawyer approval before downstream tasks are released. The task stays in review after it reports back until the gate is approved.' },
+      acceptance_criteria: { type: 'string', description: 'Acceptance criteria, echoed back together with the completion receipt so the lead can check the result item by item.' },
     },
     output: {
       schema: {
@@ -42,6 +45,10 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
       },
       render: (_args, result) => {
         const route = [result.provider, result.model, result.reasoningEffort].filter(Boolean).join(' / ')
+        // 未就绪时返回的是任务记录 id（`launch:…`），没有新建会话。
+        if (/^(?:launch|session):/.test(result.sessionId)) {
+          return [{ type: 'text', text: `任务已排队等待（任务记录 ${result.sessionId}）${result.runId ? `，批次 ${result.runId}` : ''}：前置任务未完成或已达并发上限，就绪后会自动派发，无需重复交办。` }]
+        }
         return [{ type: 'text', text: `已交办至项目会话 ${result.sessionId}${route ? `（执行模型：${route}）` : ''}${result.runId ? `，批次 ${result.runId}` : ''}。任务完成后将自动回流摘要与产出文件，也可从项目总览继续此会话。` }]
       },
     },
@@ -60,9 +67,21 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
       const runId = args.run_id?.trim()
       if (args.run_id !== undefined && (!runId || runId.length > 64)) throw new Error('请指定有效的批次标识（run_id）')
       const route = provider ? { provider, model: model ?? '', reasoningEffort } : undefined
+      const dependsOn = args.depends_on?.map(key => key.trim()).filter(key => key !== '')
+      if (dependsOn !== undefined && (dependsOn.length === 0 || dependsOn.length > 20
+          || dependsOn.some(key => !/^[a-zA-Z0-9_:-]{1,100}$/.test(key)))) {
+        throw new Error('请指定有效的前置任务键（depends_on）')
+      }
+      const acceptanceCriteria = args.acceptance_criteria?.trim()
+      if (args.acceptance_criteria !== undefined && (!acceptanceCriteria || acceptanceCriteria.length > 4000)) {
+        throw new Error('请指定有效的验收标准（acceptance_criteria）')
+      }
       return board.delegateWithRoute(exec.agent, {
         id: args.task_key, title, brief: args.task, route, targetSessionId: args.session_id, expectedArtifacts: args.expectedArtifacts,
         ...(runId ? { runId } : {}),
+        ...(dependsOn ? { dependsOn } : {}),
+        ...(args.decision_gate === true ? { decisionGate: true } : {}),
+        ...(acceptanceCriteria ? { acceptanceCriteria } : {}),
       }, exec.signal)
     },
   }))
@@ -228,6 +247,36 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
     },
   }))
 
+  const unregisterCancel = ctx.tools.register(defineTool({
+    name: 'project_cancel',
+    description: 'Cancel one project task: best-effort abort its independent conversation, clear any pending question or callback, and mark the task cancelled so queued downstream tasks can be released. Use it when the user withdraws a task or when a task must stop.',
+    parameters: {
+      task_key: { type: 'string', description: 'Task key of the task to cancel (as returned by workspace_project_delegate).' },
+      id: { type: 'string', description: 'Record id of the task, when the task key is unknown.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          taskId: { type: 'string', required: true },
+          taskKey: { type: 'string', required: true },
+          sessionId: { type: 'string' },
+          state: { type: 'string', required: true },
+          message: { type: 'string', required: true },
+        },
+      },
+      render: (_args, result) => [{ type: 'text', text: result.message }],
+    },
+    async execute(args, exec) {
+      const agent = callingAgent(exec, '请从项目会话取消任务')
+      return board.cancelTask(agent, {
+        ...(args.task_key === undefined ? {} : { taskKey: args.task_key }),
+        ...(args.id === undefined ? {} : { id: args.id }),
+      })
+    },
+  }))
+
   const unguard = ctx.tools.guard?.(execution => {
     if (!execution.agent || !freeDelegation.has(execution.name)) return undefined
     const id = execution.agent.session.id
@@ -243,5 +292,6 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
     unregisterAsk()
     unregisterReply()
     unregisterStatus()
+    unregisterCancel()
   }
 }

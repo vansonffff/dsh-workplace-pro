@@ -27,8 +27,14 @@ type Route = ProjectModelRoute
 type LaunchRequest = {
   id: string; title: string; source: 'manual' | 'delegated'; route?: Route; brief?: string; targetSessionId?: string
   parentMainSessionId?: string; expectedArtifacts?: string[]; runId?: string
+  /** 前置任务键（`task_key` 或 `launch:<task_key>`）：全部 done 且放行后才派发。 */
+  dependsOn?: string[]
+  /** 派发时是否设法律决策门（落库为 `decisionGate: { required, status: 'pending' }`）。 */
+  decisionGate?: boolean
+  /** 验收标准：随完工回执一并送回主会话。 */
+  acceptanceCriteria?: string
 }
-type TaskRecord = ProjectTask & Omit<LaunchRequest, 'id' | 'title'> & {
+type TaskRecord = ProjectTask & Omit<LaunchRequest, 'id' | 'title' | 'decisionGate'> & {
   delivered?: boolean; callbackRequestId?: string; callbackQueued?: boolean
 }
 type Record = TaskRecord | { id: string; kind: 'root'; sessionId: string } | { id: string; kind: 'acceptance'; revision: number } | { id: 'roles'; kind: 'roles'; keys?: string[] }
@@ -65,6 +71,15 @@ export interface ProjectSendResult {
   taskKey: string
   sessionId: string
   runId: string
+  message: string
+}
+
+/** 取消一个项目任务的结果。 */
+export interface ProjectCancelResult {
+  taskId: string
+  taskKey: string
+  sessionId?: string
+  state: ProjectTaskState
   message: string
 }
 
@@ -121,6 +136,10 @@ function errorText(error: unknown): string { return error instanceof Error ? err
 const acceptanceKey = (root: string, task: string) => `accept:${JSON.stringify([root, task])}`
 const states = new Set(['todo', 'active', 'review', 'done'])
 const dispatchRequestPrefix = 'workplace-delegate-'
+/** 单项目同时运行的受托任务上限缺省值（设置缺失时的回退）。 */
+const defaultMaxConcurrency = 2
+/** 连续失败达到该次数即熔断，派发前直接拦下，必须由人恢复。 */
+const failureBreakerLimit = 2
 const callbackReplyLimit = 24_000
 /** 答复正文上限：工作台代答入口与 `replyQuestion` 共用同一口径。 */
 const replyAnswerLimit = 16_000
@@ -151,11 +170,15 @@ function taskKeyOf(record: { id: string }): string {
 }
 
 function orchestrationChange(input: { [key: string]: unknown }): ProjectOrchestrationChange {
-  const { leadMode, confirmBeforeDispatch, autoCallback, defaultRoutes } = input
+  const { leadMode, confirmBeforeDispatch, autoCallback, defaultRoutes, maxConcurrency } = input
   if (leadMode !== undefined && leadMode !== 'work' && leadMode !== 'lead') throw new DirsStoreError('invalid', '无效的主会话模式')
   if (confirmBeforeDispatch !== undefined && typeof confirmBeforeDispatch !== 'boolean') throw new DirsStoreError('invalid', '派发前确认须为布尔值')
   if (autoCallback !== undefined && typeof autoCallback !== 'boolean') throw new DirsStoreError('invalid', '自动回流须为布尔值')
-  if (defaultRoutes === undefined || defaultRoutes === null) return { leadMode, confirmBeforeDispatch, autoCallback, defaultRoutes }
+  if (maxConcurrency !== undefined && (typeof maxConcurrency !== 'number' || !Number.isInteger(maxConcurrency)
+      || maxConcurrency < 1 || maxConcurrency > 5)) {
+    throw new DirsStoreError('invalid', '并发上限须为 1 到 5 的整数')
+  }
+  if (defaultRoutes === undefined || defaultRoutes === null) return { leadMode, confirmBeforeDispatch, autoCallback, maxConcurrency, defaultRoutes }
   if (typeof defaultRoutes !== 'object' || Array.isArray(defaultRoutes) || Object.keys(defaultRoutes).length > 20) {
     throw new DirsStoreError('invalid', '默认路由须为最多 20 项的对象')
   }
@@ -176,7 +199,7 @@ function orchestrationChange(input: { [key: string]: unknown }): ProjectOrchestr
       ...(dispatchMode ? { dispatchMode } : {}),
     } satisfies ProjectModelRoute] as const
   })
-  return { leadMode, confirmBeforeDispatch, autoCallback, defaultRoutes: Object.fromEntries(routes) }
+  return { leadMode, confirmBeforeDispatch, autoCallback, maxConcurrency, defaultRoutes: Object.fromEntries(routes) }
 }
 
 function calendarDate(value: string): string {
@@ -215,6 +238,20 @@ function syncResult(projectId: string, item: string, method: 'calendar' | 'dida'
 
 function activity(projectId: string, kind: ProjectActivity['kind'], title: string, target?: string) {
   saveProjectEntry(projectId, 'activity', { id: crypto.randomUUID(), kind, title, at: new Date().toISOString(), target } satisfies ProjectActivity)
+}
+
+/** 人工恢复任务时下发给独立会话的续跑提示。 */
+function resumeBrief(task: TaskRecord, note: string | undefined): string {
+  return [
+    `# 项目任务续跑 · ${task.title || '未命名任务'}`,
+    `任务键：${taskKeyOf(task)}${task.runId ? ` · 批次：${task.runId}` : ''}`,
+    '',
+    '本任务上一轮异常中断，现已人工恢复。请从中断处继续完成原定要求，不要另开新任务。',
+    ...(note ? ['', '## 补充要求', note] : []),
+    ...(task.acceptanceCriteria ? ['', '## 验收条件', task.acceptanceCriteria] : []),
+    '',
+    '完成后在回复末尾用 Markdown 列出所有新增或修改文件相对于项目目录的路径，每行一项并用反引号包裹。没有文件时请说明。',
+  ].join('\n')
 }
 
 const providerAliases: { [key: string]: string } = {
@@ -583,6 +620,202 @@ export class ProjectBoardHost {
       ?? records.find(record => taskKeyOf(record) === key)
   }
 
+  /**
+   * 取消一条任务：尽力中断它的原生会话，清掉待回流与待答复，落库为已取消。
+   * @param workspaceId - 工作区 id。
+   * @param folder - 项目文件夹键。
+   * @param stored - 已定位到的任务记录。
+   */
+  private async cancelStoredTask(workspaceId: string, folder: string, stored: TaskRecord): Promise<TaskRecord> {
+    const sessionId = stored.sessionId
+    if (sessionId !== undefined) {
+      const controller = this.controller() as (SessionController & { abort?(id: string): unknown }) | undefined
+      const hostAbort = controller?.abort
+      if (typeof hostAbort === 'function') {
+        try { await hostAbort.call(controller, sessionId) } catch { /* 宿主中断失败不影响落库 */ }
+      } else {
+        const agent = await this.agentOf(sessionId).catch(() => undefined)
+        const agentAbort = (agent as unknown as { abort?(): unknown } | undefined)?.abort
+        if (typeof agentAbort === 'function') {
+          try { await agentAbort.call(agent) } catch { /* Agent 中断尽力而为 */ }
+        }
+      }
+    }
+    const cancelled: TaskRecord = {
+      ...stored, state: 'cancelled', callbackPending: 0, pendingQuestion: undefined,
+    }
+    saveProjectWork(workspaceId, folder, cancelled)
+    appendDispatchLog(workspaceId, folder, {
+      id: crypto.randomUUID(), ...(stored.runId ? { runId: stored.runId } : {}), taskId: stored.id, kind: 'cancel',
+      fromSessionId: stored.parentMainSessionId ?? 'lawyer',
+      ...(sessionId !== undefined ? { toSessionId: sessionId } : {}),
+      summary: `取消任务 · ${stored.title || taskKeyOf(stored)}`, createdAt: new Date().toISOString(),
+    })
+    activity(projectIdentity(workspaceId, folder), 'task', `取消任务 · ${stored.title || taskKeyOf(stored)}`, stored.id)
+    void this.releaseReadyTasks(workspaceId, folder).catch(() => {})
+    return cancelled
+  }
+
+  /**
+   * 按调用方身份取消一个项目任务（`project_cancel` 工具入口）。
+   * @param actor - 项目会话、会话 id 或项目作用域。
+   * @param input - 目标任务（任务键或记录 id）。
+   */
+  async cancelTask(actor: OrchestrationActor, input: { id?: string; taskKey?: string }): Promise<ProjectCancelResult> {
+    const key = input.id ?? input.taskKey
+    if (key === undefined) throw new DirsStoreError('invalid', '请指定要取消的任务（task_key 或 id）')
+    const scope = actorScope(actor)
+    let workspaceId: string | undefined
+    let folder: string | undefined
+    if (scope) {
+      workspaceId = scope.workspaceId
+      folder = scope.folder
+    } else {
+      const actorId = actorSessionId(actor)
+      if (actorId === undefined) throw new DirsStoreError('invalid', '请指定要取消的任务所在项目')
+      const lead = this.activeLead(actorId)
+      const located = lead ? undefined : this.locateTask(actorId)
+      workspaceId = lead?.workspaceId ?? located?.workspace.id
+      folder = lead?.folder ?? located?.folder
+    }
+    if (workspaceId === undefined || folder === undefined) throw new DirsStoreError('forbidden', '当前会话不属于任何项目')
+    const stored = this.locateStoredTask(workspaceId, folder, key)
+    if (!stored) throw new DirsStoreError('not-found', '找不到要取消的项目任务')
+    const cancelled = await this.cancelStoredTask(workspaceId, folder, stored)
+    return {
+      taskId: cancelled.id, taskKey: taskKeyOf(cancelled), state: cancelled.state,
+      ...(cancelled.sessionId !== undefined ? { sessionId: cancelled.sessionId } : {}),
+      message: `任务 ${taskKeyOf(cancelled)} 已取消${cancelled.sessionId ? `（会话 ${cancelled.sessionId} 已请求中断）` : ''}。`,
+    }
+  }
+
+  /** 单项目并发上限（设置里越界或缺失时回退到 2）。 */
+  private concurrencyLimit(workspaceId: string, folder: string): number {
+    const configured = readProjectOrchestration(workspaceId, folder).maxConcurrency ?? defaultMaxConcurrency
+    return Math.min(5, Math.max(1, Math.round(configured)))
+  }
+
+  /** 当前项目正在运行的受托任务数（`state === 'active'`）。 */
+  private activeDelegatedCount(workspaceId: string, folder: string, excludeId?: string): number {
+    return readProjectWork<TaskRecord>(workspaceId, folder)
+      .filter(record => !isDispatchLog(record) && record.source === 'delegated'
+        && record.state === 'active' && record.id !== excludeId)
+      .length
+  }
+
+  /**
+   * 前置任务是否全部放行。
+   *
+   * 前置键支持任务键本身、`launch:<task_key>` 与 `session:<id>`；每条前置必须已完成，
+   * 且自身设了决策门时门必须已批准 —— 待批准或已驳回都不放行下游。
+   */
+  private dependenciesReady(workspaceId: string, folder: string, dependsOn: string[] | undefined): boolean {
+    if (dependsOn === undefined || dependsOn.length === 0) return true
+    const records = readProjectWork<TaskRecord>(workspaceId, folder).filter(record => !isDispatchLog(record))
+    for (const key of dependsOn) {
+      const found = records.find(record => record.id === key)
+        ?? records.find(record => record.id === `launch:${key}` || record.id === `session:${key}`)
+        ?? records.find(record => taskKeyOf(record) === key)
+      if (!found || found.state !== 'done') return false
+      if (found.decisionGate?.required === true && found.decisionGate.status !== 'approved') return false
+    }
+    return true
+  }
+
+  /** 落库为等待前置/等待并发名额；不创建原生会话，也不下派任何指令。 */
+  private blockTask(workspaceId: string, folder: string, recordId: string, record: TaskRecord, input: LaunchRequest): TaskRecord {
+    const blocked: TaskRecord = {
+      ...record,
+      id: recordId,
+      state: 'blocked',
+      callbackPending: 0,
+      ...(input.brief !== undefined ? { brief: input.brief } : {}),
+      ...(input.route !== undefined ? { route: input.route } : {}),
+      ...(input.parentMainSessionId !== undefined ? { parentMainSessionId: input.parentMainSessionId } : {}),
+      ...(input.expectedArtifacts !== undefined ? { expectedArtifacts: input.expectedArtifacts } : {}),
+      ...(input.dependsOn !== undefined ? { dependsOn: input.dependsOn } : {}),
+      ...(input.acceptanceCriteria !== undefined ? { acceptanceCriteria: input.acceptanceCriteria } : {}),
+      // 已有门（可能已批准或已驳回）不能因为重新排队被退回 pending。
+      ...(input.decisionGate === true && record.decisionGate === undefined
+        ? { decisionGate: { required: true, status: 'pending' as const } }
+        : {}),
+    }
+    saveProjectWork(workspaceId, folder, blocked)
+    if (blocked.title) activity(projectIdentity(workspaceId, folder), 'task', `等待前置或并发名额 · ${blocked.title}`, recordId)
+    return blocked
+  }
+
+  /** 把一条已落库的任务记录还原成可重新派发的请求；缺交办正文时无法重新派发。 */
+  private relaunchRequest(task: TaskRecord): LaunchRequest | undefined {
+    if (task.brief === undefined) return undefined
+    return {
+      id: taskKeyOf(task), title: task.title, source: 'delegated', brief: task.brief,
+      ...(task.route ? { route: task.route } : {}),
+      ...(task.parentMainSessionId ? { parentMainSessionId: task.parentMainSessionId } : {}),
+      ...(task.expectedArtifacts ? { expectedArtifacts: task.expectedArtifacts } : {}),
+      ...(task.runId ? { runId: task.runId } : {}),
+      ...(task.dependsOn ? { dependsOn: task.dependsOn } : {}),
+      ...(task.decisionGate?.required === true ? { decisionGate: true } : {}),
+      ...(task.acceptanceCriteria ? { acceptanceCriteria: task.acceptanceCriteria } : {}),
+    }
+  }
+
+  /**
+   * 释放所有已就绪的等待任务（先入先出）：
+   * 依赖全部放行、且活跃受托任务数未达并发上限时，按落库顺序逐个正式启动。
+   * @param workspaceId - 工作区 id。
+   * @param folder - 项目文件夹键。
+   */
+  private async releaseReadyTasks(workspaceId: string, folder: string): Promise<void> {
+    if (this.disposed) return
+    const workspace = this.registry.list().find(row => row.id === workspaceId)
+    if (!workspace) return
+    const target = await projectDirectory(workspace, resolve(workspace.path, folder)).catch(() => undefined)
+    if (!target || target.folder !== folder) return
+    const attempted = new Set<string>()
+    for (;;) {
+      const blocked = readProjectWork<TaskRecord>(workspaceId, folder)
+        .filter(record => !isDispatchLog(record) && record.source === 'delegated'
+          && record.state === 'blocked' && !attempted.has(record.id))
+      if (blocked.length === 0) return
+      const ready = blocked.find(task => this.dependenciesReady(workspaceId, folder, task.dependsOn) && this.relaunchRequest(task) !== undefined)
+      if (!ready) return
+      if (this.activeDelegatedCount(workspaceId, folder, ready.id) >= this.concurrencyLimit(workspaceId, folder)) return
+      attempted.add(ready.id)
+      const request = this.relaunchRequest(ready)!
+      try {
+        await this.launch(workspace, target, request, new AbortController().signal, ready.id)
+      } catch { /* 启动失败保持等待：下一次释放或人工恢复再试 */ }
+    }
+  }
+
+  /**
+   * 把已经没有人跑的活跃任务标成中断。
+   *
+   * 只有「本轮不在这笔派发里、且会话本身也没在运行」才算中断：仍在本轮流式执行
+   * （`delegatedTurns`）或 Agent 状态为 running 的任务保留原样。
+   *
+   * 判断的前提是宿主真有 `agents` 服务。没有这套服务（无 agent 插件、或极简测试桩）时
+   * 「会话是否还在跑」根本无从得知，此时一律不标注 —— 否则每次 `read()` 都会把仍在
+   * 运行的派发误标成 interrupted。
+   * @param workspaceId - 工作区 id。
+   * @param folder - 项目文件夹键。
+   */
+  private reconcileInterruptedTasks(workspaceId: string, folder: string): void {
+    const agents = this.ctx.get('agents') as { get?(id: string): Agent | undefined } | undefined
+    if (agents === undefined || typeof agents.get !== 'function') return
+    for (const record of readProjectWork<TaskRecord>(workspaceId, folder)) {
+      if (isDispatchLog(record) || record.source !== 'delegated' || record.state !== 'active' || record.sessionId === undefined) continue
+      // 正在派发中的任务还没进入 turn，别把它当异常结束。
+      if (record.id.startsWith('launch:') && this.launching.has(JSON.stringify([workspaceId, folder, taskKeyOf(record)]))) continue
+      const agent = agents.get(record.sessionId)
+      // 本轮还在流式执行：Agent 状态 running，或这笔派发仍挂在 delegatedTurns 上。
+      if (agent?.status === 'running') continue
+      if (agent !== undefined && this.delegatedTurns.has(agent.session)) continue
+      saveProjectWork(workspaceId, folder, { ...record, state: 'interrupted' })
+    }
+  }
+
   private async completeDelegation(sessionId: string, requestId: string, reply: string, reason: TurnEndReason): Promise<void> {
     const success = reason.kind === 'completed'
     const diagnostic = success ? undefined : `独立会话结束（${reason.kind}）${reason.kind === 'error' ? '：' + reason.error.message.slice(0, 500) : ''}`
@@ -596,8 +829,20 @@ export class ProjectBoardHost {
     const current = readLocatedProjectWork<TaskRecord>(claimed.rowId)
     if (!current || current.record.callbackRequestId !== requestId) return
     const task = current.record
-    if (task.state === 'active') task.state = success ? 'review' : 'todo'
-    task.error = diagnostic
+    if (success) {
+      task.failureCount = 0
+      task.error = diagnostic
+      if (task.state === 'active') task.state = 'review'
+      // 决策门未放行：任务停在待验收，等 approve-gate 再转 done。
+      if (task.decisionGate?.required === true && task.decisionGate.status !== 'approved') task.state = 'review'
+    } else {
+      task.failureCount = (task.failureCount ?? 0) + 1
+      const base = diagnostic ?? '独立会话未正常完成'
+      task.error = task.failureCount >= failureBreakerLimit
+        ? `${base}（连续失败已熔断，请人工核查后手动重试）`
+        : base
+      if (task.state === 'active') task.state = 'todo'
+    }
     task.artifactsJson = current.folder === claimed.folder ? files : []
     const parent = task.parentMainSessionId
     const lead = parent && this.activeLead(parent)
@@ -606,6 +851,7 @@ export class ProjectBoardHost {
       && readProjectOrchestration(lead.workspaceId, lead.folder).autoCallback
     task.callbackQueued = eligible ? true : undefined
     saveProjectWork(current.workspaceId, current.folder, task)
+    void this.releaseReadyTasks(current.workspaceId, current.folder).catch(() => {})
     if (task.callbackQueued && parent && !this.disposed) {
       const resolved = await this.controller()?.resolveAgent(parent)
       if (resolved && 'agent' in resolved) await this.flushCallbacks(resolved.agent)
@@ -748,6 +994,8 @@ export class ProjectBoardHost {
       .map(entry => ({ folder: entry.name, path: resolve(workspace.path, entry.name) }))
       .sort((a, b) => a.folder.localeCompare(b.folder))
     for (const name of [...new Set([...active, ...archived])].sort((a, b) => a.localeCompare(b))) {
+      // 读任务前先收敛「没人跑的活跃任务」，避免界面一直显示进行中。
+      this.reconcileInterruptedTasks(workspaceId, name)
       const target = await projectDirectory(workspace, resolve(workspace.path, name)).catch(() => undefined)
       const projectId = registered.get(name) ?? projectIdentity(workspaceId, name)
       const data = await this.folder(workspace, name, target?.path ?? resolve(workspace.path, name), name === selected && active.has(name), !active.has(name))
@@ -1028,6 +1276,73 @@ export class ProjectBoardHost {
       const route = input.provider === undefined && input.model === undefined ? undefined : { provider: field(input, 'provider'), model: field(input, 'model') }
       return { sessionId: await this.launch(workspace, target, { id, title, route, source: 'manual' }) }
     }
+    if (action === 'approve-gate' || action === 'reject-gate') {
+      const id = taskRecordId(input)
+      const stored = readProjectWork<Record>(workspaceId, folder).find(row => row.id === id)
+      if (!stored || 'kind' in stored) throw new DirsStoreError('not-found', '找不到项目任务')
+      const approved = action === 'approve-gate'
+      const note = optionalText(input, 'note', 2000)
+      saveProjectWork(workspaceId, folder, {
+        ...stored,
+        decisionGate: {
+          required: stored.decisionGate?.required ?? true,
+          status: approved ? 'approved' : 'rejected',
+          ...(note ? { note } : {}),
+        },
+        // 待验收 + 已放行 = 验收完成；其余状态保持原样，只改门。
+        ...(approved && stored.state === 'review' ? { state: 'done' as ProjectTaskState } : {}),
+      } satisfies TaskRecord)
+      activity(projectId, 'review',
+        `${approved ? '批准决策门' : '驳回决策门'} · ${stored.title || taskKeyOf(stored)}`, id)
+      if (approved) void this.releaseReadyTasks(workspaceId, folder).catch(() => {})
+      return {}
+    }
+    if (action === 'cancel-task') {
+      const id = taskRecordId(input)
+      const stored = readProjectWork<Record>(workspaceId, folder).find(row => row.id === id)
+      if (!stored || 'kind' in stored) throw new DirsStoreError('not-found', '找不到项目任务')
+      const cancelled = await this.cancelStoredTask(workspaceId, folder, stored)
+      return cancelled.sessionId === undefined ? {} : { sessionId: cancelled.sessionId }
+    }
+    if (action === 'resume-task') {
+      const id = taskRecordId(input)
+      const stored = readProjectWork<Record>(workspaceId, folder).find(row => row.id === id)
+      if (!stored || 'kind' in stored) throw new DirsStoreError('not-found', '找不到项目任务')
+      const note = optionalText(input, 'note', 4000)
+      const reset: TaskRecord = {
+        ...stored, state: 'active', failureCount: 0, error: undefined, callbackPending: 1,
+      }
+      saveProjectWork(workspaceId, folder, reset)
+      const controller = this.controller()
+      if (reset.sessionId !== undefined && typeof controller?.prompt === 'function') {
+        const requestId = reset.callbackRequestId ?? dispatchRequestPrefix + crypto.randomUUID()
+        const logId = crypto.randomUUID()
+        saveProjectWork(workspaceId, folder, { ...reset, callbackRequestId: requestId, lastDispatchId: logId })
+        try {
+          await controller.prompt({
+            sessionId: reset.sessionId, requestId,
+            content: [{ type: 'text', text: resumeBrief(reset, note) }],
+          }, new AbortController().signal)
+        } catch (error) {
+          const failed = readProjectWork<TaskRecord>(workspaceId, folder).find(row => row.id === reset.id) ?? reset
+          saveProjectWork(workspaceId, folder, { ...failed, callbackPending: 0, state: 'interrupted', error: errorText(error) })
+          throw new DirsStoreError('conflict', errorText(error))
+        }
+        appendDispatchLog(workspaceId, folder, {
+          id: logId, ...(reset.runId ? { runId: reset.runId } : {}), taskId: reset.id, kind: 'send',
+          fromSessionId: reset.parentMainSessionId ?? 'lawyer', toSessionId: reset.sessionId,
+          summary: '人工恢复：续跑提示已下发', createdAt: new Date().toISOString(),
+        })
+        activity(projectId, 'task', `恢复任务 · ${reset.title || taskKeyOf(reset)}`, reset.id)
+        return { sessionId: reset.sessionId }
+      }
+      // 没有会话（或宿主不能追加指令）：按原交办重新派发一次。
+      const request = this.relaunchRequest(reset)
+      if (!request) throw new DirsStoreError('invalid', '该任务缺少交办说明，无法重新派发')
+      const sessionId = await this.launch(workspace, target, request, new AbortController().signal, reset.id, true)
+      activity(projectId, 'task', `恢复任务 · ${reset.title || taskKeyOf(reset)}`, reset.id)
+      return { sessionId }
+    }
     if (action !== 'state') throw new DirsStoreError('invalid', '未知的项目操作')
     const id = field(input, 'id')
     const state = field(input, 'state') as ProjectTaskState
@@ -1052,6 +1367,10 @@ export class ProjectBoardHost {
         done: '已完成', blocked: '等待前置', interrupted: '已中断', cancelled: '已取消',
       }[state]
       activity(projectId, 'task', `${label} · ${current.title}`, id)
+    }
+    // 任务收尾（完成或取消）都可能腾出并发名额、放行下游。
+    if (state === 'done' || state === 'cancelled') {
+      void this.releaseReadyTasks(workspaceId, folder).catch(() => {})
     }
     return {}
   }
@@ -1344,7 +1663,7 @@ export class ProjectBoardHost {
     }
   }
 
-  private launch(workspace: Workspace, target: { folder: string; path: string }, input: LaunchRequest, signal = new AbortController().signal, existingTask?: string): Promise<string> {
+  private launch(workspace: Workspace, target: { folder: string; path: string }, input: LaunchRequest, signal = new AbortController().signal, existingTask?: string, resume = false): Promise<string> {
     if (!/^[a-zA-Z0-9_-]{8,100}$/.test(input.id)) throw new DirsStoreError('invalid', '无效的任务请求标识')
     const key = JSON.stringify([workspace.id, target.folder, input.id])
     const fingerprint = JSON.stringify([input.title, input.brief, input.source, input.route, input.targetSessionId, input.expectedArtifacts, input.parentMainSessionId])
@@ -1353,7 +1672,7 @@ export class ProjectBoardHost {
       if (running.fingerprint !== fingerprint) throw new DirsStoreError('conflict', '该请求标识已用于另一项任务')
       return running.pending
     }
-    const result = this.launchOnce(workspace, target, input, signal, existingTask)
+    const result = this.launchOnce(workspace, target, input, signal, existingTask, resume)
     this.launching.set(key, { fingerprint, pending: result })
     void result.finally(() => { this.launching.delete(key) }).catch(() => {})
     return result
@@ -1425,7 +1744,7 @@ export class ProjectBoardHost {
     }
   }
 
-  private async launchOnce(workspace: Workspace, target: { folder: string; path: string }, input: LaunchRequest, signal: AbortSignal, existingTask?: string): Promise<string> {
+  private async launchOnce(workspace: Workspace, target: { folder: string; path: string }, input: LaunchRequest, signal: AbortSignal, existingTask?: string, resume = false): Promise<string> {
     const controller = this.controller()
     const workingDirectory = this.ctx.get('workingDirectory') as { set(agent: Agent, path: string): Promise<string> } | undefined
     if (typeof controller?.create !== 'function' || typeof workingDirectory?.set !== 'function') throw new DirsStoreError('invalid', '宿主未提供创建项目会话的接口')
@@ -1438,8 +1757,29 @@ export class ProjectBoardHost {
         || (prior.parentMainSessionId !== undefined && prior.parentMainSessionId !== input.parentMainSessionId))) {
       throw new DirsStoreError('conflict', '该请求标识已用于另一项任务')
     }
-    const record: TaskRecord = prior ?? { ...input, id: recordId, state: 'todo', model: input.route?.model }
+    // 熔断：同一任务连续失败到阈值后不再自动派发，必须人工核查后手动恢复。
+    if (prior && !('kind' in prior) && (prior.failureCount ?? 0) >= failureBreakerLimit && !resume) {
+      throw new DirsStoreError('conflict', '连续失败已熔断，请人工核查后手动重试')
+    }
+    // `decisionGate` 在请求里是布尔开关，落库后是门对象，故先摘掉再按需重建。
+    const { decisionGate: gateRequired, ...launchInput } = input
+    const record: TaskRecord = prior ?? {
+      ...launchInput, id: recordId, state: 'todo', model: input.route?.model,
+      ...(gateRequired === true ? { decisionGate: { required: true, status: 'pending' as const } } : {}),
+    }
+    if (input.dependsOn !== undefined) record.dependsOn = input.dependsOn
+    if (input.acceptanceCriteria !== undefined) record.acceptanceCriteria = input.acceptanceCriteria
+    if (input.decisionGate === true && record.decisionGate === undefined) record.decisionGate = { required: true, status: 'pending' }
     if ((record.delivered || record.callbackSummary !== undefined) && record.sessionId && existingTask === undefined) return record.sessionId
+    // 依赖与并发检查：未就绪就落库为等待，既不建原生会话也不下派任何指令。
+    if (!resume && record.source === 'delegated' && input.brief !== undefined) {
+      const ready = this.dependenciesReady(workspace.id, target.folder, record.dependsOn)
+        && this.activeDelegatedCount(workspace.id, target.folder, recordId) < this.concurrencyLimit(workspace.id, target.folder)
+      if (!ready) {
+        const blocked = this.blockTask(workspace.id, target.folder, recordId, record, input)
+        return blocked.sessionId ?? recordId
+      }
+    }
     signal.throwIfAborted()
     const resolvedRoute = input.brief && input.route ? await this.resolveDelegatedRoute(controller, input.route) : undefined
     const save = (task = record) => saveProjectWork(workspace.id, target.folder, task)

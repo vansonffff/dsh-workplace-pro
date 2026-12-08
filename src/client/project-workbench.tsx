@@ -231,7 +231,14 @@ export function WorkbenchPages(props: PageProps) {
   }
   const recent = tasks.filter(task => task.state === 'done').reverse().sort((a, b) =>
     (completions.get(b.id) ?? '').localeCompare(completions.get(a.id) ?? '')).slice(0, 3)
-  const dispatches = [...tasks.filter(task => task.state === 'review'), ...tasks.filter(task => task.state === 'active'), ...recent]
+  const dispatches = [
+    ...tasks.filter(task => task.state === 'waiting'),
+    ...tasks.filter(task => task.state === 'review'),
+    ...tasks.filter(task => task.state === 'active'),
+    ...tasks.filter(task => task.state === 'interrupted'),
+    ...tasks.filter(task => task.state === 'blocked'),
+    ...recent,
+  ]
   const activity = detail?.activity ?? []
   const activityEntry = (item: ProjectWorkbench['activity'][number]) => {
     const task = item.kind === 'task' ? tasks.find(row => row.id === item.target) : undefined
@@ -284,9 +291,22 @@ export function WorkbenchPages(props: PageProps) {
             <div className="dsh-cxp-board-actions dsh-cxp-work-dispatch-actions">
               {props.openTask && (task.sessionId || task.child) && <Button type="button" size="sm" variant="outline"
                 onClick={() => props.openTask?.(task)}>进入会话</Button>}
-              {task.state === 'review' && props.acceptTask && (task.source !== 'team' || (task.teamRoot && task.revision !== undefined))
+              {task.decisionGate?.required && task.decisionGate.status === 'pending' && props.change && <>
+                <Button type="button" size="sm" variant="primary" className="dsh-cxp-dispatch-op-btn" disabled={props.busy}
+                  onClick={() => void props.change?.({ action: 'approve-gate', id: task.id })}>批准放行</Button>
+                <Button type="button" size="sm" variant="outline" className="dsh-cxp-dispatch-op-btn" disabled={props.busy}
+                  onClick={() => void props.change?.({ action: 'reject-gate', id: task.id })}>退回修改</Button>
+              </>}
+              {task.state === 'review' && !(task.decisionGate?.required && task.decisionGate.status === 'pending') && props.acceptTask
+                && (task.source !== 'team' || (task.teamRoot && task.revision !== undefined))
                 && <Button type="button" size="sm" variant="primary" disabled={props.busy}
                   onClick={() => props.acceptTask?.(task)}>通过</Button>}
+              {(task.state === 'active' || task.state === 'waiting') && task.source === 'delegated' && props.change
+                && <Button type="button" size="sm" variant="ghost" className="dsh-cxp-dispatch-op-btn" disabled={props.busy}
+                  onClick={() => void props.change?.({ action: 'cancel-task', id: task.id })}>取消</Button>}
+              {task.state === 'interrupted' && task.source === 'delegated' && props.change
+                && <Button type="button" size="sm" variant="primary" className="dsh-cxp-dispatch-op-btn" disabled={props.busy}
+                  onClick={() => void props.change?.({ action: 'resume-task', id: task.id })}>继续执行</Button>}
             </div>
           </div>
           {summary && <p className="dsh-cxp-work-callback" title={summary}>{summary}</p>}

@@ -16,6 +16,8 @@ export interface ProjectOrchestration {
   leadMode: ProjectLeadMode
   confirmBeforeDispatch: boolean
   autoCallback: boolean
+  /** 单项目同时运行的受托任务上限（1..5，缺省 2）。 */
+  maxConcurrency?: number
   defaultRoutes?: Record<string, ProjectModelRoute>
 }
 
@@ -62,6 +64,12 @@ export interface ProjectTask {
   pendingQuestion?: { id: string; text: string; options?: string[]; askedAt: string }
   /** 该任务连续失败（派发失败或独立会话异常结束）的次数。 */
   failureCount?: number
+  /** 前置任务键（`task_key` 或 `launch:<task_key>`）：全部 done 且放行后才派发。 */
+  dependsOn?: string[]
+  /** 法律决策门：需人工批准后才能放行下游，rejected 时退回修改。 */
+  decisionGate?: { required: boolean; status: 'pending' | 'approved' | 'rejected'; note?: string }
+  /** 验收标准：随完工回执一并送回主会话，便于逐项验收。 */
+  acceptanceCriteria?: string
 }
 
 /**
@@ -171,6 +179,10 @@ export type ProjectBoardChange =
   | { action: 'save-task'; id: string; title: string; dueDate?: string; sessionId?: string }
   | { action: 'set-task-due'; id: string; dueDate?: string }
   | { action: 'start-task'; id: string }
+  | { action: 'approve-gate'; id: string; note?: string }
+  | { action: 'reject-gate'; id: string; note?: string }
+  | { action: 'cancel-task'; id: string }
+  | { action: 'resume-task'; id: string; note?: string }
   | { action: 'save-event'; id: string; title: string; date: string; time?: string; kind: ProjectCalendarEvent['kind']; basis?: string }
   | { action: 'record-review'; id: string; title: string }
   | { action: 'reattach'; projectId: string; destination: string }

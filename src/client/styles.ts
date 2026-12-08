@@ -1607,6 +1607,13 @@ button.dsh-cxp-work-entry:hover .dsh-cxp-work-entry-title { text-decoration: und
   justify-content: flex-end;
   gap: 8px;
 }
+.dsh-cxp-dispatch-op-btn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+  border-radius: 6px;
+}
 /* 文件夹会话：单一标题区分隔线，正文与控件共享 16px 主布局线。 */
 [data-dsh-codex-project-tab] .dsh-cxp-folder-sessions {
   display: flex;

@@ -258,5 +258,6 @@ export function readDispatchLogs(workspaceId: string, folder: string): ProjectDi
       const { kind: _kind, eventKind, ...log } = record
       return { ...log, id: log.id.slice(dispatchLogPrefix.length), kind: eventKind }
     })
+    .reverse()
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
 }

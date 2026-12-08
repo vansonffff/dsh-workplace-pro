@@ -129,13 +129,14 @@ function getConnection(): DatabaseSync {
 
 function migrateOrchestration(db: DatabaseSync): void {
   const version = db.prepare('PRAGMA user_version')
-  if (Number(version.get()?.user_version) >= 1) return
+  if (Number(version.get()?.user_version) >= 2) return
   const columns = {
     project_identities: {
       lead_mode: "TEXT NOT NULL DEFAULT 'work' CHECK (lead_mode IN ('work', 'lead'))",
       confirm_before_dispatch: 'INTEGER NOT NULL DEFAULT 1 CHECK (confirm_before_dispatch IN (0, 1))',
       auto_callback: 'INTEGER NOT NULL DEFAULT 1 CHECK (auto_callback IN (0, 1))',
       default_routes: 'TEXT',
+      max_concurrency: 'INTEGER NOT NULL DEFAULT 2 CHECK (max_concurrency BETWEEN 1 AND 5)',
     },
     project_work: {
       dispatch_kind: "TEXT CHECK (dispatch_kind IN ('session', 'subagent', 'manual'))",
@@ -160,7 +161,7 @@ function migrateOrchestration(db: DatabaseSync): void {
       ON project_work(json_extract(data, '$.callbackRequestId'), json_extract(data, '$.sessionId')) WHERE callback_pending = 1;
       CREATE INDEX IF NOT EXISTS project_callback_queued
       ON project_work(json_extract(data, '$.parentMainSessionId')) WHERE json_extract(data, '$.callbackQueued') = 1;`)
-    db.exec('PRAGMA user_version = 1')
+    db.exec('PRAGMA user_version = 2')
     db.exec('COMMIT')
   } catch (error) {
     db.exec('ROLLBACK')
@@ -292,14 +293,16 @@ export function projectIdentity(workspaceId: string, folder: string): string {
 }
 
 export function readProjectOrchestration(workspaceId: string, folder: string): ProjectOrchestration {
-  const row = getConnection().prepare(`SELECT lead_mode, confirm_before_dispatch, auto_callback, default_routes
+  const row = getConnection().prepare(`SELECT lead_mode, confirm_before_dispatch, auto_callback, default_routes, max_concurrency
     FROM project_identities WHERE workspace_id = ? AND folder = ?`).get(workspaceId, folder) as {
-      lead_mode: ProjectOrchestration['leadMode']; confirm_before_dispatch: number; auto_callback: number; default_routes: string | null
+      lead_mode: ProjectOrchestration['leadMode']; confirm_before_dispatch: number; auto_callback: number
+      default_routes: string | null; max_concurrency: number | null
     } | undefined
   return {
     leadMode: row?.lead_mode ?? 'work',
     confirmBeforeDispatch: row?.confirm_before_dispatch !== 0,
     autoCallback: row?.auto_callback !== 0,
+    maxConcurrency: row?.max_concurrency ?? 2,
     ...(row?.default_routes ? { defaultRoutes: JSON.parse(row.default_routes) } : {}),
   }
 }
@@ -317,9 +320,11 @@ export function saveProjectOrchestration(workspaceId: string, folder: string, in
   const id = projectIdentity(workspaceId, folder)
   getConnection().prepare(`UPDATE project_identities SET lead_mode = coalesce(?, lead_mode),
     confirm_before_dispatch = coalesce(?, confirm_before_dispatch), auto_callback = coalesce(?, auto_callback),
+    max_concurrency = coalesce(?, max_concurrency),
     default_routes = CASE WHEN ? THEN ? ELSE default_routes END WHERE id = ?`).run(
     input.leadMode ?? null, input.confirmBeforeDispatch === undefined ? null : Number(input.confirmBeforeDispatch),
-    input.autoCallback === undefined ? null : Number(input.autoCallback), Number(input.defaultRoutes !== undefined),
+    input.autoCallback === undefined ? null : Number(input.autoCallback),
+    input.maxConcurrency === undefined ? null : input.maxConcurrency, Number(input.defaultRoutes !== undefined),
     input.defaultRoutes ? JSON.stringify(input.defaultRoutes) : null, id,
   )
   return readProjectOrchestration(workspaceId, folder)

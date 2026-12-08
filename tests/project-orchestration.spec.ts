@@ -147,7 +147,7 @@ describe('项目主会话编排', () => {
     const defaultRoutes = { longTask: { provider: 'agy-runtime', model: 'gemini', reasoningEffort: 'high' } }
     expect((await api('POST', '', { workspaceId: 'workspace', path: root, action: 'configure-orchestration',
       leadMode: 'lead', confirmBeforeDispatch: false, autoCallback: false, defaultRoutes })).body).toEqual({
-      orchestration: { leadMode: 'lead', confirmBeforeDispatch: false, autoCallback: false, defaultRoutes },
+      orchestration: { leadMode: 'lead', confirmBeforeDispatch: false, autoCallback: false, maxConcurrency: 2, defaultRoutes },
     })
     expect((await api('POST', '', { workspaceId: 'workspace', path: root, action: 'configure-orchestration', autoCallback: 'false' })).status).toBe(400)
     closeDirsDb()
@@ -156,7 +156,7 @@ describe('项目主会话编排', () => {
       leadMode: 'lead', confirmBeforeDispatch: false, autoCallback: false, defaultRoutes,
     })
     expect((await board.change('workspace', root, { action: 'configure-orchestration', defaultRoutes: null })).orchestration)
-      .toEqual({ leadMode: 'lead', confirmBeforeDispatch: false, autoCallback: false })
+      .toEqual({ leadMode: 'lead', confirmBeforeDispatch: false, autoCallback: false, maxConcurrency: 2 })
   })
 
   it('主会话可切模式与立即拆解，子会话没有编排协议', async () => {
