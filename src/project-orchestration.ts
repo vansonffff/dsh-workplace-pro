@@ -25,7 +25,7 @@ export function steerProjectAgent(agent: Agent, context: string, prompt: string)
 }
 
 export function projectModeCommands(board: ProjectBoardHost): CommandDefinition[] {
-  return (['work', 'lead'] as const).map((mode: ProjectLeadMode) => ({
+  return [...(['work', 'lead'] as const).map((mode: ProjectLeadMode): CommandDefinition => ({
     name: mode,
     description: mode === 'lead' ? '切到任务拆解与分配模式，可附上要拆解的任务。' : '切回一般工作模式。',
     ...(mode === 'lead' ? { input: { hint: '可选：要拆解的任务' } } : {}),
@@ -58,7 +58,24 @@ export function projectModeCommands(board: ProjectBoardHost): CommandDefinition[
         return { kind: 'error', text: error instanceof Error ? error.message : String(error) }
       }
     },
-  }))
+  })), {
+    name: 'handoff',
+    description: '将当前会话的核心内容交接到同项目新会话，可附补充说明。',
+    input: { hint: '可选：补充给新会话的交接要求' },
+    async handler({ agent, rawInput, signal }) {
+      try {
+        signal.throwIfAborted()
+        const result = await board.handoffFromAgent(agent, rawInput.trim())
+        return {
+          kind: 'success',
+          text: `已交接为新会话「${result.title}」（ID：${result.sessionId}）`
+            + (result.handoffFile === undefined ? '' : `，交接纪要：${result.handoffFile}`),
+        }
+      } catch (error) {
+        return { kind: 'error', text: error instanceof Error ? error.message : String(error) }
+      }
+    },
+  }]
 }
 
 export type RuntimeCatalogSummary = { provider: string; models: string[] }

@@ -57,6 +57,7 @@ export function mountDirsHttp(ctx: Context, store: DirsStore, registry: Workspac
       const result = await dirsApi(store, registry, request.method ?? 'GET', `${url.pathname}${url.search}`, body, {
         projectBoard,
         createFolderSession: folderSessionCreator(ctx),
+        handoffSession: input => projectBoard.handoffSession(input),
         // cwd 来源是宿主已加载的会话，不接受客户端自行声明权限根。
         sessionCwds: () => ctx.sessions.list().map(session => session.header.cwd).filter((cwd): cwd is string => typeof cwd === 'string'),
       })

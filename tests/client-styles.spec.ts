@@ -142,6 +142,51 @@ describe('项目面板设计体系', () => {
     expect(block).not.toContain('font-size')
   })
 
+  /** Phase 1A：双列面板头部保持 macOS 红绿灯净空，工具条/空态按计划规格。 */
+  it('双列会话的头部、每栏工具条与空白新建态按规格落 token', () => {
+    const text = css()
+    /** One rule body by exact selector, whitespace-normalized for comparison. */
+    const rule = (selector: string): string => {
+      const start = text.indexOf(`${selector} {`)
+      expect(start, `缺少 ${selector} 规则`).toBeGreaterThanOrEqual(0)
+      const body = text.slice(start + selector.length, text.indexOf('}', start))
+      return body.replace(/\s+/g, '')
+    }
+    // 头部：一级标题栏尺寸不动（红绿灯净空 + 60px 起 + L2 描边）。
+    const header = rule('.dsh-cxp-split-header')
+    expect(header).toContain('min-height:60px')
+    expect(header).toContain('var(--dsh-frame-leading-clearance,0px)')
+    expect(header).toContain('var(--dsw-alias-border-l2)')
+    expect(header).toContain('display:flex')
+    expect(rule('.dsh-cxp-split-header h2')).toContain('font-size:20px')
+    // 每栏工具条：一横排，gap 6px。
+    const toolbar = rule('.dsh-cxp-split-toolbar')
+    expect(toolbar).toContain('display:flex')
+    expect(toolbar).toContain('gap:6px')
+    // 会话下拉吃掉剩余宽度，控件高度统一 28px。
+    const select = rule('.dsh-cxp-split-select')
+    expect(select).toContain('flex:1')
+    expect(select).toContain('min-width:0')
+    expect(select).toContain('height:28px')
+    expect(select).toContain('font-size:13px')
+    expect(select).toContain('border-radius:8px')
+    const action = rule('.dsh-cxp-split-action')
+    expect(action).toContain('height:28px')
+    expect(action).toContain('padding:08px')
+    expect(action).toContain('border-radius:8px')
+    expect(action).toContain('font-size:12px')
+    const icon = rule('.dsh-cxp-split-icon-btn')
+    expect(icon).toContain('width:28px')
+    expect(icon).toContain('height:28px')
+    expect(icon).toContain('border-radius:8px')
+    // 空白新建态：居中引导，不画卡片、不叠阴影。
+    const empty = rule('.dsh-cxp-split-empty')
+    expect(empty).toContain('display:flex')
+    expect(empty).toContain('text-align:center')
+    expect(empty).not.toContain('box-shadow')
+    expect(rule('.dsh-cxp-split-empty-actions')).toContain('display:flex')
+  })
+
   /** 2.0 §3.3 / §29：普通控件不得一律 44–60px。 */
   it('不再把 44px 当作通用控件高度', () => {
     const text = css()

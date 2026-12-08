@@ -17,6 +17,8 @@ import { ProjectDidaSync, DIDA_UNAVAILABLE } from './project-dida-sync.ts'
 import { claimProjectCallback, listAllProjectLeads, queuedProjectCallbacks, readLocatedProjectWork, readProjectOrchestration, saveProjectOrchestration, takeQueuedProjectCallback } from './dirs-config.ts'
 import type { ProjectLeadMode, ProjectModelRoute, ProjectOrchestration, ProjectOrchestrationChange } from './project-board-types.ts'
 import { callbackContext, collectProjectArtifacts, delegationBrief, expectedProjectArtifacts, orchestrationPrompt, steerProjectAgent, type RuntimeCatalogSummary } from './project-orchestration.ts'
+import { buildSessionHandoffPacket, handoffDraftPrompt, saveHandoffMarkdown } from './session-handoff.ts'
+import type { HandoffMessageLike, SessionHandoffRequest, SessionHandoffResult } from './session-handoff.ts'
 
 type Workspace = ReturnType<WorkspaceRegistryFace['list']>[number]
 type Route = ProjectModelRoute
@@ -233,6 +235,101 @@ export class ProjectBoardHost {
     const settings = readProjectOrchestration(lead.workspaceId, lead.folder)
     if (settings.leadMode === 'lead') this.refreshRuntimeCatalog(false)
     return orchestrationPrompt(settings, lead.strictRoles, this.cachedRuntimes)
+  }
+
+  /** 源会话的消息列表；宿主无会话服务或读取失败时安全回退为空列表。 */
+  private sessionMessages(sessionId: string): HandoffMessageLike[] {
+    interface SessionFace { deriveMessages(): unknown }
+    try {
+      const holder = this.ctx as unknown as {
+        sessions?: { get(id: string): SessionFace | undefined }
+        get?(name: string): unknown
+      }
+      const store = holder.sessions ?? (typeof holder.get === 'function'
+        ? holder.get('sessions') as { get(id: string): SessionFace | undefined } | undefined
+        : undefined)
+      const derived = store?.get(sessionId)?.deriveMessages()
+      return Array.isArray(derived) ? derived as HandoffMessageLike[] : []
+    } catch { return [] }
+  }
+
+  /** 当前会话所在的项目文件夹（single 模式固定为根项目）。 */
+  private async handoffTarget(agent: Agent): Promise<{ workspace: Workspace; folder: string; directory: string; project: string }> {
+    const sessionId = agent.session.id
+    const workspace = this.registry.list().find(row => row.sessionIds?.includes(sessionId))
+    if (!workspace) throw new DirsStoreError('forbidden', '请在项目内的会话运行此命令。')
+    const mode = workspaceProjectMode(workspace.id)
+    const folder = mode === 'single' ? WORKSPACE_ROOT_FOLDER
+      : [...explicitlyRegisteredFolders(workspace.id), ...projectFoldersWithRecords(workspace.id)]
+        .filter(name => name !== WORKSPACE_ROOT_FOLDER)
+        .find(name => listFolderSessions(workspace.id, name).includes(sessionId))
+    if (folder === undefined) throw new DirsStoreError('forbidden', '当前会话未关联项目目录，请先到项目总览绑定。')
+    const project = await resolveWorkspaceFolder(workspace.path, resolve(workspace.path, folder))
+    if (!project || project.folder !== folder) throw new DirsStoreError('forbidden', '项目目录关联已变化，请先更新项目目录')
+    const cwd = agent.session.header?.cwd
+    const current = typeof cwd === 'string' ? await resolveWorkspaceFolder(workspace.path, cwd).catch(() => undefined) : undefined
+    return { workspace, folder, project: project.path, directory: current?.path ?? project.path }
+  }
+
+  /**
+   * 把源会话的核心内容交接给同项目的新会话：生成纪要、（可选）落盘、
+   * 创建并重命名新会话、（可选）切模型与自动发送交接提示。
+   */
+  async handoffSession(input: SessionHandoffRequest): Promise<SessionHandoffResult> {
+    const workspace = this.workspace(input.workspaceId)
+    if (!workspace.sessionIds?.includes(input.sourceSessionId)) {
+      throw new DirsStoreError('forbidden', '只能交接这个工作区的原生会话')
+    }
+    const project = await resolveWorkspaceFolder(workspace.path, resolve(workspace.path, input.folder))
+    if (!project || project.folder !== input.folder) throw new DirsStoreError('forbidden', '项目目录关联已变化，请先更新项目目录')
+    const target = await projectDirectory(workspace, input.directory)
+    const controller = this.controller()
+    const workingDirectory = this.ctx.get('workingDirectory') as { set(agent: Agent, path: string): Promise<string> } | undefined
+    if (typeof controller?.create !== 'function' || typeof workingDirectory?.set !== 'function') {
+      throw new DirsStoreError('invalid', '宿主未提供创建项目会话的接口')
+    }
+    const packet = await buildSessionHandoffPacket(this.sessionMessages(input.sourceSessionId), {
+      projectPath: project.path,
+      sessionId: input.sourceSessionId,
+      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(input.note === undefined ? {} : { note: input.note }),
+    })
+    const handoffFile = input.saveFile === false ? undefined : await saveHandoffMarkdown(project.path, packet.markdown)
+    const draftPrompt = handoffDraftPrompt(handoffFile, packet.markdown, input.note)
+    const title = `交接 · ${packet.title}`.slice(0, 120)
+    const signal = new AbortController().signal
+    const created = await controller.create({ workspaceId: workspace.id, sessionId: crypto.randomUUID() })
+    const sessionId = created.sessionId
+    const resolved = await controller.resolveAgent(sessionId)
+    if ('error' in resolved) throw new DirsStoreError('conflict', '宿主无法打开交接后的新会话')
+    await workingDirectory.set(resolved.agent, target.path)
+    if (!(workspaceProjectMode(workspace.id) === 'single' && project.folder === WORKSPACE_ROOT_FOLDER)
+      && !bindFolderSession(workspace.id, project.folder, sessionId)) {
+      throw new DirsStoreError('conflict', '新会话已关联其他目录，请先解除原关联')
+    }
+    if (typeof controller.rename === 'function') await controller.rename({ sessionId, title }).catch(() => undefined)
+    if (input.route !== undefined) {
+      const route = await this.resolveDelegatedRoute(controller, input.route)
+      await this.selectDelegatedModel(controller, resolved.agent, route, signal)
+    }
+    if (input.autoSend) {
+      await controller.prompt({
+        sessionId, requestId: 'workplace-handoff-' + crypto.randomUUID(),
+        content: [{ type: 'text', text: draftPrompt }],
+      }, signal)
+    }
+    activity(projectIdentity(workspace.id, project.folder), 'task', `交接会话 · ${title}`, sessionId)
+    return { sessionId, title, draftPrompt, ...(handoffFile === undefined ? {} : { handoffFile }) }
+  }
+
+  /** `/handoff` 命令入口：按当前会话所在项目发起交接。 */
+  async handoffFromAgent(agent: Agent, rawInput = ''): Promise<SessionHandoffResult> {
+    const { workspace, folder, directory } = await this.handoffTarget(agent)
+    const note = rawInput.trim()
+    return this.handoffSession({
+      workspaceId: workspace.id, folder, directory, sourceSessionId: agent.session.id,
+      ...(note === '' ? {} : { note }), saveFile: true, autoSend: false,
+    })
   }
 
   private delegatedRequest(message: UserMessage): string | undefined {

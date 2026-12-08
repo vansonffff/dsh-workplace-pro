@@ -1547,6 +1547,66 @@ button.dsh-cxp-work-entry:hover .dsh-cxp-work-entry-title { text-decoration: und
   height: 100%;
   min-width: 0;
 }
+.dsh-cxp-handoff-modal {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-elevation-modal, 0 12px 32px rgba(0, 0, 0, 0.16));
+}
+.dsh-cxp-handoff-title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+}
+.dsh-cxp-handoff-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-cxp-handoff-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-cxp-handoff-field input[type="text"],
+.dsh-cxp-handoff-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
+}
+.dsh-cxp-handoff-field textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+.dsh-cxp-handoff-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error, #d93025);
+}
+.dsh-cxp-handoff-actions {
+  justify-content: flex-end;
+  gap: 8px;
+}
 /* 文件夹会话：单一标题区分隔线，正文与控件共享 16px 主布局线。 */
 [data-dsh-codex-project-tab] .dsh-cxp-folder-sessions {
   display: flex;

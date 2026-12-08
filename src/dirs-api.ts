@@ -74,6 +74,7 @@ import { fencedProjectTarget, resolveWorkspaceFolder } from './project-fence.ts'
 import { pickLevel, pickRoots } from './pick-browse.ts'
 import { searchProjectFiles } from './project-search.ts'
 import type { ProjectBoardHost } from './project-board-host.ts'
+import type { SessionHandoffRequest, SessionHandoffResult } from './session-handoff.ts'
 
 /**
  * One API response: HTTP status plus a JSON body, optionally a raw byte
@@ -126,8 +127,32 @@ export interface DirsApiAuthority {
   projectBoard?: Pick<ProjectBoardHost, 'read' | 'change' | 'detail' | 'calendarTargets' | 'leadsSummary'>
   sessionCwds?: () => readonly string[]
   createFolderSession?: (workspaceId: string, path: string) => Promise<string>
+  /** 把源会话核心内容交接给同项目的新会话。 */
+  handoffSession?: (input: SessionHandoffRequest) => Promise<SessionHandoffResult>
   /** 仅供宿主/测试注入，绝不读取 HTTP JSON 内的 opener。 */
   openPath?: PathOpener
+}
+
+/** 解析可选的模型路由字段（provider/model 必填，effort 可选）。 */
+function optionalRoute(value: unknown): SessionHandoffRequest['route'] {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'object' || Array.isArray(value)) throw new DirsStoreError('invalid', '无效的模型路由')
+  const record = value as Record<string, unknown>
+  const reasoningEffort = typeof record.reasoningEffort === 'string' && record.reasoningEffort.trim() !== ''
+    ? record.reasoningEffort.trim() : undefined
+  return {
+    provider: requireString(record, 'provider'),
+    model: typeof record.model === 'string' ? record.model : '',
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+  }
+}
+
+/** 解析可选的布尔开关。 */
+function optionalBoolean(record: Record<string, unknown>, key: string): boolean | undefined {
+  const value = record[key]
+  if (value === undefined) return undefined
+  if (typeof value !== 'boolean') throw new DirsStoreError('invalid', `${key} 须为布尔值`)
+  return value
 }
 
 /** A fenced project target: the canonical cwd plus its writable roots. */
@@ -298,6 +323,38 @@ export async function dirsApi(
         if (mode === 'single') throw new DirsStoreError('invalid', '会话按原生工作区自动归入根项目')
         unbindFolderSession(workspaceId, folder, requireString(fields, 'sessionId'))
         return ok({ ids: sessions() })
+      }
+      if (action === 'handoff-session') {
+        const handoff = authority.handoffSession
+        if (handoff === undefined) return json(503, { ok: false, error: '宿主未提供会话交接接口' })
+        const sourceSessionId = requireString(fields, 'sourceSessionId')
+        if (!members().has(sourceSessionId)) throw new DirsStoreError('forbidden', '只能交接这个工作区的原生会话')
+        const note = typeof fields.note === 'string' && fields.note.trim() !== '' ? fields.note.trim() : undefined
+        const title = typeof fields.title === 'string' && fields.title.trim() !== '' ? fields.title.trim() : undefined
+        const route = optionalRoute(fields.route)
+        const saveFile = optionalBoolean(fields, 'saveFile')
+        const autoSend = optionalBoolean(fields, 'autoSend')
+        let result: SessionHandoffResult
+        try {
+          result = await handoff({
+            workspaceId, folder, directory, sourceSessionId,
+            ...(title === undefined ? {} : { title }),
+            ...(route === undefined ? {} : { route }),
+            ...(note === undefined ? {} : { note }),
+            ...(saveFile === undefined ? {} : { saveFile }),
+            ...(autoSend === undefined ? {} : { autoSend }),
+          })
+        } catch (error) {
+          if (error instanceof DirsStoreError) throw error
+          return json(409, { ok: false, error: error instanceof Error ? error.message : String(error) })
+        }
+        if (mode !== 'single' && !bindFolderSession(workspaceId, folder, result.sessionId)) {
+          return json(409, { ok: false, error: '该会话已关联其他目录，请先解除原关联' })
+        }
+        return ok({
+          ids: sessions(), sessionId: result.sessionId, title: result.title, draftPrompt: result.draftPrompt,
+          ...(result.handoffFile === undefined ? {} : { handoffFile: result.handoffFile }),
+        })
       }
       if (action !== 'create' && action !== 'bind') throw new DirsStoreError('invalid', '未知会话操作')
       let sessionId: string

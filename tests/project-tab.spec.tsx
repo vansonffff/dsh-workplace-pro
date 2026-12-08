@@ -527,6 +527,45 @@ describe('ProjectTab', () => {
     expect(openSession).toHaveBeenCalledWith('s3')
   })
 
+  it('只有一条会话时「双窗查看」仍然可点，把单条列表交给双列面板', async () => {
+    const path = ROOT_A + '\\src'
+    const listing: ProjectListing = {
+      path: ROOT_A,
+      entries: [{ name: 'src', path, isDir: true, hidden: false, isSymlink: false, broken: false }],
+      truncated: false,
+    }
+    const { api } = fakeApi(PROJECT, { [ROOT_A]: listing })
+    // Phase 1A：门槛从「至少两条」放宽到「至少一条」——右栏可以是空白新建态。
+    api.folderSessions = vi.fn(async () => ({ ids: ['s-single'], canCreate: false }))
+    const state = { items: [{ workspaceId: 'w1', path: ROOT_A, title: 'proj', sessionIds: ['s-single'] }] }
+    const openSession = vi.fn()
+    const openSplit = vi.fn()
+    const workspaceList = {
+      state,
+      getSnapshot() { return this.state },
+      subscribe() { return () => {} },
+    }
+    const navigation: FolderSessionNavigation = {
+      workspaceList,
+      useSessions: select => select({ byId: { 's-single': { displayTitle: '当前工作' } } }),
+      openSession,
+      openSplit,
+    }
+    const { tab } = await renderTab(api, fakeCtx().ctx, ROOT_A, 's-single', () => 'w1', navigation)
+    await act(async () => { rowByText(tab, 'proj (主)').click() })
+    await act(async () => {
+      rowByText(tab, 'src').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 20 }))
+    })
+    const action = [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')]
+      .find(node => node.textContent?.trim() === '文件夹会话')
+    expect(action).toBeDefined()
+    await act(async () => { action!.click() })
+    const splitButton = tab.querySelector<HTMLElement>('[aria-label="双窗查看"]')
+    expect(splitButton, '单会话时「双窗查看」仍然渲染').not.toBeNull()
+    await act(async () => { splitButton!.click() })
+    expect(openSplit).toHaveBeenCalledWith('w1', path, [{ id: 's-single', title: '当前工作' }], 's-single')
+  })
+
   it('shows folder sessions for a nested working directory when its workspace arrives', async () => {
     const path = `${ROOT_A}\\case`
     const { api } = fakeApi(null)

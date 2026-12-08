@@ -8,7 +8,7 @@
 
 import { DIRS_API_BASE, PLUGIN_API_BASE } from '../api-paths.ts'
 import type { EnvironmentSnapshot, EnvironmentTestResult, EnvironmentTestTarget } from '../environment-probe.ts'
-import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectLeadMode, ProjectOrchestration, ProjectWorkbench } from '../project-board-types.ts'
+import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectLeadMode, ProjectModelRoute, ProjectOrchestration, ProjectWorkbench } from '../project-board-types.ts'
 import { notifyProjectLeadsChanged } from './lead-session-mark.tsx'
 
 /** A failed dirs call: HTTP status plus the host's error message. */
@@ -89,11 +89,30 @@ export interface UploadFile {
 export type FolderSessionChange =
   | { action: 'create'; handoffFile?: string }
   | { action: 'bind' | 'unbind'; sessionId: string }
+  /**
+   * 跨会话交接：宿主把源会话的核心内容整理成交接纪要，在同项目里建一条新会话；
+   * `autoSend` 为假时只返回 `draftPrompt`，由 Web 端预填草稿。
+   */
+  | {
+    action: 'handoff-session'
+    sourceSessionId: string
+    title?: string
+    route?: ProjectModelRoute
+    note?: string
+    saveFile?: boolean
+    autoSend?: boolean
+  }
 
 /** The dirs API surface. */
 export interface SpacesApi {
   folderSessions(workspaceId: string, path: string): Promise<{ ids: string[]; canCreate: boolean; implicitMembers?: boolean }>
-  changeFolderSession(workspaceId: string, path: string, change: FolderSessionChange): Promise<{ ids: string[]; sessionId?: string; handoffFile?: string }>
+  changeFolderSession(workspaceId: string, path: string, change: FolderSessionChange): Promise<{
+    ids: string[]
+    sessionId?: string
+    title?: string
+    draftPrompt?: string
+    handoffFile?: string
+  }>
 
   /** One workspace's additional dirs. */
   getDirs(workspaceId: string): Promise<string[]>

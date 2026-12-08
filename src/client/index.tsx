@@ -231,9 +231,33 @@ export function apply(ctx: Context): void {
         openSession(target: string | NonNullable<ProjectTask['child']>): void
       } | undefined
       const sessionIndex = probeService(ctx, 'sessions') as { list?: SessionIndexList } | undefined
-      /** 会话标题，新会话尚未进入投影时退化为「新对话」。 */
       const sessionTitle = (id: string): string =>
         sessionIndex?.list?.getSnapshot().byId[id]?.displayTitle?.trim() || '新对话'
+      type DraftInput = {
+        requestDraftInitialization(binding: unknown, options: { prompt: string; whenDraftExists: 'keep' }): 'applied' | 'preserved' | 'blocked'
+      }
+      /**
+       * 把一段提示预填进某个原生会话的草稿：宿主的 composer 只认「会话绑定」，
+       * 所以先 `retain` 这个会话、写入后再释放。宿主缺任一能力时安全跳过。
+       * @returns 草稿是否真的写进去了（缺失能力或宿主拒绝时为 false）。
+       */
+      const fillDraftPrompt = (sessionId: string, prompt: string): boolean => {
+        const sessionService = probeService(ctx, 'sessions') as SplitSessionService | undefined
+        const input = (probeService(ctx, 'conversation') as { input?: DraftInput } | undefined)?.input
+        if (typeof sessionService?.retain !== 'function' || typeof input?.requestDraftInitialization !== 'function') return false
+        const reference = sessionService.retain(sessionId, { source: 'workplaceFolderHandoff' })
+        try {
+          void reference.ready.catch(() => {})
+          return input.requestDraftInitialization(reference.binding, { prompt, whenDraftExists: 'keep' }) === 'applied'
+        } finally {
+          reference.release()
+        }
+      }
+      /** 预填草稿并切到该会话：交接弹窗不「立即发送」时的落点。 */
+      const openDraftPrompt = (sessionId: string, prompt: string): void => {
+        fillDraftPrompt(sessionId, prompt)
+        uiWorkspace?.openSession(sessionId)
+      }
       /** 工作区自己的会话（工作区右键「双列会话」的候选）。 */
       const workspaceSessions = (workspaceId: string): { id: string; title: string }[] =>
         (ctx.workspaces.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)?.sessionIds ?? [])
@@ -242,7 +266,7 @@ export function apply(ctx: Context): void {
       if (slots !== undefined) mount('文件夹会话双列', () => {
         const sessionService = probeService(ctx, 'sessions') as SplitSessionService | undefined
         if (typeof layoutService?.selectPanel !== 'function' || typeof sessionService?.retain !== 'function') return
-        split = mountFolderSplit(slots, layoutService, sessionService, {
+        const actions: SplitPanelActions = {
           // 新对话：与项目工作台「新建会话」同一条宿主路由，成功后挂到本栏。
           async createSession(workspaceId, path) {
             const created = await projectApi.change(workspaceId, path, { action: 'new-session' })
@@ -252,7 +276,17 @@ export function apply(ctx: Context): void {
           },
           // 全屏：把这一栏的会话交回产品的主会话视图。
           openSingle: uiWorkspace === undefined ? undefined : id => uiWorkspace.openSession(id),
-        })
+          // 交接到对侧：在当前目录以原会话为源新建会话，预填交接草稿后挂到对侧栏。
+          async handoffToPane(sourceSessionId, workspaceId, path) {
+            const created = await api.changeFolderSession(workspaceId, path, {
+              action: 'handoff-session', sourceSessionId, saveFile: false, autoSend: false,
+            })
+            if (created.sessionId === undefined) throw new Error('原生会话已创建，但未能返回会话标识')
+            if (created.draftPrompt) fillDraftPrompt(created.sessionId, created.draftPrompt)
+            return { id: created.sessionId, title: created.title ?? sessionTitle(created.sessionId) }
+          },
+        }
+        split = mountFolderSplit(slots, layoutService, sessionService, actions)
         return () => { split?.dispose(); split = undefined }
       })
       if (slots !== undefined) mount('工作区总览', () => {
@@ -268,6 +302,19 @@ export function apply(ctx: Context): void {
           openChild: child => { cancelPreview(); uiWorkspace.openSession(child) },
           async unlinkSession(workspaceId, path, sessionId) {
             await api.changeFolderSession(workspaceId, path, { action: 'unbind', sessionId })
+          },
+          async handoffSession(workspaceId, path, input) {
+            const created = await api.changeFolderSession(workspaceId, path, { action: 'handoff-session', ...input })
+            if (created.sessionId === undefined) throw new Error('原生会话已创建，但未能返回会话标识')
+            cancelPreview()
+            if (!input.autoSend && created.draftPrompt) openDraftPrompt(created.sessionId, created.draftPrompt)
+            else uiWorkspace.openSession(created.sessionId)
+            return {
+              sessionId: created.sessionId,
+              title: created.title,
+              draftPrompt: created.draftPrompt,
+              handoffFile: created.handoffFile,
+            }
           },
           cancelPreview,
           renderFiles: (workspace, project, openPath) => project.projectId && createElement(WorkbenchFiles, {

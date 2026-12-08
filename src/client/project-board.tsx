@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button, IconCompareSplitOutlineRegular, IconEllipsisOutlineRegular, IconFlatListOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ProjectBoardChange, ProjectBoardFolder, ProjectBoardSnapshot, ProjectTask, ProjectTaskState, ProjectWorkbench } from '../project-board-types.ts'
+import type { ProjectBoardChange, ProjectBoardFolder, ProjectBoardSnapshot, ProjectModelRoute, ProjectTask, ProjectTaskState, ProjectWorkbench } from '../project-board-types.ts'
 import { WORKSPACE_ROOT_FOLDER, projectTaskSyncKey } from '../project-board-types.ts'
 import type { createProjectBoardApi } from './api.ts'
 import type { ClientSlotRegistration, ClientSlotsService, ClientWorkspacesService, ClientWorkspaceView } from './context.ts'
@@ -46,6 +46,15 @@ interface Services {
   /** 一级入口：直接以项目会话列表唤起双列面板（`secondaryId` 可强制指定右栏）。 */
   openSplit?(workspaceId: string, path: string, sessions: { id: string; title: string }[], currentId: string,
     options?: { secondaryId?: string | null }): void
+  /** 跨会话交接：把源会话交接成同项目的新会话（弹窗提交，草稿与打开由宿主侧接管）。 */
+  handoffSession?(workspaceId: string, path: string, input: {
+    sourceSessionId: string
+    title?: string
+    route?: ProjectModelRoute
+    note?: string
+    saveFile?: boolean
+    autoSend?: boolean
+  }): Promise<{ sessionId: string; title?: string; draftPrompt?: string; handoffFile?: string }>
 }
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error) }
@@ -114,6 +123,102 @@ function ProjectPageTabs({ page, busy, onChange }: { page: ProjectPage; busy: bo
       data-animated={indicator.animated ? 'true' : undefined}
       style={{ transform: `translateX(${indicator.left}px)`, width: `${indicator.width}px` }} />}
   </nav>
+}
+
+/** 模型选项的取值编码：`provider + NUL + model`，避免两个字段互相包含时撞车。 */
+const routeKey = (provider: string, model: string): string => `${provider}\u0000${model}`
+
+/**
+ * 交接弹窗：新会话标题 + 目标模型 + 补充说明 + 「保存纪要」「立即发送」两个开关。
+ *
+ * 提交只走 `services.handoffSession`（宿主生成纪要、建会话、可选切模型）；
+ * 不勾「立即发送」时宿主只返回 `draftPrompt`，由调用方预填到新会话草稿里。
+ * 模型清单在打开时按需再读一次带 models 的快照——项目总览的常驻轮询不带模型，
+ * 免得每 3 秒多背一份模型表。
+ */
+function HandoffModal({ api, workspaceId, folder, path, source, handoff, close, done }: {
+  api: Services['api']
+  workspaceId: string
+  folder: string
+  path: string
+  source: { id: string; title: string }
+  handoff: NonNullable<Services['handoffSession']>
+  close(): void
+  done(): void
+}): ReactNode {
+  const [title, setTitle] = useState(() => `交接 · ${source.title}`.slice(0, 120))
+  const [models, setModels] = useState<ProjectBoardSnapshot['models']>()
+  const [route, setRoute] = useState('')
+  const [note, setNote] = useState('')
+  const [saveFile, setSaveFile] = useState(true)
+  const [autoSend, setAutoSend] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const titleField = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    let active = true
+    void api.read(workspaceId, folder, true).then(snapshot => {
+      if (active) setModels(snapshot.models)
+    }, () => { if (active) setModels([]) })
+    return () => { active = false }
+  }, [api, workspaceId, folder])
+  useEffect(() => { titleField.current?.focus() }, [])
+  const chosen = models?.find(item => routeKey(item.provider, item.model) === route)
+  const submit = async (): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      await handoff(workspaceId, path, {
+        sourceSessionId: source.id,
+        ...(title.trim() === '' ? {} : { title: title.trim() }),
+        ...(chosen === undefined ? {} : {
+          route: {
+            provider: chosen.provider, model: chosen.model,
+            ...(chosen.defaultEffort ? { reasoningEffort: chosen.defaultEffort } : {}),
+          },
+        }),
+        ...(note.trim() === '' ? {} : { note: note.trim() }),
+        saveFile, autoSend,
+      })
+      done()
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally { setBusy(false) }
+  }
+  return <form className="dsh-cxp-handoff-modal" aria-label="交接会话" aria-busy={busy || undefined}
+    onSubmit={event => { event.preventDefault(); void submit() }}>
+    <h3 className="dsh-cxp-handoff-title">交接会话</h3>
+    <p className="dsh-cxp-handoff-note">把「{source.title}」的核心内容整理成交接纪要，交给同项目的新会话继续。</p>
+    <div className="dsh-cxp-handoff-field">新会话标题
+      <input ref={titleField} type="text" aria-label="新会话标题" value={title} maxLength={120} disabled={busy}
+        placeholder="交接 · 原会话标题" onChange={event => setTitle(event.target.value)} />
+    </div>
+    <div className="dsh-cxp-handoff-field">目标模型
+      <Select className="dsh-cxp-board-select" listClassName="dsh-cxp-board-options" aria-label="目标模型"
+        value={route} disabled={busy || models === undefined}
+        onChange={(event: { target: { value: string } }) => setRoute(event.target.value)}>
+        <option value="">沿用当前会话模型</option>
+        {(models ?? []).map(item => <option key={routeKey(item.provider, item.model)}
+          value={routeKey(item.provider, item.model)} title={item.label}>
+          {item.providerLabel ?? item.provider} · {item.label}
+        </option>)}
+      </Select>
+    </div>
+    <div className="dsh-cxp-handoff-field">补充说明
+      <textarea aria-label="补充说明" rows={3} value={note} disabled={busy}
+        placeholder="可选：交接重点、下一步要求" onChange={event => setNote(event.target.value)} />
+    </div>
+    <label className="dsh-cxp-board-check"><input type="checkbox" checked={saveFile} disabled={busy}
+      onChange={event => setSaveFile(event.target.checked)} />同时保存交接纪要到 Agents/过程稿/</label>
+    <label className="dsh-cxp-board-check"><input type="checkbox" checked={autoSend} disabled={busy}
+      onChange={event => setAutoSend(event.target.checked)} />创建后立即发送（否则预填草稿）</label>
+    {error !== undefined && <p role="alert" className="dsh-cxp-handoff-error">{error}</p>}
+    <div className="dsh-cxp-board-actions dsh-cxp-handoff-actions">
+      <Button type="button" variant="ghost" disabled={busy} onClick={close}>取消</Button>
+      <Button type="submit" variant="primary" disabled={busy}>{busy ? '正在创建…' : '创建新会话'}</Button>
+    </div>
+  </form>
 }
 
 function ProjectBoard({ services, navigation }: { services: Services; navigation: OverviewNavigation }): ReactNode {
@@ -194,6 +299,8 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   const [editor, setEditor] = useState<ProjectEditor>()
   const [syncing, setSyncing] = useState<{ id: string; title: string; date?: string; item: 'task' | 'event'; teamRoot?: string }>()
   const [candidate, setCandidate] = useState('')
+  /** 交接弹窗的源会话；`undefined` 即关闭。 */
+  const [handoffSource, setHandoffSource] = useState<{ id: string; title: string }>()
   const [registerOpen, setRegisterOpen] = useState(false)
   const registerForm = useRef<HTMLFormElement>(null)
   const [taskFilter, setTaskFilter] = useState<ProjectTaskState | 'all'>('all')
@@ -449,6 +556,10 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
     const left = lead !== undefined && lead !== id ? lead : current.members.find(member => member !== id)
     openSplitPanel(left ?? id, { secondaryId: left === undefined ? null : id })
   }
+  /** 交接：打开弹窗（宿主没接交接或目录待关联时不提供入口）。 */
+  const startHandoff = services.handoffSession === undefined || current.missing
+    ? undefined
+    : (id: string) => { setHandoffSource({ id, title: sessionName(id) }) }
   const splitButton = services.openSplit !== undefined && current.members.length > 0 &&
     <Button type="button" variant="outline" size="sm" className="dsh-cxp-board-split"
       icon={<IconCompareSplitOutlineRegular size={14} />} disabled={busy}
@@ -538,6 +649,13 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
           <WorkbenchEditor key={`${projectId}:${editor.id}`} editor={editor} members={current.members} sessionName={sessionName}
             busy={busy} onSave={action => void change(action)} onClose={() => setEditor(undefined)} />
         </div>}
+        {handoffSource && services.handoffSession && <div className="dsh-cxp-work-modal-backdrop"
+          onClick={event => { if (event.target === event.currentTarget) setHandoffSource(undefined) }}>
+          <HandoffModal key={`${projectId}:${handoffSource.id}`} api={api} workspaceId={workspaceId}
+            folder={currentFolder} path={current.path} source={handoffSource} handoff={services.handoffSession}
+            close={() => setHandoffSource(undefined)}
+            done={() => { setHandoffSource(undefined); setReload(value => value + 1) }} />
+        </div>}
         {mode && <div className="dsh-cxp-work-modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) { setMode(undefined); setActionError(undefined); formTrigger.current?.focus() } }}>
           <form ref={form} className="dsh-cxp-board-form dsh-cxp-work-modal-card" aria-label={mode === 'reattach' ? '重新关联目录' : mode === 'bind' ? '关联会话' : '配置主会话'} onSubmit={event => {
           event.preventDefault()
@@ -593,6 +711,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
             ? id => void change({ action: 'unlink', sessionId: id }) : undefined}
           sessionName={sessionName} openSession={openSession} openTask={openTask}
           compareSession={services.openSplit !== undefined ? compareSession : undefined}
+          handoffSession={startHandoff}
           acceptTask={task => void change({ action: 'state', id: task.id, state: 'done', revision: task.revision, teamRoot: task.teamRoot })}
           changePage={changePage} editTask={editTask} canUpdateTask={canUpdateTask} editEvent={editEvent}
           editReview={() => { setMode(undefined); setSyncing(undefined); setEditor({ kind: 'review', id: crypto.randomUUID() }) }}
