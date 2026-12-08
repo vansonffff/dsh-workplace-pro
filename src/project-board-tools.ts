@@ -1,10 +1,17 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { findProjectLead } from './dirs-config.ts'
 import type { ProjectBoardHost } from './project-board-host.ts'
 import { assessDelegationBrief } from './profile/delegation-brief.js'
 
 const freeDelegation = new Set(['subagent', 'subagent_fork', 'spawn_teammate', 'workflow'])
+
+/** 双向通信工具都要求调用方是某个项目会话；没有会话身份时直接拒绝。 */
+function callingAgent(exec: { agent?: Agent }, where: string): Agent {
+  if (!exec.agent) throw new Error(where)
+  return exec.agent
+}
 
 export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost): () => void {
   const unregister = ctx.tools.register(defineTool({
@@ -19,6 +26,7 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
       reasoningEffort: { type: 'string', description: 'Optional reasoning effort accepted by the chosen provider and model.' },
       expectedArtifacts: { type: 'array', items: { type: 'string' }, description: 'Expected project-relative deliverable paths. Use one path per entry.' },
       session_id: { type: 'string', description: 'Optional Session id of another ordinary conversation already bound to this project. Omit to create a fresh conversation. When no provider is supplied, retain its current model.' },
+      run_id: { type: 'string', description: 'Optional orchestration run/batch id.' },
     },
     output: {
       schema: {
@@ -29,11 +37,12 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
           provider: { type: 'string' },
           model: { type: 'string' },
           reasoningEffort: { type: 'string' },
+          runId: { type: 'string' },
         },
       },
       render: (_args, result) => {
         const route = [result.provider, result.model, result.reasoningEffort].filter(Boolean).join(' / ')
-        return [{ type: 'text', text: `已交办至项目会话 ${result.sessionId}${route ? `（执行模型：${route}）` : ''}。任务完成后将自动回流摘要与产出文件，也可从项目总览继续此会话。` }]
+        return [{ type: 'text', text: `已交办至项目会话 ${result.sessionId}${route ? `（执行模型：${route}）` : ''}${result.runId ? `，批次 ${result.runId}` : ''}。任务完成后将自动回流摘要与产出文件，也可从项目总览继续此会话。` }]
       },
     },
     async execute(args, exec) {
@@ -48,12 +57,177 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
       if (args.model !== undefined && (!model || !provider)) throw new Error('指定 model 时须同时提供有效的 provider')
       if (args.reasoningEffort !== undefined && (!reasoningEffort || !provider)) throw new Error('指定 reasoningEffort 时须同时提供有效的 provider')
       if ([provider, model, reasoningEffort].some(value => (value?.length ?? 0) > 128)) throw new Error('请指定有效的 Runtime、模型与推理强度')
+      const runId = args.run_id?.trim()
+      if (args.run_id !== undefined && (!runId || runId.length > 64)) throw new Error('请指定有效的批次标识（run_id）')
       const route = provider ? { provider, model: model ?? '', reasoningEffort } : undefined
       return board.delegateWithRoute(exec.agent, {
         id: args.task_key, title, brief: args.task, route, targetSessionId: args.session_id, expectedArtifacts: args.expectedArtifacts,
+        ...(runId ? { runId } : {}),
       }, exec.signal)
     },
   }))
+
+  const unregisterSend = ctx.tools.register(defineTool({
+    name: 'project_send',
+    description: 'Append a follow-up instruction to an existing independent project conversation (never starts a new one). Pass the task_key given at delegation time (or its session_id). Use it to refine, extend or re-run work in the same task conversation so its context is preserved.',
+    parameters: {
+      message: { type: 'string', required: true, description: 'The follow-up instruction, written in full.' },
+      task_key: { type: 'string', description: 'Task key of the target project task (as returned by workspace_project_delegate).' },
+      session_id: { type: 'string', description: 'Session id of the target project conversation, when the task key is unknown.' },
+      expectedArtifacts: { type: 'array', items: { type: 'string' }, description: 'Expected project-relative deliverable paths for this follow-up.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          taskId: { type: 'string', required: true },
+          taskKey: { type: 'string', required: true },
+          sessionId: { type: 'string', required: true },
+          runId: { type: 'string', required: true },
+          message: { type: 'string', required: true },
+        },
+      },
+      render: (_args, result) => [{ type: 'text', text: result.message }],
+    },
+    async execute(args, exec) {
+      const agent = callingAgent(exec, '请从项目主会话追问')
+      return board.sendToTask(agent, {
+        message: args.message,
+        ...(args.task_key === undefined ? {} : { taskKey: args.task_key }),
+        ...(args.session_id === undefined ? {} : { sessionId: args.session_id }),
+        ...(args.expectedArtifacts === undefined ? {} : { expectedArtifacts: args.expectedArtifacts }),
+      }, exec.signal)
+    },
+  }))
+
+  const unregisterAsk = ctx.tools.register(defineTool({
+    name: 'project_ask',
+    description: 'Ask the project lead session a question and pause this independent project task until it answers. Use it when project materials conflict, the scope is ambiguous, or the user must decide something: ask instead of guessing. This task moves to "waiting" and you are woken with the answer.',
+    parameters: {
+      question: { type: 'string', required: true, description: 'The concrete question, including the conflicting facts or the decision needed.' },
+      options: { type: 'array', items: { type: 'string' }, description: 'Optional suggested answers for the lead to choose from (at most 12).' },
+      task_key: { type: 'string', description: 'Optional task key of this task; supplied only as a self-check.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          taskId: { type: 'string', required: true },
+          taskKey: { type: 'string', required: true },
+          askId: { type: 'string', required: true },
+          leadSessionId: { type: 'string', required: true },
+          woken: { type: 'boolean', required: true },
+          message: { type: 'string', required: true },
+        },
+      },
+      render: (_args, result) => [{ type: 'text', text: result.message }],
+    },
+    async execute(args, exec) {
+      const agent = callingAgent(exec, '只有项目内的独立任务会话可以提问')
+      return board.askLead(agent, {
+        question: args.question,
+        ...(args.options === undefined ? {} : { options: args.options }),
+        ...(args.task_key === undefined ? {} : { taskKey: args.task_key }),
+      })
+    },
+  }))
+
+  const unregisterReply = ctx.tools.register(defineTool({
+    name: 'project_reply',
+    description: 'Answer a pending question from an independent project conversation (the "子会话提问" wake-up). The answering task is woken and continues; pass ask_id when the wake-up included one, otherwise task_key. Only the project lead session can answer — a child task session cannot answer itself.',
+    parameters: {
+      answer: { type: 'string', required: true, description: 'The answer to send back, with the decision and the reason in one or two sentences.' },
+      ask_id: { type: 'string', description: 'Optional ask id from the wake-up, used to refuse answering a superseded question.' },
+      task_key: { type: 'string', description: 'Optional task key of the asking task. Omit only when the project has exactly one pending question.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          taskId: { type: 'string', required: true },
+          taskKey: { type: 'string', required: true },
+          sessionId: { type: 'string' },
+          woken: { type: 'boolean', required: true },
+          message: { type: 'string', required: true },
+        },
+      },
+      render: (_args, result) => [{ type: 'text', text: result.message }],
+    },
+    async execute(args, exec) {
+      const agent = callingAgent(exec, '请从项目主会话答复子会话提问')
+      return board.replyQuestion(agent, {
+        answer: args.answer,
+        ...(args.ask_id === undefined ? {} : { askId: args.ask_id }),
+        ...(args.task_key === undefined ? {} : { taskKey: args.task_key }),
+      })
+    },
+  }))
+
+  const unregisterStatus = ctx.tools.register(defineTool({
+    name: 'project_status',
+    description: 'Read the orchestration status of this project: every task with its state and execution route, pending questions, and the most recent dispatch/reply log. Use it before re-dispatching or when the user asks what the project tasks are doing.',
+    parameters: {
+      run_id: { type: 'string', description: 'Optional orchestration run/batch id to narrow the snapshot.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          workspaceId: { type: 'string', required: true },
+          folder: { type: 'string', required: true },
+          runId: { type: 'string' },
+          leadSessionId: { type: 'string' },
+          text: { type: 'string', required: true },
+          tasks: {
+            type: 'array',
+            required: true,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                taskId: { type: 'string', required: true },
+                taskKey: { type: 'string', required: true },
+                title: { type: 'string', required: true },
+                state: { type: 'string', required: true },
+                sessionId: { type: 'string' },
+                route: { type: 'string' },
+                runId: { type: 'string' },
+                waiting: { type: 'string' },
+              },
+            },
+          },
+          logs: {
+            type: 'array',
+            required: true,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                id: { type: 'string', required: true },
+                runId: { type: 'string' },
+                taskId: { type: 'string', required: true },
+                kind: { type: 'string', required: true },
+                fromSessionId: { type: 'string', required: true },
+                toSessionId: { type: 'string' },
+                summary: { type: 'string', required: true },
+                createdAt: { type: 'string', required: true },
+              },
+            },
+          },
+        },
+      },
+      render: (_args, result) => [{ type: 'text', text: result.text }],
+    },
+    async execute(args, exec) {
+      const agent = callingAgent(exec, '请从项目会话查询编排状态')
+      return board.orchestrationStatus(agent.session.id, args.run_id)
+    },
+  }))
+
   const unguard = ctx.tools.guard?.(execution => {
     if (!execution.agent || !freeDelegation.has(execution.name)) return undefined
     const id = execution.agent.session.id
@@ -62,5 +236,12 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
       ? '此项目主会话只可通过 workspace_subagent 选择已启用的工作区角色，再使用官方 Team 工具分派任务。'
       : undefined
   })
-  return () => { unguard?.(); unregister() }
+  return () => {
+    unguard?.()
+    unregister()
+    unregisterSend()
+    unregisterAsk()
+    unregisterReply()
+    unregisterStatus()
+  }
 }

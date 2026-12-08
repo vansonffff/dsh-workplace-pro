@@ -5,7 +5,7 @@ import {
   IconRightUpOutlineRegular, IconSearchOutlineRegular, Menu, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { projectTaskSyncKey } from '../project-board-types.ts'
-import type { ProjectSyncResult, ProjectBoardChange, ProjectCalendarEvent, ProjectLeadMode, ProjectTask, ProjectWorkbench } from '../project-board-types.ts'
+import type { ProjectSyncResult, ProjectBoardChange, ProjectCalendarEvent, ProjectLeadMode, ProjectTask, ProjectTaskState, ProjectWorkbench } from '../project-board-types.ts'
 import { formatIcsCalendar } from '../project-ics.ts'
 import type { createProjectBoardApi } from './api.ts'
 import { basename } from './paths.ts'
@@ -46,7 +46,10 @@ const projectDay = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2
 const timeLabel = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const week = ['一', '二', '三', '四', '五', '六', '日']
 const types = { event: '日程', deadline: '期限', task: '任务到期' }
-const taskStates = { todo: '待开始', active: '进行中', review: '待验收', done: '已完成' }
+const taskStates: Record<ProjectTaskState, string> = {
+  todo: '待开始', active: '进行中', waiting: '待答复', review: '待验收',
+  done: '已完成', blocked: '等待前置', interrupted: '已中断', cancelled: '已取消',
+}
 export type AgendaItem = { id: string; title: string; date: string; time?: string; kind: keyof typeof types; basis?: string; teamRoot?: string }
 
 export function today() { return projectDay.format(new Date()) }
@@ -110,6 +113,42 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="dsh-cxp-work-empty">{children}</p>
 }
 
+/**
+ * 「待答复」的子会话提问：正文 + 可选快捷答案 + 行内代答输入。
+ *
+ * 快捷选项只是把答案**填进输入框**（律师可改口），提交仍须按「直接回复」；答复由
+ * 工作台以 `reply-question` 走宿主侧 `replyQuestion`，与主会话用 `project_reply` 答复等价。
+ */
+function QuestionReply({ question, busy, reply }: {
+  question: NonNullable<ProjectTask['pendingQuestion']>
+  busy: boolean
+  reply(answer: string): Promise<boolean> | void
+}) {
+  const [answer, setAnswer] = useState('')
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const value = answer.trim()
+    if (value === '' || busy) return
+    void reply(value)
+  }
+  return <section className="dsh-cxp-work-question" aria-label="待答复的子会话提问">
+    <div className="dsh-cxp-work-question-head">
+      <span className="dsh-cxp-state-pill" data-task-state="waiting">待答复</span>
+      <span className="dsh-cxp-board-meta">{activityTime(question.askedAt)}</span>
+    </div>
+    <p className="dsh-cxp-work-question-text">{question.text}</p>
+    {!!question.options?.length && <div className="dsh-cxp-work-question-options">
+      {question.options.map(option => <button type="button" key={option} disabled={busy}
+        onClick={() => setAnswer(option)}>{option}</button>)}
+    </div>}
+    <form className="dsh-cxp-work-question-reply" onSubmit={submit}>
+      <input aria-label="答复子会话提问" placeholder="直接回复子会话…" value={answer} maxLength={16000} disabled={busy}
+        onChange={event => setAnswer(event.target.value)} />
+      <Button type="submit" size="sm" variant="primary" disabled={busy || answer.trim() === ''}>直接回复</Button>
+    </form>
+  </section>
+}
+
 interface PageProps {
   page: ProjectPage
   detail?: ProjectWorkbench
@@ -140,6 +179,8 @@ interface PageProps {
   openFile?(path: string): void
   openTask?(task: ProjectTask): void
   acceptTask?(task: ProjectTask): void
+  /** 工作台代答的子会话提问（`reply-question`）；宿主没接变更入口时不渲染答复框。 */
+  change?(action: ProjectBoardChange): Promise<boolean> | void
   files: ReactNode
   newEvent: ReactNode
   taskList: ReactNode
@@ -227,11 +268,13 @@ export function WorkbenchPages(props: PageProps) {
         const carrier = task.dispatchKind === 'subagent' || task.child ? '子代理'
           : task.dispatchKind === 'session' || task.source === 'delegated' ? '独立会话' : '手动任务'
         const summary = task.callbackSummary ? stripMarkdown(task.callbackSummary) : undefined
+        const question = task.state === 'waiting' ? task.pendingQuestion : undefined
         return <article key={projectTaskSyncKey(task)} className="dsh-cxp-work-dispatch">
           <div className="dsh-cxp-work-dispatch-row">
             <div className="dsh-cxp-work-dispatch-title">
               <RuntimeIcon provider={task.runtimeProvider} />
               <button type="button" className="dsh-cxp-board-task" onClick={() => visitTask(task)}>{title}</button>
+              {task.runId && <code className="dsh-cxp-run-badge" title={`编排批次 ${task.runId}`}>{task.runId}</code>}
             </div>
             <div className="dsh-cxp-work-dispatch-meta">
               <span className="dsh-cxp-work-carrier">{carrier}</span>
@@ -247,6 +290,15 @@ export function WorkbenchPages(props: PageProps) {
             </div>
           </div>
           {summary && <p className="dsh-cxp-work-callback" title={summary}>{summary}</p>}
+          {question && (props.change
+            ? <QuestionReply key={question.id} question={question} busy={props.busy}
+                reply={answer => props.change?.({ action: 'reply-question', id: task.id, askId: question.id, answer })} />
+            : <section className="dsh-cxp-work-question" aria-label="待答复的子会话提问">
+                <div className="dsh-cxp-work-question-head">
+                  <span className="dsh-cxp-state-pill" data-task-state="waiting">待答复</span>
+                </div>
+                <p className="dsh-cxp-work-question-text">{question.text}</p>
+              </section>)}
           {!!task.artifactsJson?.length && <div className="dsh-cxp-work-artifacts" aria-label="产出文件">
             {task.artifactsJson.map(path => openFile
               ? <button type="button" key={path} className="dsh-cxp-work-file-chip" title={path} onClick={() => openFile(path)}>

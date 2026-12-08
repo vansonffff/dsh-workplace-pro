@@ -484,6 +484,12 @@ export function saveProjectWork<T extends { id: string }>(workspaceId: string, f
   `).run(workspaceId, folder, record.id, JSON.stringify(data), ...values)
 }
 
+/** 删除一条项目工作记录（编排往来日志的保留窗口靠它收敛）。 */
+export function deleteProjectWork(workspaceId: string, folder: string, id: string): void {
+  getConnection().prepare('DELETE FROM project_work WHERE workspace_id = ? AND folder = ? AND id = ?')
+    .run(workspaceId, folder, id)
+}
+
 function locatedWork<T>(row: WorkRow) {
   return { workspaceId: row.workspace_id, folder: row.folder, rowId: row.rowid, record: workRecord<T>(row) }
 }

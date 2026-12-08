@@ -73,7 +73,9 @@ function canUpdateTask(task: ProjectTask) {
   return task.source === 'manual' && !task.implicit && /^[a-zA-Z0-9_-]{8,95}$/.test(task.id)
 }
 function countTasks(tasks: ProjectTask[]): Record<ProjectTaskState, number> {
-  const counts = { todo: 0, active: 0, review: 0, done: 0 }
+  const counts: Record<ProjectTaskState, number> = {
+    todo: 0, active: 0, waiting: 0, review: 0, done: 0, blocked: 0, interrupted: 0, cancelled: 0,
+  }
   for (const task of tasks) if (!task.implicit) counts[task.state]++
   return counts
 }
@@ -709,7 +711,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
           }))}
           configureLead={configureLead} unlinkSession={services.unlinkSession && settings?.mode === 'multiple'
             ? id => void change({ action: 'unlink', sessionId: id }) : undefined}
-          sessionName={sessionName} openSession={openSession} openTask={openTask}
+          sessionName={sessionName} openSession={openSession} openTask={openTask} change={change}
           compareSession={services.openSplit !== undefined ? compareSession : undefined}
           handoffSession={startHandoff}
           acceptTask={task => void change({ action: 'state', id: task.id, state: 'done', revision: task.revision, teamRoot: task.teamRoot })}

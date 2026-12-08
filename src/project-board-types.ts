@@ -29,7 +29,7 @@ export interface WorkspaceProjectSettings {
   candidates: { folder: string; path: string }[]
 }
 
-export type ProjectTaskState = 'todo' | 'active' | 'review' | 'done'
+export type ProjectTaskState = 'todo' | 'active' | 'waiting' | 'review' | 'done' | 'blocked' | 'interrupted' | 'cancelled'
 
 export interface ProjectTask {
   id: string
@@ -54,6 +54,30 @@ export interface ProjectTask {
   parentMainSessionId?: string
   childSessionId?: string
   routeDiagnostic?: string
+  /** 编排批次：同一次派发/追问回合共用的短标识（`run-YYYYMMDD-HHmm`）。 */
+  runId?: string
+  /** 最近一次派发/追问/答复日志的 id（见 `ProjectDispatchLog`）。 */
+  lastDispatchId?: string
+  /** 子会话正在等待主会话（或律师）答复的问题；有值即表示任务处于 `waiting`。 */
+  pendingQuestion?: { id: string; text: string; options?: string[]; askedAt: string }
+  /** 该任务连续失败（派发失败或独立会话异常结束）的次数。 */
+  failureCount?: number
+}
+
+/**
+ * 一次编排往来（派发 / 追问 / 提问 / 答复 / 回执 / 取消）的审计记录。
+ *
+ * 与任务记录同表存放，但以 `kind: 'dispatch-log'` 标记，读任务列表时一律过滤掉。
+ */
+export interface ProjectDispatchLog {
+  id: string
+  runId?: string
+  taskId: string
+  kind: 'delegate' | 'send' | 'ask' | 'reply' | 'callback' | 'cancel'
+  fromSessionId: string
+  toSessionId?: string
+  summary: string
+  createdAt: string
 }
 
 export interface ProjectBoardFolder extends Partial<ProjectOrchestration> {
@@ -143,6 +167,7 @@ export type ProjectBoardChange =
   | { action: 'new-session' }
   | { action: 'enable-team' }
   | { action: 'state'; id: string; state: ProjectTaskState; revision?: number; teamRoot?: string }
+  | { action: 'reply-question'; id: string; askId?: string; answer: string }
   | { action: 'save-task'; id: string; title: string; dueDate?: string; sessionId?: string }
   | { action: 'set-task-due'; id: string; dueDate?: string }
   | { action: 'start-task'; id: string }

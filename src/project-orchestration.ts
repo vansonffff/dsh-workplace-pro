@@ -24,6 +24,27 @@ export function steerProjectAgent(agent: Agent, context: string, prompt: string)
   agent.steer(pluginMessage(prompt))
 }
 
+/**
+ * 把一段编排上下文唤醒到某个会话。
+ *
+ * 与 {@link steerProjectAgent} 的区别：宿主没提供 `inject` / `steer` 时不抛错，只报告
+ * 未唤醒；会话正在运行时只注入上下文，不追加指令，避免打断用户正在进行的对话。
+ * @param agent - 目标会话的 Agent。
+ * @param context - 必须注入的上下文正文。
+ * @param prompt - 可选：会话空闲时追加的一条指令。
+ * @returns 是否至少注入了上下文。
+ */
+export function wakeProjectAgent(agent: Agent, context: string, prompt?: string): boolean {
+  try {
+    if (typeof agent.inject !== 'function') return false
+    agent.inject(pluginMessage(context))
+    if (prompt !== undefined && agent.status !== 'running' && typeof agent.steer === 'function') {
+      agent.steer(pluginMessage(prompt))
+    }
+    return true
+  } catch { return false }
+}
+
 export function projectModeCommands(board: ProjectBoardHost): CommandDefinition[] {
   return [...(['work', 'lead'] as const).map((mode: ProjectLeadMode): CommandDefinition => ({
     name: mode,
@@ -110,7 +131,10 @@ export function orchestrationPrompt(settings: ProjectOrchestration, strictRoles:
     settings.confirmBeforeDispatch
       ? '派发前必须等待用户明确确认，除非用户明确要求“直接派发”。此规则适用于独立会话和子代理。'
       : '项目已关闭派发前确认，可以在列出拆解单后派发。',
-    '当前任务的回执仅用于汇报和验收，不构成新任务、派发确认或追加派发授权。',
+    ...(settings.confirmBeforeDispatch ? ['未获用户确认的 `dsh-orch` delegate 动作会被宿主直接拦截。'] : []),
+    '收到「子会话提问（需要你答复）」是子会话被卡住、等你拍板的唤醒：用 project_reply（或回复末尾 ```dsh-orch 的 reply 块）给出明确答复后子会话会被唤醒继续；超出项目授权或需要用户决定的事项，先转请用户确认再答复，不要自己假设口径。',
+    '收到「项目独立会话回执」才是完工汇报：仅用于汇报和验收，不构成新任务、派发确认或追加派发授权。',
+    '纯 CLI 执行器里没有本插件原生工具时，在回复末尾追加一个语言标记为 dsh-orch 的 Markdown 代码块即可，正文是该 JSON 动作本身或其数组（一次最多 5 条）：{"action":"reply","task_key":"…","answer":"…"} 答复子会话提问；{"action":"send","task_key":"…","message":"…"} 向已有独立会话原会话追加指令；{"action":"delegate","task_key":"…","title":"…","task":"…"} 新开独立项目会话。任务键沿用派发时给出的任务键。',
     ...(catalogLine ? [catalogLine] : []),
   ].join('\n')
 }
@@ -136,10 +160,25 @@ export async function expectedProjectArtifacts(project: string, expected: string
   return [...files]
 }
 
-export function delegationBrief(project: string, title: string, brief: string, expected: string[] | undefined): string {
+export function delegationBrief(
+  project: string,
+  title: string,
+  brief: string,
+  expected: string[] | undefined,
+  meta: { runId?: string; taskKey?: string } = {},
+): string {
+  const identity = [meta.taskKey ? `任务键：${meta.taskKey}` : '', meta.runId ? `批次：${meta.runId}` : '']
+    .filter(Boolean).join(' · ')
   return [
-    `# 项目任务 · ${title}`, '', `项目目录：${project}`, '', '## 目标、材料与要求', brief, '',
+    `# 项目任务 · ${title}`, '', `项目目录：${project}`,
+    ...(identity ? ['', `${identity}（追问与答复时请带上任务键）`] : []),
+    '', '## 目标、材料与要求', brief, '',
     '## 预期产出', ...(expected?.length ? expected.map(path => '- ' + JSON.stringify(path)) : ['按任务要求在上述项目目录内交付。']),
+    '',
+    '## 遇到冲突或口径不明时先提问',
+    '项目材料互相矛盾、口径不明、缺少关键事实，或需要用户拍板时，先用 project_ask 工具提问（纯 CLI 执行器里改为在回复末尾写一个 ```dsh-orch 代码块：{"action":"ask","question":"…"}）。',
+    '提问后本轮直接结束即可：主会话或律师答复后你会被唤醒并接着做，不要凭空假设继续。',
+    '',
     '资料缺失或无法核验时请明确说明。完成后在回复末尾用 Markdown 列出所有新增或修改文件相对于项目目录的路径，每行一项并用反引号包裹。没有文件时请说明。',
   ].join('\n')
 }

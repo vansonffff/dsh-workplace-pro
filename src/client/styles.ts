@@ -1892,6 +1892,91 @@ button.dsh-cxp-work-entry:hover .dsh-cxp-work-entry-title { text-decoration: und
   background: rgba(34, 197, 94, 0.13);
   border-color: transparent;
 }
+/* 待答复是「整条流水线卡在律师身上」的状态，用琥珀色与运行中的蓝区分；色值走警告 Token。 */
+.dsh-cxp-state-pill[data-task-state="waiting"] {
+  color: var(--dsw-alias-state-warning-primary, #b45309);
+  background: color-mix(in srgb, var(--dsw-alias-state-warning-primary, #d97706) 18%, transparent);
+  border-color: transparent;
+}
+.dsh-cxp-state-pill[data-task-state="blocked"],
+.dsh-cxp-state-pill[data-task-state="interrupted"],
+.dsh-cxp-state-pill[data-task-state="cancelled"] {
+  color: var(--board-secondary);
+  background: var(--dsw-alias-bg-layer-2, #f2f3f5);
+  border-color: transparent;
+}
+/* 编排批次徽标：等宽、低调，只做「这几笔是同一回合」的肉眼锚点。 */
+.dsh-cxp-run-badge {
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-family: ui-monospace, monospace;
+}
+.dsh-cxp-work-question {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warning-primary, #d97706) 26%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-warning-primary, #d97706) 7%, transparent);
+}
+.dsh-cxp-work-question-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dsh-cxp-work-question-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dsh-cxp-work-question-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dsh-cxp-work-question-options > button {
+  min-height: 26px;
+  max-width: 100%;
+  padding: 2px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.1));
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.dsh-cxp-work-question-options > button:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.dsh-cxp-work-question-reply {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dsh-cxp-work-question-reply > input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.1));
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+}
 .dsh-cxp-work-file-chip {
   display: inline-flex;
   align-items: center;
