@@ -1,14 +1,15 @@
 import type { ReactNode } from 'react'
 
-/** 16px 单色线框方框 + 节点编排 W 图标，左栏「工作区总览」与工作区右键菜单共用。 */
+/** 16px 单色实心窄栏窗口 + 右下三点节点 W 图标，左栏「工作区总览」与工作区右键菜单共用。 */
 export function OverviewIcon({ size = 16 }: { size?: number } = {}): ReactNode {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect x="1.75" y="2" width="12.5" height="12" rx="2.75" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M4.4 5.75 6.05 10.6 8 6.8 9.95 10.6 11.6 5.75" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="4.4" cy="5.75" r="0.85" fill="currentColor" />
-      <circle cx="8" cy="6.65" r="0.85" fill="currentColor" />
-      <circle cx="11.6" cy="5.75" r="0.85" fill="currentColor" />
+      <rect x="1.5" y="1.75" width="13" height="12.5" rx="2.5" stroke="currentColor" strokeWidth="1.35" />
+      <path d="M1.5 4.25A2.5 2.5 0 0 1 4 1.75h8a2.5 2.5 0 0 1 2.5 2.5H4v10a2.5 2.5 0 0 1-2.5-2.5Z" fill="currentColor" />
+      <path d="M6.15 7.2 7.6 11.55 9.25 8.1 10.9 11.55 12.35 7.2" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="6.15" cy="7.2" r="0.72" fill="currentColor" />
+      <circle cx="9.25" cy="8.0" r="0.72" fill="currentColor" />
+      <circle cx="12.35" cy="7.2" r="0.72" fill="currentColor" />
     </svg>
   )
 }
