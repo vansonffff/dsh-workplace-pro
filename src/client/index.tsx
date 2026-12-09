@@ -2,7 +2,7 @@ import type { FolderSessionNavigation } from './folder-sessions.tsx'
 import { mountFolderSplit, type SplitLayout, type SplitPanelActions, type SplitSessionService } from './folder-session-split.tsx'
 import { mountProjectBoard, projectForPath } from './project-board.tsx'
 import { mountLeadSessionMark } from './lead-session-mark.tsx'
-import { OverviewIcon } from './overview-icon.tsx'
+import { OverviewIcon, SplitViewIcon } from './overview-icon.tsx'
 import { createProjectBoardApi, type ProjectFileScope } from './api.ts'
 import type { ProjectTask } from '../project-board-types.ts'
 /**
@@ -369,6 +369,11 @@ export function apply(ctx: Context): void {
           (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.overview' }, () => createElement(OverviewIcon)),
         ) ?? (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.overview' }, () => createElement(OverviewIcon)),
       )
+      if (split && slots !== undefined) mount('双列会话右键图标', () =>
+        (slots as any).inject?.('contextMenu.icon', () =>
+          (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.split' }, () => createElement(SplitViewIcon)),
+        ) ?? (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.split' }, () => createElement(SplitViewIcon)),
+      )
       if (overview) mount('原生工作区总览菜单', () => {
         const menus = probeService(ctx, 'contextMenus') as WorkspaceMenuService | undefined
         if (menus === undefined) return
@@ -390,7 +395,7 @@ export function apply(ctx: Context): void {
             const records = workspaceSessions(workspaceId)
             const [first] = records
             if (first === undefined) return []
-            return [{ id: 'workspace-split', label: '双列会话', run: () => split?.show(workspaceId, path, records, first.id) }]
+            return [{ id: 'workspace-split', label: '双列会话', icon: { key: 'dsh-workplace-pro.split' }, run: () => split?.show(workspaceId, path, records, first.id) }]
           },
         })
         return () => { offOverview(); offSplit?.() }

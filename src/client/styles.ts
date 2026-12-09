@@ -1506,7 +1506,8 @@ button.dsh-wp-work-entry:hover .dsh-wp-work-entry-title { text-decoration: under
   line-height: 18px;
 }
 /* 「会话」页每行的「右栏对照」：紧凑次级动作，不与主按钮抢视觉重量。 */
-.dsh-wp-work-compare {
+.dsh-wp-work-compare,
+.dsh-wp-work-handoff {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -1522,8 +1523,14 @@ button.dsh-wp-work-entry:hover .dsh-wp-work-entry-title { text-decoration: under
   white-space: nowrap;
   cursor: pointer;
 }
-.dsh-wp-work-compare:hover {
+.dsh-wp-work-compare:hover:not(:disabled),
+.dsh-wp-work-handoff:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover);
+}
+.dsh-wp-work-compare:disabled,
+.dsh-wp-work-handoff:disabled {
+  opacity: 0.48;
+  cursor: default;
 }
 .dsh-wp-split-select:hover {
   background: var(--dsw-alias-interactive-bg-hover);
