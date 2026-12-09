@@ -9,7 +9,7 @@ export declare const GUIDE_LINKS: {
     readonly codex: "https://github.com/openai/codex";
     readonly agy: "";
     readonly workbuddy: "";
-    readonly runtimeBridge: "";
+    readonly runtimeBridge: "https://github.com/vansonffff/dsh-runtime-bridge";
     readonly didaMcp: "https://dida365.com";
 };
 /** 路径中段截断：保留家目录缩写/盘符前缀与末尾两段；完整路径走 title 与键盘聚焦展开。 */

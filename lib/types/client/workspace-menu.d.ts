@@ -2,13 +2,13 @@ import type { createProjectBoardApi, SpacesApi } from './api.ts';
 import type { ClientWorkspaceView, ClientWorkspacesService } from './context.ts';
 import { type ProfileBridge } from './workspace-dialog.tsx';
 /** The injected block's identity (idempotent per-popup injection). */
-export declare const MENU_ACTIONS_SELECTOR = "[data-dsh-codex-project-menu-actions]";
+export declare const MENU_ACTIONS_SELECTOR = "[data-dsh-workplace-menu-actions]";
 /** The 管理工作区 row (kept for tests and direct queries). */
-export declare const MENU_MANAGE_SELECTOR = "[data-dsh-codex-project-menu-manage]";
+export declare const MENU_MANAGE_SELECTOR = "[data-dsh-workplace-menu-manage]";
 /** The 打开本地目录 row. */
-export declare const MENU_OPEN_DIRECTORY_SELECTOR = "[data-dsh-codex-project-menu-open-directory]";
+export declare const MENU_OPEN_DIRECTORY_SELECTOR = "[data-dsh-workplace-menu-open-directory]";
 /** The dialog host's identity (one dialog at a time). */
-export declare const DIALOG_SELECTOR = "[data-dsh-codex-project-dialog]";
+export declare const DIALOG_SELECTOR = "[data-dsh-workplace-dialog]";
 /**
  * Mount the 「…」 menu injection (打开本地目录 + 管理工作区) and its manage
  * dialog.

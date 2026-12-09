@@ -32,7 +32,8 @@ describe('本地时区工具', () => {
     const zone = resolveSystemTimeZone()
     expect(zone.length).toBeGreaterThan(0)
     const instant = new Date('2026-12-07T00:00:00Z')
-    expect(offsetMinutesAt(instant, zone)).toBe(-instant.getTimezoneOffset())
+    // Subtract from zero so the expected UTC offset is +0 rather than -0.
+    expect(offsetMinutesAt(instant, zone)).toBe(0 - instant.getTimezoneOffset())
     expect(localDateTime('2026-12-07').timeZone).toBe(zone)
   })
 })

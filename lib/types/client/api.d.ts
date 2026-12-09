@@ -1,12 +1,13 @@
 /**
  * Client-side spaces API: the fetch face over the host's
- * `/codex-project/api` routes (same-origin GUI, loopback-fenced host side).
+ * `/workplace-pro/api/project` routes (`DIRS_API_BASE`; same-origin GUI,
+ * loopback-fenced host side).
  * Every call throws {@link SpacesApiError} with the server's error message
  * on a non-2xx response.
  * @module dsh-workplace-pro/client/api
  */
 import type { EnvironmentSnapshot, EnvironmentTestResult, EnvironmentTestTarget } from '../environment-probe.ts';
-import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectLeadMode, ProjectOrchestration, ProjectWorkbench } from '../project-board-types.ts';
+import type { ProjectBoardChange, ProjectBoardSnapshot, ProjectLeadMode, ProjectModelRoute, ProjectOrchestration, ProjectWorkbench } from '../project-board-types.ts';
 /** A failed dirs call: HTTP status plus the host's error message. */
 export declare class SpacesApiError extends Error {
     readonly status: number;
@@ -75,6 +76,19 @@ export type FolderSessionChange = {
 } | {
     action: 'bind' | 'unbind';
     sessionId: string;
+}
+/**
+ * 跨会话交接：宿主把源会话的核心内容整理成交接纪要，在同项目里建一条新会话；
+ * `autoSend` 为假时只返回 `draftPrompt`，由 Web 端预填草稿。
+ */
+ | {
+    action: 'handoff-session';
+    sourceSessionId: string;
+    title?: string;
+    route?: ProjectModelRoute;
+    note?: string;
+    saveFile?: boolean;
+    autoSend?: boolean;
 };
 /** The dirs API surface. */
 export interface SpacesApi {
@@ -86,6 +100,8 @@ export interface SpacesApi {
     changeFolderSession(workspaceId: string, path: string, change: FolderSessionChange): Promise<{
         ids: string[];
         sessionId?: string;
+        title?: string;
+        draftPrompt?: string;
         handoffFile?: string;
     }>;
     /** One workspace's additional dirs. */

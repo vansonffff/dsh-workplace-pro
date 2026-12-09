@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import type { ProjectBoardFolder, ProjectTask } from '../project-board-types.ts';
+import type { ProjectBoardFolder, ProjectModelRoute, ProjectTask } from '../project-board-types.ts';
 import type { createProjectBoardApi } from './api.ts';
 import type { ClientSlotsService, ClientWorkspacesService, ClientWorkspaceView } from './context.ts';
 import type { SplitLayout } from './folder-session-split.tsx';
@@ -31,6 +31,27 @@ interface Services {
     renderFiles?(workspace: ClientWorkspaceView, project: ProjectBoardFolder, openFile: (path: string) => void): ReactNode;
     cancelPreview?(): void;
     manageWorkspace?(workspace: ClientWorkspaceView, returnFocus?: HTMLElement): void;
+    /** 一级入口：直接以项目会话列表唤起双列面板（`secondaryId` 可强制指定右栏）。 */
+    openSplit?(workspaceId: string, path: string, sessions: {
+        id: string;
+        title: string;
+    }[], currentId: string, options?: {
+        secondaryId?: string | null;
+    }): void;
+    /** 跨会话交接：把源会话交接成同项目的新会话（弹窗提交，草稿与打开由宿主侧接管）。 */
+    handoffSession?(workspaceId: string, path: string, input: {
+        sourceSessionId: string;
+        title?: string;
+        route?: ProjectModelRoute;
+        note?: string;
+        saveFile?: boolean;
+        autoSend?: boolean;
+    }): Promise<{
+        sessionId: string;
+        title?: string;
+        draftPrompt?: string;
+        handoffFile?: string;
+    }>;
 }
 export declare function projectForPath(folders: ProjectBoardFolder[], path: string): ProjectBoardFolder | undefined;
 export declare function mountProjectBoard(slots: ClientSlotsService, layout: SplitLayout, services: Services): {

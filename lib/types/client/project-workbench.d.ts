@@ -47,6 +47,10 @@ interface PageProps {
     busy: boolean;
     sessionName(id: string): string;
     openSession(id: string): void;
+    /** 「右栏对照」：以该会话作右栏直接开双列；宿主没接双列时不渲染该动作。 */
+    compareSession?(id: string): void;
+    /** 「交接」：把该会话交接成同项目的新会话（弹窗）；宿主没接交接时不渲染该动作。 */
+    handoffSession?(id: string): void;
     changePage(page: ProjectPage): void;
     editTask(task?: ProjectTask): void;
     canUpdateTask(task: ProjectTask): boolean;
@@ -56,6 +60,8 @@ interface PageProps {
     openFile?(path: string): void;
     openTask?(task: ProjectTask): void;
     acceptTask?(task: ProjectTask): void;
+    /** 工作台代答的子会话提问（`reply-question`）；宿主没接变更入口时不渲染答复框。 */
+    change?(action: ProjectBoardChange): Promise<boolean> | void;
     files: ReactNode;
     newEvent: ReactNode;
     taskList: ReactNode;
