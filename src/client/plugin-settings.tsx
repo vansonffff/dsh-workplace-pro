@@ -24,7 +24,7 @@ export const GUIDE_LINKS = {
   codex: 'https://github.com/openai/codex',
   agy: '',
   workbuddy: '',
-  runtimeBridge: '',
+  runtimeBridge: 'https://github.com/vansonffff/dsh-runtime-bridge',
   didaMcp: 'https://dida365.com',
 } as const
 
