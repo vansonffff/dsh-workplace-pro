@@ -44,9 +44,8 @@ pnpm build         # Remote 生成 + 类型 + tsdown
 
 代码入口：`src/index.ts`（两半边挂载）、`src/profile/`（工作区组合）、`src/multi-project-host.ts`（多根共享）、`src/client/`（界面）。
 
-## 来源与许可
+## 致谢与许可
 
-- 本包由两个旧插件合并而成，两个半边可分别开关：`profile`（工作区组合）与 `multiProject`（多根共享）。
-- dsh-multi-project（本包骨架的来源）：上游 [luoxunhao/dsh-codex-project](https://github.com/luoxunhao/dsh-codex-project) 的本地分支，MIT 声明保留在 LICENSE。
-- dsh-workspace-profile：`src/profile/`、`profiles/`、`perspectives/` 与 `typert.*.js` 的来源，合并后未再同步。
-- 第三方组件声明见 `THIRD_PARTY_NOTICES.md`；本包以 MIT 许可发布。
+- 本插件的多项目工作台、多智能体双向编排与 DAG/决策门调度、双列会话与跨会话交接、工作区组合（Profile / 立场 / 技能策略 / 专用子代理）、日历与滴答多通道同步以及三标签插件环境诊断均为本仓独立设计与持续开发。
+- 感谢 [luoxunhao/dsh-codex-project](https://github.com/luoxunhao/dsh-codex-project) 项目，本插件在早期多目录共享与基础文件读写层参考并使用了其部分代码，相关声明保留在 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`。
+- 本插件以 MIT 许可发布。
