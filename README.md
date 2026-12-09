@@ -46,6 +46,8 @@ pnpm build         # Remote 生成 + 类型 + tsdown
 
 ## 致谢与许可
 
-- 本插件的多项目工作台、多智能体双向编排与 DAG/决策门调度、双列会话与跨会话交接、工作区组合（Profile / 立场 / 技能策略 / 专用子代理）、日历与滴答多通道同步以及三标签插件环境诊断均为本仓独立设计与持续开发。
-- 感谢 [luoxunhao/dsh-codex-project](https://github.com/luoxunhao/dsh-codex-project) 项目，本插件在早期多目录共享与基础文件读写层参考并使用了其部分代码，相关声明保留在 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`。
-- 本插件以 MIT 许可发布。
+- Workplace Pro 由工作区配置与多目录共享两部分合并演进，在此基础上加入多项目工作台、双列会话、跨会话交接与智能体编排。除下列逐项列明的沿用与改编外，本仓代码均自行编写并持续维护。
+- 工作台的项目组织与多会话并行交互参考了 [Orca](https://github.com/stablyai/orca) 的产品思路，只借鉴交互设计，未使用其代码。
+- 多目录共享与基础文件读写沿用了 [dsh-codex-project](https://github.com/luoxunhao/dsh-codex-project) 的部分代码；其版权与 MIT 许可声明保留在本仓 `LICENSE`。
+- 项目日历的月视图计算改编自 [LegalWork](https://github.com/eigenweltlabs/legalwork/tree/59e43b70f1ee2fd04a4e9260a56f72fe438e7542) v0.3.22（`59e43b7`）的 `calendar-format.ts`；其版权与 MIT 许可声明见[第三方代码声明](THIRD_PARTY_NOTICES.md)。
+- 本插件以 MIT 许可发布。构建产物中内联的第三方组件、上述上游代码的版权声明与许可正文，统一见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
