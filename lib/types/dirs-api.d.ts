@@ -1,6 +1,7 @@
 import { type PathOpener } from './open-path.ts';
 import type { DirsStore, WorkspaceRegistryFace } from './dirs-store.ts';
 import type { ProjectBoardHost } from './project-board-host.ts';
+import type { SessionHandoffRequest, SessionHandoffResult } from './session-handoff.ts';
 /**
  * One API response: HTTP status plus a JSON body, optionally a raw byte
  * payload (the /file route) with its content type and extra headers.
@@ -19,6 +20,8 @@ export interface DirsApiAuthority {
     projectBoard?: Pick<ProjectBoardHost, 'read' | 'change' | 'detail' | 'calendarTargets' | 'leadsSummary'>;
     sessionCwds?: () => readonly string[];
     createFolderSession?: (workspaceId: string, path: string) => Promise<string>;
+    /** 把源会话核心内容交接给同项目的新会话。 */
+    handoffSession?: (input: SessionHandoffRequest) => Promise<SessionHandoffResult>;
     /** 仅供宿主/测试注入，绝不读取 HTTP JSON 内的 opener。 */
     openPath?: PathOpener;
 }
@@ -39,7 +42,7 @@ export declare function readProjectFileRaw(path: string, download?: boolean): Pr
  * @param registry - the host workspace registry (path resolution for anchoring).
  * @param method - the HTTP method (uppercased).
  * @param pathname - the request path INCLUDING any query
- *   (`/codex-project/api/dirs?workspaceId=<id>`).
+ *   (`/workplace-pro/api/project/dirs?workspaceId=<id>`).
  * @param body - the parsed JSON body (PUT).
  * @returns the response.
  */

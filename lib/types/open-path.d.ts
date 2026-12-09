@@ -2,7 +2,7 @@
  * 用系统默认程序 / 文件管理器打开 — the host-side native action behind the
  * tree's row menu (文件行：用默认程序打开；目录行：用文件管理器打开) and the
  * workspace menu's 打开本地目录 row. Runs as a plugin-owned route
- * (`POST /codex-project/api/open-directory` — the route NAME is kept for
+ * (`POST /workplace-pro/api/project/open-directory` — the route NAME is kept for
  * contract compatibility; it now accepts files as well as directories) that
  * hands the path to the OS directly.
  * Deliberately NOT `workspaces.openPath`: that method is the chat-side

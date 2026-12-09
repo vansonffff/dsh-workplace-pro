@@ -7,8 +7,12 @@
  * outside every record, or whose owning record has no dirs, keep the core
  * single-workspace behavior.
  *
- * Records live in a SQLite database at `$DSH_CODEX_PROJECT_CONFIG` when set,
- * else `~/.dsh-codex-project/dirs.db`. SQLite commits a config update in one
+ * Records live in a SQLite database at `$DSH_WORKPLACE_PRO_CONFIG` (or the
+ * pre-rename `$DSH_CODEX_PROJECT_CONFIG`) when set, else
+ * `~/.dsh-workplace-pro/dirs.db`. A one-way, non-destructive copy from the
+ * pre-rename `~/.dsh-codex-project/dirs.db` runs on first use when the new file
+ * does not exist yet (see {@link migrateLegacyDirsDb}: the old file is never
+ * deleted). SQLite commits a config update in one
  * transactional write — it never depends on the temp-file + rename swap that
  * Windows can fail with EPERM when the target is briefly locked. A single
  * `workspaces` table holds one row per directory record; `dirs` is stored as JSON text
@@ -47,10 +51,32 @@ export interface WorkspaceMatch {
     /** Configured dirs that no longer exist (skipped, never failing). */
     missingDirs: string[];
 }
-/** The default data file location (`~/.dsh-codex-project/dirs.db`). */
+/** The default data file location (`~/.dsh-workplace-pro/dirs.db`). */
 export declare const DEFAULT_DIRS_CONFIG_PATH: string;
-/** The data file path: `$DSH_CODEX_PROJECT_CONFIG`, else the default. */
+/**
+ * The pre-rename data file (`~/.dsh-codex-project/dirs.db`). Read-only source
+ * for the one-way copy in {@link migrateLegacyDirsDb} — never written or
+ * deleted by this plugin.
+ */
+export declare const LEGACY_DIRS_CONFIG_PATH: string;
+/**
+ * The data file path: `$DSH_WORKPLACE_PRO_CONFIG` (or the pre-rename
+ * `$DSH_CODEX_PROJECT_CONFIG`) when set, else the default.
+ */
 export declare function dirsConfigPath(): string;
+/**
+ * Copy the pre-rename database into the default location, once.
+ *
+ * Runs ONLY when no environment override is in effect (`dirsConfigPath()` is
+ * the default), the target does not exist yet and the legacy file does. The
+ * legacy file (and its `-wal` / `-shm` sidecars) is copied, never moved or
+ * deleted: an older DSH install sharing the same home directory keeps working.
+ * Idempotent — a second call sees the target and returns `false`.
+ * @param targetPath - destination database (default: the default data file).
+ * @param legacyPath - source database (default: the pre-rename data file).
+ * @returns whether the copy happened.
+ */
+export declare function migrateLegacyDirsDb(targetPath?: string, legacyPath?: string): boolean;
 /** Close the open handle (idempotent). Tests call this before removing a DB. */
 export declare function closeDirsDb(): void;
 /** Whether the resolved DB path currently has an open handle. */
@@ -116,6 +142,8 @@ export declare function readProjectRoleKeys(workspaceId: string, folder: string)
 export declare function saveProjectWork<T extends {
     id: string;
 }>(workspaceId: string, folder: string, record: T): void;
+/** 删除一条项目工作记录（编排往来日志的保留窗口靠它收敛）。 */
+export declare function deleteProjectWork(workspaceId: string, folder: string, id: string): void;
 export declare function claimProjectCallback<T>(sessionId: string, requestId: string, summary: string): {
     workspaceId: string;
     folder: string;
