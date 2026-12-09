@@ -4,7 +4,7 @@
 
 ## dsh-codex-project
 
-多目录共享与基础文件读写沿用了 dsh-codex-project 的部分代码。其版权与 MIT 许可全文见本仓 [LICENSE](LICENSE)，该文件即为上游许可原文，未作改动。
+多目录共享与基础文件读写沿用了 dsh-codex-project 的部分代码。本仓 [LICENSE](LICENSE) 保留上游版权声明原文（`Copyright (c) 2026 dsh-codex-project contributors`），并在其下并列本仓自有版权行；MIT 许可正文未作改动，两方共用同一份文本。
 
 ## LegalWork
 
