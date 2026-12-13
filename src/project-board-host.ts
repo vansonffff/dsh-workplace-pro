@@ -105,7 +105,11 @@ interface SessionController {
   rename(input: { sessionId: string; title: string }): Promise<unknown>
   selectModel(input: Route & { sessionId: string }): Promise<unknown>
   prompt(input: { sessionId: string; requestId: string; content: [{ type: 'text'; text: string }] }, signal: AbortSignal): Promise<unknown>
-  modelCatalog(): Promise<{
+  cancel?(input: { sessionId: string }): unknown
+}
+
+interface ModelController {
+  catalog(): Promise<{
     groups: {
       id: string
       name?: string
@@ -308,12 +312,16 @@ export class ProjectBoardHost {
 
   private controller(): SessionController | undefined { return this.ctx.get('sessionController') as SessionController | undefined }
 
+  private modelController(): ModelController | undefined {
+    return this.ctx.get('modelController') as ModelController | undefined
+  }
+
   private refreshRuntimeCatalog(force = false): void {
-    const controller = this.controller()
-    if (typeof controller?.modelCatalog !== 'function') return
+    const controller = this.modelController()
+    if (typeof controller?.catalog !== 'function') return
     const now = Date.now()
     if (!force && (this.catalogLoading || (this.cachedRuntimes.length > 0 && now - this.catalogRefreshAt < 30_000))) return
-    this.catalogLoading = controller.modelCatalog().then(catalog => {
+    this.catalogLoading = controller.catalog().then(catalog => {
       if (this.disposed) return
       this.cachedRuntimes = (catalog?.groups ?? [])
         .map(group => ({ provider: group.id, models: group.models.map(item => item.id).filter(Boolean) }))
@@ -429,7 +437,7 @@ export class ProjectBoardHost {
     }
     if (typeof controller.rename === 'function') await controller.rename({ sessionId, title }).catch(() => undefined)
     if (input.route !== undefined) {
-      const route = await this.resolveDelegatedRoute(controller, input.route)
+      const route = await this.resolveDelegatedRoute(input.route)
       await this.selectDelegatedModel(controller, resolved.agent, route, signal)
     }
     if (input.autoSend) {
@@ -629,10 +637,9 @@ export class ProjectBoardHost {
   private async cancelStoredTask(workspaceId: string, folder: string, stored: TaskRecord): Promise<TaskRecord> {
     const sessionId = stored.sessionId
     if (sessionId !== undefined) {
-      const controller = this.controller() as (SessionController & { abort?(id: string): unknown }) | undefined
-      const hostAbort = controller?.abort
-      if (typeof hostAbort === 'function') {
-        try { await hostAbort.call(controller, sessionId) } catch { /* 宿主中断失败不影响落库 */ }
+      const controller = this.controller()
+      if (typeof controller?.cancel === 'function') {
+        try { await controller.cancel({ sessionId }) } catch { /* 宿主中断失败不影响落库 */ }
       } else {
         const agent = await this.agentOf(sessionId).catch(() => undefined)
         const agentAbort = (agent as unknown as { abort?(): unknown } | undefined)?.abort
@@ -1004,7 +1011,8 @@ export class ProjectBoardHost {
       else settings.archived.push(result)
     }
     const controller = this.controller()
-    const catalog = includeModels && typeof controller?.modelCatalog === 'function' ? await controller.modelCatalog().catch(() => undefined) : undefined
+    const models = this.modelController()
+    const catalog = includeModels ? await models?.catalog().catch(() => undefined) : undefined
     return {
       folders,
       settings,
@@ -1678,10 +1686,8 @@ export class ProjectBoardHost {
     return result
   }
 
-  private async resolveDelegatedRoute(controller: SessionController, route: Route): Promise<Route> {
-    const catalog = typeof controller.modelCatalog === 'function'
-      ? await controller.modelCatalog().catch(() => undefined)
-      : undefined
+  private async resolveDelegatedRoute(route: Route): Promise<Route> {
+    const catalog = await this.modelController()?.catalog().catch(() => undefined)
     const groups = (catalog?.groups ?? [])
       .map(group => ({ provider: group.id, models: group.models.map(item => item.id).filter(Boolean) }))
       .filter(group => group.provider && group.models.length > 0)
@@ -1781,7 +1787,7 @@ export class ProjectBoardHost {
       }
     }
     signal.throwIfAborted()
-    const resolvedRoute = input.brief && input.route ? await this.resolveDelegatedRoute(controller, input.route) : undefined
+    const resolvedRoute = input.brief && input.route ? await this.resolveDelegatedRoute(input.route) : undefined
     const save = (task = record) => saveProjectWork(workspace.id, target.folder, task)
     const latest = () => readProjectWork<TaskRecord>(workspace.id, target.folder).find(task => task.id === recordId) ?? record
     const wasReserved = record.sessionId !== undefined

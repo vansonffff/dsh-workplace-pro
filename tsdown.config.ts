@@ -25,24 +25,16 @@ const CLIENT_EXTERNALS = [
   'react/jsx-runtime',
   'react-dom',
   'react-dom/client',
-  'cordis',
-  '@deepseek-ai/dsh-client-ui-slots',
-  '@deepseek-ai/dsh-client-ui-primitives',
+  '@deepseek-ai/dsh-client-ui-slots/client',
+  '@deepseek-ai/dsh-client-ui-primitives/client',
 ]
 
 /** A rolldown plugin as tsdown's config accepts it. */
 type BuildPlugin = NonNullable<UserConfig['plugins']>
 
-/**
- * Runtime packages the host bundles must NOT inline: their classes and
- * errors must stay the host's module singletons (instanceof identity across
- * the plugin boundary), and the windows-acl package drags in the koffi
- * native loader. Everything else inlines.
- */
-function neverBundle(...packages: string[]): UserConfig['deps'] {
-  return {
-    neverBundle: (id: string) => packages.some((name) => id === name || id.startsWith(`${name}/`)),
-  }
+/** Keep host core modules external, including the Windows runner's native ACL loader. */
+const HOST_DEPS: UserConfig['deps'] = {
+  neverBundle: /^(?:@deepseek-ai\/|cordis(?:\/|$))/,
 }
 
 /** The client-bundle purity gate: only platform modules may be value-imported. */
@@ -111,6 +103,7 @@ export default [
     target: 'es2024',
     fixedExtension: false,
     dts: false,
+    deps: HOST_DEPS,
     // clean stays off: the build script removes lib/ wholesale before tsc.
     clean: false,
   },
@@ -127,7 +120,7 @@ export default [
     fixedExtension: false,
     dts: false,
     clean: false,
-    deps: neverBundle('@deepseek-ai/dsh-sandbox-windows-acl'),
+    deps: HOST_DEPS,
   },
   clientBundle(),
 ] satisfies UserConfig[]

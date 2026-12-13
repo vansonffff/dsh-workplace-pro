@@ -1,4 +1,4 @@
-import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Finder's default folder palette, sampled in sRGB. */
 export function ProjectFolderIcon({ size = 16, className, expanded = false }: IconProps & { expanded?: boolean }) {

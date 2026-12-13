@@ -14,7 +14,7 @@
  */
 
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, IconCloseOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconCloseOutlineRegular, IconPlusOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 import type { createProjectBoardApi, SpacesApi } from './api.ts'
 import type { ClientWorkspacesService, ClientWorkspaceView } from './context.ts'

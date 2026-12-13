@@ -21,7 +21,7 @@
 
 import { useEffect, useId, useState, type ReactNode } from 'react'
 
-import { Button, IconFolderOpenOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconFolderOpenOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 import type { PickLevel, PickRoot, SpacesApi } from './api.ts'
 

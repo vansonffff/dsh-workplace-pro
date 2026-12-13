@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /**
  * Client-half Context for dsh-workplace-pro. The client runtime's Context

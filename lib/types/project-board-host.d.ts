@@ -106,6 +106,7 @@ export declare class ProjectBoardHost {
         magpieGatewayEnabled?: () => boolean;
     });
     private controller;
+    private modelController;
     private refreshRuntimeCatalog;
     private roles;
     private workspace;

@@ -1,6 +1,4 @@
 import type { Context } from '@deepseek-ai/cordis';
-import '@deepseek-ai/dsh-tools';
-import '@deepseek-ai/dsh-user-approval';
 /** A switchable plugin half. */
 interface FeatureGate {
     setActive(active: boolean): void;

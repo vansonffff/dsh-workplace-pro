@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Button, IconChevronLeftOutlineRegular, IconFullscreenOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconChevronLeftOutlineRegular, IconFullscreenOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 import type { ClientSlotsService } from './context.ts'
 import { basename } from './paths.ts'
@@ -49,7 +49,7 @@ export interface SplitSessionReference {
 }
 
 export interface SplitSessionService {
-  retain(id: string, options: { source: string }): SplitSessionReference
+  retain(id: string, options: { source: string; facets?: { conversation: true } }): SplitSessionReference
 }
 
 interface EmbeddedChatProps {
@@ -93,7 +93,7 @@ function Pane({ id, sessions, SessionProvider, renderSlot }: MainSlots & { id: s
   useEffect(() => {
     let retained: SplitSessionReference
     try {
-      retained = sessions.retain(id, { source: 'workplaceFolderSplit' })
+      retained = sessions.retain(id, { source: 'workplaceFolderSplit', facets: { conversation: true } })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
       return

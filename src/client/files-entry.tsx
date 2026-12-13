@@ -22,7 +22,7 @@ import { touchesControl } from './relevant-mutation'
 import { createElement, useCallback, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
-import { IconEllipsisOutlineRegular, IconFolderOpenOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconEllipsisOutlineRegular, IconFolderOpenOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** The injected control's identity (idempotent per-header injection). */
 export const FILES_ENTRY_SELECTOR = '[data-dsh-workplace-files-entry]'

@@ -85,7 +85,7 @@ describe('任务 DAG 可靠性（Phase 3）', () => {
             text: (request.content as { type: string; text: string }[]).map(item => item.text).join('\n'),
           })
         },
-        async abort(id: string) { aborts.push(id) },
+        cancel({ sessionId }: { sessionId: string }) { aborts.push(sessionId); return { accepted: true } },
       },
     }
     board = makeBoard()

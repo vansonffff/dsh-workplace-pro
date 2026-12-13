@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { WORKSPACE_ROOT_FOLDER, type WorkspaceProjectMode, type WorkspaceProjectSettings, type ProjectWorkbench } from '../project-board-types.ts'
 import { createProjectBoardApi } from './api.ts'
 import type { ClientWorkspaceView } from './context.ts'
