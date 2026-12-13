@@ -50,6 +50,9 @@ export interface SplitSessionReference {
 export interface SplitSessionService {
     retain(id: string, options: {
         source: string;
+        facets?: {
+            conversation: true;
+        };
     }): SplitSessionReference;
 }
 export declare function mountFolderSplit(slots: ClientSlotsService, layout: SplitLayout, sessions: SplitSessionService, actions?: SplitPanelActions): {
