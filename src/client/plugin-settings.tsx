@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { version as pluginVersion } from '../../package.json'
 import type { CliInspection, EnvironmentSnapshot, EnvironmentTestResult, EnvironmentTestTarget } from '../environment-probe.ts'
 import { fetchEnvironment, testEnvironmentIntegration } from './api.ts'

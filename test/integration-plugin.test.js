@@ -22,6 +22,7 @@ import { createScope } from '@deepseek-ai/dsh-scope';
 import { renderPrompt, SystemPrompt } from '@deepseek-ai/dsh-system-prompt';
 import { CommandRuntime } from '@deepseek-ai/dsh-commands';
 import { ToolRuntime } from '@deepseek-ai/dsh-tools';
+import { NativeToolRegistry } from "@deepseek-ai/dsh-tool-registry-native";
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry';
 
 import { mountProfileHost, SETTINGS_NS } from '../src/profile/index.js';
@@ -69,13 +70,14 @@ class MemorySettingsProvider extends SettingsForms {
  */
 function makeComposition(options = {}) {
   const ctx = new Context();
-  ctx.root.loader = { await: async () => {} };
+  ctx[Context.root].loader = { await: async () => {} };
   ctx.provide('profileContext', { home: '/dsh-workspace-profile-test-no-legacy-settings' });
   const settings = new MemorySettingsProvider(ctx, options.document);
   const skills = new SkillRegistry(ctx, {});
-  const systemPrompt = new SystemPrompt(ctx, {});
+  const systemPrompt = new SystemPrompt(ctx, { personaPrefix: { get: () => "" }, personaSuffix: { get: () => "" } });
   const commands = new CommandRuntime(ctx);
   const tools = new ToolRuntime(ctx);
+  tools.setRoot(new NativeToolRegistry());
   const typert = new TypertRegistry(ctx);
 
   skills.registerProvider(() => ({

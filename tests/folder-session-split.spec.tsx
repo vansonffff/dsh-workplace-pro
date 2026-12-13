@@ -14,7 +14,7 @@
 
 import { createElement, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { act } from 'react-dom/test-utils'
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ClientSlotsService } from '../src/client/context.ts'
@@ -69,7 +69,8 @@ function fakeSessions(): SplitSessionService & { retained: string[]; released: s
   return {
     retained,
     released,
-    retain(id) {
+    retain(id, options) {
+      expect(options).toEqual({ source: 'workplaceFolderSplit', facets: { conversation: true } })
       retained.push(id)
       return {
         binding: { id },

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode 
 import {
   Button, IconChevronLeftOutlineRegular, IconCompareSplitOutlineRegular,
   IconEllipsisOutlineRegular, IconRefreshOutlineRegular, Menu,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 import type { FolderSessionChange, SpacesApi } from './api.ts'
 import type { ClientWorkspacesService, SidebarTabStandardProps } from './context.ts'

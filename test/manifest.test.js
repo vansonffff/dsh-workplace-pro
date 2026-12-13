@@ -54,7 +54,8 @@ test('the loader row name, the package name and the client registration id agree
   assert.equal(registration[1], PACKAGE_NAME);
 });
 
-test('every bare import in the profile half resolves through a linked dependency', async () => {
+test('runtime imports resolve through declared dependencies or host peers', async () => {
+  const manifest = await readJson('package.json');
   const files = [
     'src/profile/index.js',
     'src/profile/settings.js',
@@ -75,22 +76,37 @@ test('every bare import in the profile half resolves through a linked dependency
     'src/profile/remote/schemas.js',
     'typert.host.js',
     'typert.remote-client.js',
+    'lib/index.js',
+    'lib/runner.js',
   ];
   const bare = new Set();
   for (const file of files) {
     const source = await readText(file);
-    for (const match of source.matchAll(/from\s+'([^']+)'/g)) {
+    for (const match of source.matchAll(/(?:from\s+|^\s*import\s+)["']([^"']+)["']/gm)) {
       const specifier = match[1];
       if (specifier.startsWith('.') || specifier.startsWith('node:')) continue;
       bare.add(specifier);
     }
   }
-  // `npm` is unusable on this machine (a broken ~/.npm ownership), so a missing
-  // dependency cannot be found by installing — only by resolving it here.
   for (const specifier of bare) {
+    const name = specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/');
+    if (name.startsWith('@deepseek-ai/')) {
+      assert.equal(manifest.dependencies?.[name], undefined, `${name} comes from the host`);
+      assert.ok(manifest.peerDependencies?.[name], `${name} is a required runtime import`);
+      assert.equal(manifest.peerDependenciesMeta?.[name]?.optional, true, `${name} must be an optional peer`);
+    } else {
+      assert.ok(manifest.dependencies?.[name], `${name} must be installed with the package`);
+    }
     await assert.doesNotReject(() => import(specifier), `cannot resolve ${specifier}`);
   }
   assert.ok(bare.size > 0);
+});
+
+test('host core modules stay external in the host build', async () => {
+  const host = await readText('lib/index.js');
+  for (const name of ['dsh-tools', 'dsh-llm', 'dsh-typert-protocol']) {
+    assert.ok(new RegExp(`from ["']@deepseek-ai/${name}["']`).test(host), `${name} must remain external`);
+  }
 });
 
 test('the client bundle requires nothing beyond the platform module table', async () => {
@@ -103,9 +119,8 @@ test('the client bundle requires nothing beyond the platform module table', asyn
     'react/jsx-runtime',
     'react-dom',
     'react-dom/client',
-    'cordis',
-    '@deepseek-ai/dsh-client-ui-slots',
-    '@deepseek-ai/dsh-client-ui-primitives',
+    '@deepseek-ai/dsh-client-ui-slots/client',
+    '@deepseek-ai/dsh-client-ui-primitives/client',
   ]);
   for (const specifier of required) {
     assert.ok(allowed.has(specifier), `lib/client.js must not require "${specifier}"`);

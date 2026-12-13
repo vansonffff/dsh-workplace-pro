@@ -172,19 +172,24 @@ async function inspectCli(cli: Cli, deps: ProbeDependencies): Promise<LocalInspe
 }
 
 async function readModels(ctx: Context): Promise<{ status: ReadStatus; providers: ModelProvider[] }> {
-  const controller = ctx.get('sessionController') as {
-    modelCatalog?(): Promise<{ groups: (Provider & { models: { id: string }[] })[] }>
+  const controller = ctx.get('modelController') as {
+    catalog(): Promise<{ groups: (Provider & { models: { id: string }[] })[]; failures: unknown[] }>
   } | undefined
-  if (typeof controller?.modelCatalog === 'function') {
-    const { groups } = await controller.modelCatalog()
-    return { status: 'ok', providers: groups.map(group => ({
-      id: group.id, name: group.name ?? group.id, modelCount: group.models.filter(model => model.id).length,
-    })) }
-  }
   const llm = ctx.get('llm') as {
     listProviders?(): Provider[]
     listModels?(id: string): Promise<{ id: string }[]>
   } | undefined
+  if (typeof controller?.catalog === 'function') {
+    const { groups, failures } = await controller.catalog()
+    // The target catalog omits providers without models. Keep those registrations visible.
+    const counts = new Map(groups.map(group => [group.id, {
+      id: group.id, name: group.name ?? group.id, modelCount: group.models.filter(model => model.id).length,
+    }]))
+    for (const provider of llm?.listProviders?.() ?? []) {
+      if (!counts.has(provider.id)) counts.set(provider.id, { id: provider.id, name: provider.name ?? provider.id, modelCount: 0 })
+    }
+    return { status: failures.length > 0 ? 'error' : 'ok', providers: [...counts.values()] }
+  }
   if (typeof llm?.listProviders !== 'function' || typeof llm.listModels !== 'function') {
     return { status: 'missing', providers: [] }
   }

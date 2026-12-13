@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import {
   Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconEllipsisOutlineRegular,
   IconRightUpOutlineRegular, IconSearchOutlineRegular, Menu, Tag,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { projectTaskSyncKey } from '../project-board-types.ts'
 import type { ProjectSyncResult, ProjectBoardChange, ProjectCalendarEvent, ProjectLeadMode, ProjectTask, ProjectTaskState, ProjectWorkbench } from '../project-board-types.ts'
 import { formatIcsCalendar } from '../project-ics.ts'

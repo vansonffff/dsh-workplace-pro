@@ -35,7 +35,7 @@ import { touchesControl } from './relevant-mutation'
 import { createElement, Fragment } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
-import { IconFolderOpenOutlineRegular, IconSettingsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconFolderOpenOutlineRegular, IconSettingsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 import type { createProjectBoardApi, SpacesApi } from './api.ts'
 import type { ClientWorkspaceView, ClientWorkspacesService } from './context.ts'

@@ -30,9 +30,9 @@ describe('productFileAddress', () => {
   it('carries an ABSOLUTE path outside the session workspace', () => {
     // The case this plugin exists for: a shared root is not under the session's
     // workspace, so `fileAddressFor`'s relative form cannot express it.
-    const address = productFileAddress('s1', '/Users/vanson/Documents/DSH-release/README.md')
+    const address = productFileAddress('s1', '/Users/example/Documents/DSH-release/README.md')
     expect(address).toBe(
-      'dsh-resource://file/session/s1//Users/vanson/Documents/DSH-release/README.md',
+      'dsh-resource://file/session/s1//Users/example/Documents/DSH-release/README.md',
     )
   })
 

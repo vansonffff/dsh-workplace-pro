@@ -54,7 +54,7 @@ import {
   IconWorkspaceTreeOutlineRegular,
   Menu,
   writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 import type { ProjectEntry, ProjectListing, ProjectSearchResult, ProjectView, SpacesApi, UploadFile } from './api.ts'
 import type { ClientRuntimeContext, SidebarTabScope } from './context.ts'
@@ -610,9 +610,7 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
         }}
         portal
         align="end"
-        // Desktop 0.2.2 uses a point anchor. Keep the rect for older UI runtimes.
         {...(rowMenu === null ? {} : { anchorPoint: { x: rowMenu.x, y: rowMenu.y } })}
-        getAnchorRect={() => (rowMenu === null ? null : new DOMRect(rowMenu.x, rowMenu.y, 0, 0))}
         anchor={<span />}
       />
     </div>

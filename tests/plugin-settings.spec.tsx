@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act } from 'react-dom/test-utils'
+import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EnvironmentSnapshot, EnvironmentTestResult, EnvironmentTestTarget } from '../src/environment-probe.ts'
@@ -77,8 +77,8 @@ async function mount(
 
 describe('路径截断', () => {
   it('保留家目录缩写与尾部两段，文件名与扩展名不被吃掉', () => {
-    expect(shortPath('/Users/vanson/Documents/DSH/tools/codex')).toBe('~/…/tools/codex')
-    expect(shortPath('/Users/vanson/bin/agy')).toBe('~/bin/agy')
+    expect(shortPath('/Users/example/Documents/DSH/tools/codex')).toBe('~/…/tools/codex')
+    expect(shortPath('/Users/example/bin/agy')).toBe('~/bin/agy')
     expect(shortPath('C:\\Users\\me\\AppData\\npm\\codex.cmd')).toBe('~/…/npm/codex.cmd')
     expect(shortPath('D:\\tools\\bin\\codex.exe')).toBe('D:\\…\\bin\\codex.exe')
     const long = shortPath('/opt/homebrew/bin/an-extremely-long-cli-binary-name-with-suffix.md')

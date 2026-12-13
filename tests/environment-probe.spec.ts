@@ -14,9 +14,8 @@ describe('环境探测', () => {
     const catalog = vi.fn(async () => ({ groups: [
       { id: 'native', name: '原生模型', models: [{ id: 'chat' }] },
       { id: 'codex-runtime', models: [{ id: 'pro' }] },
-      { id: 'workbuddy-runtime', models: [] },
-    ] }))
-    const listProviders = vi.fn()
+    ], failures: [] }))
+    const listProviders = vi.fn(() => [{ id: 'workbuddy-runtime' }])
     const isExecutable = vi.fn(async (path: string) =>
       ['/bin/codex', '/opt/homebrew/bin/agy', '/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy'].includes(path))
     const runVersion = vi.fn(async (path: string) => {
@@ -25,7 +24,7 @@ describe('环境探测', () => {
       return { stdout: '\n\u0007codex-cli 1.2.3\nprivate output', stderr: '' }
     })
     const probe = createEnvironmentProbe(host({
-      sessionController: { modelCatalog: catalog },
+      modelController: { catalog },
       llm: { listProviders },
       // 宿主服务只有 getProvider：桩不得提供真实对象没有的 list()。
       subagents: { getProvider: (name: string) => ['spawn', 'codex'].includes(name) ? {} : undefined },
@@ -33,7 +32,7 @@ describe('环境探测', () => {
     const result = await probe()
     expect(result.host).toMatchObject({ providerCount: 2, modelCount: 2, nativeModelCount: 1, spawnProvider: true })
     expect(result.platform.timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
-    expect(listProviders).not.toHaveBeenCalled()
+    expect(listProviders).toHaveBeenCalledOnce()
     expect(result.clis).toMatchObject([
       { id: 'codex', localStatus: 'found', version: '1.2.3', pathSource: 'PATH', bridgeStatus: 'registered', bridgeModelCount: 1, subagentRegistered: true },
       { id: 'agy', localStatus: 'timeout', executablePath: '/opt/homebrew/bin/agy', pathSource: 'fallback', bridgeStatus: 'unregistered' },
@@ -82,7 +81,7 @@ describe('环境探测', () => {
     } finally { vi.useRealTimers() }
   })
 
-  it('缺 modelCatalog 时回退 llm，保留有结果的提供方并标明部分失败', async () => {
+  it('缺 modelController 时回退 llm，保留有结果的提供方并标明部分失败', async () => {
     const result = await createEnvironmentProbe(host({
       llm: {
         listProviders: () => [{ id: 'native' }, { id: 'unavailable' }],
@@ -99,19 +98,19 @@ describe('环境探测', () => {
 
   it('共享在途请求，30 秒内命中缓存，手动刷新与过期均重新探测', async () => {
     let clock = 0
-    const modelCatalog = vi.fn(async () => ({ groups: [] }))
-    const probe = createEnvironmentProbe(host({ sessionController: { modelCatalog } }), { ...noCommands, now: () => clock })
+    const catalog = vi.fn(async () => ({ groups: [], failures: [] }))
+    const probe = createEnvironmentProbe(host({ modelController: { catalog } }), { ...noCommands, now: () => clock })
     const inFlight = probe()
     expect(probe(true)).toBe(inFlight)
     const first = await inFlight
     clock += 29_999
     expect(await probe()).toBe(first)
-    expect(modelCatalog).toHaveBeenCalledTimes(1)
+    expect(catalog).toHaveBeenCalledTimes(1)
     const refreshed = await probe(true)
     expect(refreshed).not.toBe(first)
     clock += 30_000
     expect(await probe()).not.toBe(refreshed)
-    expect(modelCatalog).toHaveBeenCalledTimes(3)
+    expect(catalog).toHaveBeenCalledTimes(3)
   })
 
   it.each([
