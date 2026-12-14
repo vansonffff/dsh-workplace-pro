@@ -1,5 +1,13 @@
 # 更新日志
 
+## 0.3.0-rc.4（2026-12-14）
+
+RC / 试用，非稳定版。按实际界面位置校正「工作区」入口。
+
+- 「工作区」现在是左侧会话视图标签行（「对话 / 轨迹 / 上下文 / 编队」同一行）里的正式 `conversation.view` 标签，`order: 31`，紧邻 `dsh-context` 的「编队」（`order: 30`），显示名称恰为 **工作区**；选中后在主会话区域渲染工作区总览，自动跟随当前会话所属工作区。
+- 删除 rc.3 误放到右侧会话头部 utilities（在「…」与右栏按钮附近）的 28px 图标入口及其提示样式；不再向 `conversation.session.header.utilities` 注册任何内容。
+- 回归测试改用真实 host 契约：仅注册 `conversation.view`，断言 id / label / order / 渲染与卸载；`typecheck`、全量 Vitest 与 profile 测试见发布记录。
+
 ## 0.3.0-rc.3（2026-12-14）
 
 RC / 试用，非稳定版。在 DSH Desktop `0.3.0-rc.1` 上修复会话头部「工作区总览」入口无法打开，并纳入 0.3.x 兼容范围。

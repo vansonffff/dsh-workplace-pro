@@ -1790,20 +1790,6 @@ button.dsh-wp-work-entry:hover .dsh-wp-work-entry-title { text-decoration: under
   outline: 2px solid var(--dsw-alias-focus-ring, #1c80ff);
   outline-offset: 3px;
 }
-/* 会话头部「工作区总览」入口：按钮沿用 .dsh-wp-files-tool 的 28px 圆形图标，
-   这里只补容器与「该会话未归属工作区」的就地提示。 */
-.dsh-wp-overview-entry {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1, 4px);
-  flex: none;
-}
-.dsh-wp-overview-entry-hint {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary, #8a8f98);
-  white-space: nowrap;
-}
 .dsh-wp-orchestration-builtin {
   display: grid;
   gap: 4px;

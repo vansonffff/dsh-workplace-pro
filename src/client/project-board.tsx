@@ -10,6 +10,7 @@ import { guarded } from './guarded.tsx'
 import { isPathInside, resolvePath, samePath } from './paths.ts'
 import { ProjectFolderIcon } from './project-folder-icon.tsx'
 import { OverviewIcon } from './overview-icon.tsx'
+import { mountWorkspaceView } from './workspace-view.tsx'
 import { ProjectModeButtons } from './project-directory-settings.tsx'
 import { Select } from './profile/index.js'
 import { Block, projectPages, WorkbenchDateField, WorkbenchSync, WorkbenchEditor, WorkbenchPages, taskTitle, today, type AgendaItem, type ProjectEditor, type ProjectPage } from './project-workbench.tsx'
@@ -819,6 +820,10 @@ export function mountProjectBoard(slots: ClientSlotsService, layout: SplitLayout
     () => guarded('工作区总览', <ProjectBoard services={services} navigation={navigation} />)))
   const nav = slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: panel, order: 30, label: () => '工作区总览' } satisfies ClientSlotRegistration,
     OverviewIcon))
+  // 「工作区」作为主会话区域的左侧标签页（与对话/轨迹/上下文/编队同一行），
+  // 选中时直接在主区域渲染同一块总览，不往右侧会话头部塞图标。
+  const workspaceView = mountWorkspaceView(slots, () =>
+    guarded('工作区', <ProjectBoard services={services} navigation={navigation} />))
   return {
     show(workspaceId: string, path: string): void {
       services.cancelPreview?.()
@@ -828,7 +833,7 @@ export function mountProjectBoard(slots: ClientSlotsService, layout: SplitLayout
     dispose(): void {
       if (layout.panelInfo.getSnapshot().activePanelId === panel) layout.selectPanel(null)
       services.cancelPreview?.()
-      nav(); main()
+      nav(); main(); workspaceView()
       request = undefined
       listeners.clear()
     },

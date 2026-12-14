@@ -1,7 +1,6 @@
 import type { FolderSessionNavigation } from './folder-sessions.tsx'
 import { mountFolderSplit, type SplitLayout, type SplitPanelActions, type SplitSessionService } from './folder-session-split.tsx'
 import { mountProjectBoard, projectForPath } from './project-board.tsx'
-import { mountSessionOverviewEntry } from './overview-entry.tsx'
 import { mountLeadSessionMark } from './lead-session-mark.tsx'
 import { OverviewIcon, SplitViewIcon } from './overview-icon.tsx'
 import { createProjectBoardApi, type ProjectFileScope } from './api.ts'
@@ -371,13 +370,6 @@ export function apply(ctx: Context): void {
           openSplit: split === undefined ? undefined : (workspaceId, path, records, currentId, options) =>
             split?.show(workspaceId, path, records, currentId, options),
         })
-        // 会话界面里的入口：看的是「这个会话属于哪个工作区」，
-        // 所以放在会话头部（该 slot 的 owner props 直接给 sessionId），
-        // 不必再让用户从下拉里挑一次。
-        mount('会话头部总览入口', () => mountSessionOverviewEntry(slots, {
-          workspaces: ctx.workspaces.list,
-          openOverview: (workspaceId, path) => overview?.show(workspaceId, path),
-        }))
         return () => { overview?.dispose(); overview = undefined }
       })
       if (overview && slots !== undefined) mount('工作区总览右键图标', () =>
