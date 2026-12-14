@@ -68,13 +68,24 @@ export function mountDirsHttp(ctx: Context, store: DirsStore, registry: Workspac
         json(response, 400, { ok: false, error: '请求体无效或超过大小限制' })
         return
       }
-      const result = await dirsApi(store, registry, request.method ?? 'GET', `${url.pathname}${url.search}`, body, {
-        projectBoard,
-        createFolderSession: folderSessionCreator(ctx),
-        handoffSession: input => projectBoard.handoffSession(input),
-        // cwd 来源是宿主已加载的会话，不接受客户端自行声明权限根。
-        sessionCwds: () => ctx.sessions.list().map(session => session.header.cwd).filter((cwd): cwd is string => typeof cwd === 'string'),
-      })
+      let result: Awaited<ReturnType<typeof dirsApi>>
+      try {
+        result = await dirsApi(store, registry, request.method ?? 'GET', `${url.pathname}${url.search}`, body, {
+          projectBoard,
+          createFolderSession: folderSessionCreator(ctx),
+          handoffSession: input => projectBoard.handoffSession(input),
+          // cwd 来源是宿主已加载的会话，不接受客户端自行声明权限根。
+          sessionCwds: () => ctx.sessions.list().map(session => session.header.cwd).filter((cwd): cwd is string => typeof cwd === 'string'),
+        })
+      } catch (error) {
+        // An escaping exception used to become a body-less 400 from the host,
+        // leaving the panel with "HTTP 400" and nothing to act on. Report it as
+        // what it is, with the message, so a host-side break is diagnosable.
+        const message = error instanceof Error ? error.message : String(error)
+        ctx.logger?.warn?.(`[dsh-workplace-pro] ${url.pathname} failed: ${message}`)
+        json(response, 500, { ok: false, error: `工作区接口异常：${message}` })
+        return
+      }
       if (result.raw !== undefined) {
         response.writeHead(result.status, { 'content-type': result.contentType ?? 'application/octet-stream', ...result.headers })
         response.end(result.raw)
