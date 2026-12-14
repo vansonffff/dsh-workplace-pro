@@ -66,7 +66,15 @@ function probeService(ctx: Context, name: string): unknown {
  * `sidebarRight` are the product's composition and right-sidebar services;
  * `remote` / `locale` are what the profile half's runtime and panels read.
  */
-export const inject = ['workspaces', 'inputTriggers', 'slots', 'sidebarRightTabs', 'sidebarRight', 'remote', 'locale']
+// Cordis 4.2: `probeService` reads through `ctx.reflect.get`, which only resolves
+// a service this plugin DECLARED. Undeclared ones return `undefined` silently
+// (and `ctx.<name>` throws "cannot get property ... without inject"), so the
+// optional services this plugin probes must be listed here or every probe is
+// undefined and the surfaces guarded by them never mount.
+export const inject = [
+  'workspaces', 'inputTriggers', 'slots', 'sidebarRightTabs', 'sidebarRight', 'remote', 'locale',
+  'layout', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace',
+]
 
 /** Apply claim: a duplicated client injection must not mount a second entry. */
 let claimed = false

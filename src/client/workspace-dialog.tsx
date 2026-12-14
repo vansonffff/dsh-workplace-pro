@@ -18,6 +18,7 @@ import { Button, IconCloseOutlineRegular, IconPlusOutlineRegular, IconTrashOutli
 
 import type { createProjectBoardApi, SpacesApi } from './api.ts'
 import type { ClientWorkspacesService, ClientWorkspaceView } from './context.ts'
+import { workspaceRecordId } from './context.ts'
 import { ProjectDirectorySettings } from './project-directory-settings.tsx'
 import { ProjectOrchestrationSettings } from './project-orchestration-settings.tsx'
 import { FolderPicker } from './folder-picker.tsx'
@@ -75,6 +76,9 @@ export interface WorkspaceDialogProps {
  */
 export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
   const { workspace, api, workspaces, profile, onClose } = props
+  // Host routes key their writes on the record id; resolve it through the
+  // tolerant reader so a renamed wire field cannot turn a save into a bare 400.
+  const workspaceId = workspaceRecordId(workspace)
   const [dirs, setDirs] = useState<string[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -121,14 +125,18 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
   const remote = useMemo(() => profile.getRemote(), [profile])
 
   const refresh = async (): Promise<void> => {
+    if (workspaceId === undefined) {
+      setError('无法识别这个工作区的记录 ID，请关闭对话框后重新打开。')
+      return
+    }
     try {
-      setDirs(await api.getDirs(workspace.workspaceId))
+      setDirs(await api.getDirs(workspaceId))
       setError(null)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     }
   }
-  useEffect(() => { void refresh() }, [api, workspace.workspaceId])
+  useEffect(() => { void refresh() }, [api, workspaceId])
 
   // 打开对话框时读取插件设置页保存的模块状态。 `features()` is always-on host-side, so this answers
   // even with both halves off.
@@ -175,12 +183,14 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
     setPicking(false)
     const current = dirs ?? []
     if (current.some(candidate => samePath(candidate, picked))) return
-    await api.setDirs(workspace.workspaceId, [...current, picked])
+    if (workspaceId === undefined) throw new Error('无法识别这个工作区的记录 ID，请关闭对话框后重新打开。')
+    await api.setDirs(workspaceId, [...current, picked])
   })
 
   const removeDirectory = (root: string): Promise<void> => run(async () => {
     const current = dirs ?? []
-    await api.setDirs(workspace.workspaceId, current.filter(candidate => !samePath(candidate, root)))
+    if (workspaceId === undefined) throw new Error('无法识别这个工作区的记录 ID，请关闭对话框后重新打开。')
+    await api.setDirs(workspaceId, current.filter(candidate => !samePath(candidate, root)))
   })
 
   /** 停用模块仍保留工作区数据，在插件设置页可以重新开启。 */
@@ -201,7 +211,7 @@ export function WorkspaceDialog(props: WorkspaceDialogProps): ReactNode {
         locale: profile.locale,
         validateRoute: (provider: string, model: string, reasoningEffort?: string) =>
           remote.validateRoute({ provider, model, reasoningEffort }),
-        fixedWorkspaceId: workspace.workspaceId,
+        fixedWorkspaceId: workspaceId,
         controlledTab,
         active,
       }),

@@ -16,6 +16,8 @@
 
 // @vitest-environment jsdom
 
+import { readFileSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { apply, inject } from '../src/client/index.tsx'
@@ -180,7 +182,37 @@ describe('apply', () => {
   })
 
   it('declares every service the mounts read', () => {
-    expect(inject).toEqual(['workspaces', 'inputTriggers', 'slots', 'sidebarRightTabs', 'sidebarRight', 'remote', 'locale'])
+    // `probeService` reads through `ctx.reflect.get`, and cordis 4.2 resolves
+    // only DECLARED services there (undeclared ones come back `undefined`
+    // silently, instead of throwing like `ctx.<name>` does). A service the
+    // mounts probe but do not declare therefore disappears at runtime without
+    // an error — that is how the workspace overview entry went missing on DSH
+    // 0.3.0-rc.1, so the probed names are part of this declaration.
+    expect(inject).toEqual([
+      'workspaces', 'inputTriggers', 'slots', 'sidebarRightTabs', 'sidebarRight', 'remote', 'locale',
+      'layout', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace',
+    ])
+  })
+
+  it('declares every service the mounts probe', () => {
+    // Guards the class of bug above: a new `probeService(ctx, 'x')` without a
+    // matching `inject` entry fails here instead of silently losing a surface.
+    const dir = resolve(process.cwd(), 'src/client')
+    const probed = new Set<string>()
+    for (const name of readdirSync(dir)) {
+      if (!/\.(?:ts|tsx)$/.test(name)) continue
+      const source = readFileSync(resolve(dir, name), 'utf8')
+      for (const match of source.matchAll(/probeService\(ctx,\s*'([^']+)'/g)) probed.add(match[1])
+    }
+    // Two probes stay deliberately OPTIONAL: they only decorate a surface that
+    // degrades cleanly when absent (a draft-prompt handoff that returns false,
+    // and a native workspace-menu row the DOM-level entry already covers), so
+    // declaring them would trade a working plugin for a missing convenience if a
+    // host build ever drops them. Everything else must be declared.
+    const OPTIONAL = new Set(['conversation', 'contextMenus'])
+    const declared = new Set(inject)
+    const missing = [...probed].filter(name => !declared.has(name) && !OPTIONAL.has(name))
+    expect(missing).toEqual([])
   })
 
   it('mounts the menu injection and tears it down', () => {

@@ -12,12 +12,31 @@ import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** One registered workspace row (subset of the wire WorkspaceView). */
 export interface ClientWorkspaceView {
+  /** The record id (0.2.x through 0.3.0-rc.1 spell it `workspaceId`). */
   workspaceId: string
+  /** Fallback id spelling some host builds use for the same record. */
+  id?: string
   sessionIds?: readonly string[]
   /** Canonical directory path (host-side realpath canon). */
   path: string
   /** Display title (defaults to the path basename at create). */
   title: string
+}
+
+/**
+ * The record id of one workspace row, tolerating both wire spellings.
+ *
+ * Host routes key their writes on this id (`PUT /dirs { workspaceId, dirs }`);
+ * sending `undefined` makes the host reject the body with 400 rather than say
+ * which field is missing, so every reader goes through here instead of touching
+ * one spelling directly.
+ */
+export function workspaceRecordId(workspace: { workspaceId?: string; id?: string } | undefined): string | undefined {
+  // `workspaceId` is typed as required (that is the field every current host
+  // sends); the runtime check keeps a host that renamed it from turning every
+  // save into a body with no id at all.
+  const id = workspace?.workspaceId ?? workspace?.id
+  return typeof id === 'string' && id !== '' ? id : undefined
 }
 
 /** The workspace registry snapshot the dialog reads for record identities. */
