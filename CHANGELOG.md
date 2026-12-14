@@ -1,5 +1,14 @@
 # 更新日志
 
+## 0.3.0-rc.2（2026-12-14）
+
+RC / 试用，非稳定版。在 DSH Desktop `0.3.0-rc.1` 上修复工作区总览打不开与接口 400。
+
+- 客户端：补齐 `inject` 声明。Cordis 4.2 只让 `ctx.reflect.get` 解析**已声明**的服务，未声明的静默返回 `undefined`，导致 `layout` / `uiWorkspace` 判空后「工作区总览」从不挂载、左栏入口消失；现声明 `layout`、`sessions`、`uiSession`、`uiSession.sessionStatus`、`uiWorkspace`（`conversation`、`contextMenus` 仍为可选）。
+- 宿主：容忍缺少 `connection.requestRejection` 的宿主构建。0.3.0-rc.1 把 HTTP 准入移进 webserver，该门不存在时原代码抛错，宿主回一个无正文的 400；现仅在存在时调用（webserver 自身仍强制鉴权）。
+- 宿主：目录路由异常改报 500 并带原文，不再让面板只显示「HTTP 400」。
+- 工作区记录 ID 通过 `workspaceRecordId()` 兼容读取，取不到时对话框给明确提示而不是发出缺字段的请求。
+
 ## 0.3.0-rc.1（2026-12-13）
 
 RC / 试用，非稳定版。
