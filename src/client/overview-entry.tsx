@@ -6,10 +6,11 @@
  * header and needs no picker of its own: the Session id the slot hands the entry
  * is the only input, and the workspace registry's `sessionIds` is the mapping.
  *
- * Registered on `conversation.session.header.utilities`, whose owner props carry
- * `sessionId` directly (a `scope: 'session'` list). Declaring this on the View
- * row's More menu instead would have meant guessing that slot's row protocol,
- * which publishes no session id.
+ * Registered on `conversation.session.header.utilities`, a `scope: 'session'`
+ * list. DSH 0.3.0's owner props for this seat intentionally contain no values;
+ * the `sessionId` reaches an entry through the slot registration's `inject`
+ * factory. Declaring this on the View row's More menu instead would have meant
+ * guessing that slot's row protocol, which publishes no session id.
  * @module dsh-workplace-pro/client/overview-entry
  */
 
@@ -42,7 +43,7 @@ export function workspaceForSession(
   return items.find(item => item.sessionIds?.includes(sessionId))
 }
 
-/** Props the header utilities owner passes (only `sessionId` is used). */
+/** Props passed to the entry through the registration's `inject` factory. */
 export interface OverviewEntryProps {
   sessionId?: string
   workspaces: ClientWorkspacesService['list']
@@ -104,9 +105,14 @@ export function mountSessionOverviewEntry(
       id: OVERVIEW_ENTRY_ID,
       order: 10,
       label: () => '工作区总览',
-    }, props => createElement(OverviewEntry, {
-      sessionId: props?.sessionId,
-      workspaces: deps.workspaces,
-      openOverview: deps.openOverview,
-    })))
+      // The host contract: list seats pass no owner-specific props; the
+      // session id is delivered only to this factory and spread into the
+      // entry component. Reading `props.sessionId` off owner props was always
+      // undefined in Desktop 0.3.0, so the entry could never resolve.
+      inject: (sessionId: string) => ({
+        sessionId,
+        workspaces: deps.workspaces,
+        openOverview: deps.openOverview,
+      }),
+    }, props => createElement(OverviewEntry, props)))
 }

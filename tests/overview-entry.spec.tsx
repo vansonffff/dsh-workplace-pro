@@ -98,12 +98,13 @@ describe('入口点击', () => {
 })
 
 describe('挂载契约', () => {
-  it('注册在会话头部 utilities 列表，并把自己的 id 交出去', () => {
+  it('注册在会话头部 utilities 列表，并通过 inject 交付 sessionId 与打开能力', () => {
     let registration: ClientSlotRegistration | undefined
+    let EntryBody: ((props: any) => unknown) | undefined
     const slots: ClientSlotsService = {
-      register(options, component) {
+      register(options, Body) {
         registration = options
-        void component
+        EntryBody = Body as (props: any) => unknown
         return () => {}
       },
       inject(name, callback) {
@@ -116,6 +117,15 @@ describe('挂载契约', () => {
     expect(registration?.name).toBe('conversation.session.header.utilities')
     expect(registration?.id).toBe(OVERVIEW_ENTRY_ID)
     expect(registration?.label?.()).toBe('工作区总览')
+    // 0.3.0 host: ConversationHeaderActionOwnerProps is a marker only.
+    // The actual session id must come from the registration inject factory.
+    const injected = registration?.inject?.('s-a' as never) as any
+    expect(injected.sessionId).toBe('s-a')
+    expect(typeof injected.workspaces.getSnapshot).toBe('function')
+    const openOverview = vi.fn()
+    const host = render(EntryBody!({ ...injected, openOverview }) as ReturnType<typeof createElement>)
+    act(() => { host.querySelector<HTMLButtonElement>('[data-dsh-workplace-overview-entry]')!.click() })
+    expect(openOverview).toHaveBeenCalledWith('w-litigation', '/Users/example/Work')
     expect(typeof dispose).toBe('function')
     dispose()
   })

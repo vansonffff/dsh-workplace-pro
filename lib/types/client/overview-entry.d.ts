@@ -6,10 +6,11 @@
  * header and needs no picker of its own: the Session id the slot hands the entry
  * is the only input, and the workspace registry's `sessionIds` is the mapping.
  *
- * Registered on `conversation.session.header.utilities`, whose owner props carry
- * `sessionId` directly (a `scope: 'session'` list). Declaring this on the View
- * row's More menu instead would have meant guessing that slot's row protocol,
- * which publishes no session id.
+ * Registered on `conversation.session.header.utilities`, a `scope: 'session'`
+ * list. DSH 0.3.0's owner props for this seat intentionally contain no values;
+ * the `sessionId` reaches an entry through the slot registration's `inject`
+ * factory. Declaring this on the View row's More menu instead would have meant
+ * guessing that slot's row protocol, which publishes no session id.
  * @module dsh-workplace-pro/client/overview-entry
  */
 import { type ReactNode } from 'react';
@@ -29,7 +30,7 @@ export declare const OVERVIEW_UNRESOLVED = "\u8BE5\u4F1A\u8BDD\u672A\u5F52\u5C5E
  * @returns the owning workspace, or `undefined` when this Session has none.
  */
 export declare function workspaceForSession(items: readonly ClientWorkspaceView[], sessionId: string | undefined): ClientWorkspaceView | undefined;
-/** Props the header utilities owner passes (only `sessionId` is used). */
+/** Props passed to the entry through the registration's `inject` factory. */
 export interface OverviewEntryProps {
     sessionId?: string;
     workspaces: ClientWorkspacesService['list'];
