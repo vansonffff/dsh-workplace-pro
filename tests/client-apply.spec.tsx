@@ -202,7 +202,7 @@ describe('apply', () => {
     for (const name of readdirSync(dir)) {
       if (!/\.(?:ts|tsx)$/.test(name)) continue
       const source = readFileSync(resolve(dir, name), 'utf8')
-      for (const match of source.matchAll(/probeService\(ctx,\s*'([^']+)'/g)) probed.add(match[1])
+      for (const match of source.matchAll(/probeService\(ctx,\s*'([^']+)'/g)) probed.add(match[1]!)
     }
     // Two probes stay deliberately OPTIONAL: they only decorate a surface that
     // degrades cleanly when absent (a draft-prompt handoff that returns false,

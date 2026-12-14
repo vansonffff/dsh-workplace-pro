@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { version as pluginVersion } from '../package.json'
 import { ENVIRONMENT_PATH, ENVIRONMENT_TEST_PATH } from './api-paths.ts'
 import type { ConnectionRequestGate } from './dirs-http.ts'
+import { connectionRejection } from './dirs-http.ts'
 import { resolveSystemTimeZone } from './local-time.ts'
 import { localhostRequestRejection } from './localhost-trust.ts'
 import { ProjectCalendarSync, type CalendarInspection } from './project-calendar-sync.ts'
@@ -379,7 +380,7 @@ export function mountEnvironmentHttp(
           response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
           response.end(JSON.stringify(body))
         }
-        const rejection = connection.requestRejection(request) ?? localhostRequestRejection(request)
+        const rejection = connectionRejection(connection, request) ?? localhostRequestRejection(request)
         if (rejection !== undefined) return json(rejection, { error: rejection === 401 ? 'unauthorized' : 'forbidden' })
         if (request.method !== 'GET') return json(405, { error: 'method not allowed' })
         try {
@@ -398,7 +399,7 @@ export function mountEnvironmentHttp(
           response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
           response.end(JSON.stringify(body))
         }
-        const rejection = connection.requestRejection(request) ?? localhostRequestRejection(request)
+        const rejection = connectionRejection(connection, request) ?? localhostRequestRejection(request)
         if (rejection !== undefined) return json(rejection, { error: rejection === 401 ? 'unauthorized' : 'forbidden' })
         if (request.method !== 'POST') return json(405, { error: 'method not allowed' })
         try {

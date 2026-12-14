@@ -16,7 +16,21 @@ export const DIRS_HTTP_PATHS = [
 
 /** 宿主 connection 的公开请求认证面；不读取或另存其凭据。 */
 export interface ConnectionRequestGate {
-  requestRejection(request: IncomingMessage): number | undefined
+  requestRejection?(request: IncomingMessage): number | undefined
+}
+
+/**
+ * Ask the host's connection gate, tolerating a host build that no longer has one.
+ *
+ * DSH 0.3.0-rc.1 moved HTTP admission into its webserver (`WebRoute.auth`, on by
+ * default), so `connection.requestRejection` is not guaranteed to exist. Calling
+ * it unguarded threw inside the handler, and the host answered the bare 400 the
+ * workspace overview panel was showing; the webserver's own admission still
+ * requires authentication, so skipping a missing gate only drops a duplicate check.
+ */
+export function connectionRejection(connection: unknown, request: IncomingMessage): number | undefined {
+  const gate = connection as ConnectionRequestGate | undefined
+  return typeof gate?.requestRejection === 'function' ? gate.requestRejection(request) : undefined
 }
 
 function json(response: ServerResponse, status: number, body: unknown): void {
@@ -43,7 +57,7 @@ export function mountDirsHttp(ctx: Context, store: DirsStore, registry: Workspac
   return ctx.inject(['connection'] as never, (scoped: Context) => {
     const connection = (scoped as unknown as { connection: ConnectionRequestGate }).connection
     const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
-      const rejection = connection.requestRejection(request) ?? localhostRequestRejection(request)
+      const rejection = connectionRejection(connection, request) ?? localhostRequestRejection(request)
       if (rejection !== undefined) {
         json(response, rejection, { ok: false, error: rejection === 401 ? 'unauthorized' : 'forbidden' })
         return

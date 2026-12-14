@@ -212,14 +212,14 @@ describe('文件夹会话绑定', () => {
 })
 
 describe('宿主 HTTP 认证', () => {
-  function mount(withConnection = true) {
+  function mount(withConnection = true, withGate = true) {
     const f = fixture()
     const routes: Array<{ kind: string; path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> }> = []
     const rejection = vi.fn((req: IncomingMessage) => req.headers.origin === 'https://outside.example' ? 403 : req.headers.cookie === 'audit-fixture=authenticated' ? undefined : 401)
     const effects: Array<() => void> = []
     const ctx: any = {
       logger: { warn() {}, info() {}, error() {} }, workspaceRegistry: f.registry, sessions: { list: () => [] },
-      connection: { requestRejection: rejection }, webServer: { register: (r: any) => { routes.push(r); return () => {} } },
+      connection: withGate ? { requestRejection: rejection } : {}, webServer: { register: (r: any) => { routes.push(r); return () => {} } },
       get: () => undefined, provide() {}, on: () => () => {},
       effect: (fn: () => any) => { const dispose = fn(); if (typeof dispose === 'function') effects.push(dispose); return dispose },
       inject: (deps: string[], fn: (ctx: any) => void) => {
@@ -241,6 +241,16 @@ describe('宿主 HTTP 认证', () => {
     writeFileSync(join(f.root, 'allowed.txt'), '认证夹具')
     return { routes, rejection, call }
   }
+  // 0.3.0-rc.1 把 HTTP 准入搬进了 webserver，`connection.requestRejection` 不再保证存在。
+  // 过去无保护地调用会在 handler 里抛错，宿主回一个没有正文的 400——工作区总览面板
+  // 正文显示的正是「HTTP 400」。缺这个门时只跳过重复检查，读取照常成立。
+  it('连接门缺失时仍完成读取，而不是抛错变成 400', async () => {
+    const f = mount(true, false)
+    const result = await f.call({})
+    expect(result.status).toBe(200)
+    expect(f.rejection).not.toHaveBeenCalled()
+  })
+
   it('无浏览器认证时，伪造 loopback Host 仍被拒绝', async () => {
     const f = mount(); expect((await f.call({})).status).toBe(401); expect(f.rejection).toHaveBeenCalled()
   })
