@@ -51,3 +51,4 @@ pnpm build         # Remote 生成 + 类型 + tsdown
 - 多目录共享与基础文件读写沿用了 [dsh-codex-project](https://github.com/luoxunhao/dsh-codex-project) 的部分代码；其版权与 MIT 许可声明保留在本仓 `LICENSE`。
 - 项目日历的月视图计算改编自 [LegalWork](https://github.com/eigenweltlabs/legalwork/tree/59e43b70f1ee2fd04a4e9260a56f72fe438e7542) v0.3.22（`59e43b7`）的 `calendar-format.ts`；其版权与 MIT 许可声明见[第三方代码声明](THIRD_PARTY_NOTICES.md)。
 - 本插件以 MIT 许可发布。构建产物中内联的第三方组件、上述上游代码的版权声明与许可正文，统一见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- **使用本仓库代码请标注作者信息**：复制、修改、分发本仓库代码（全部或部分）时，请保留 `LICENSE` 中的版权声明，并在你的项目 README、文档或发布说明中注明原作者 **Vanson** 与本仓库地址 <https://github.com/vansonffff/dsh-workplace-pro>。
