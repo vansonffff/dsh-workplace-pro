@@ -13,6 +13,7 @@ import { OverviewIcon } from './overview-icon.tsx'
 import { mountWorkspaceView } from './workspace-view.tsx'
 import { ProjectModeButtons } from './project-directory-settings.tsx'
 import { Select } from './profile/index.js'
+import { HandoffModal } from './handoff-modal.tsx'
 import { Block, projectPages, WorkbenchDateField, WorkbenchSync, WorkbenchEditor, WorkbenchPages, taskTitle, today, type AgendaItem, type ProjectEditor, type ProjectPage } from './project-workbench.tsx'
 
 const panel = 'dsh-workplace-pro/project-board'
@@ -126,102 +127,6 @@ function ProjectPageTabs({ page, busy, onChange }: { page: ProjectPage; busy: bo
       data-animated={indicator.animated ? 'true' : undefined}
       style={{ transform: `translateX(${indicator.left}px)`, width: `${indicator.width}px` }} />}
   </nav>
-}
-
-/** 模型选项的取值编码：`provider + NUL + model`，避免两个字段互相包含时撞车。 */
-const routeKey = (provider: string, model: string): string => `${provider}\u0000${model}`
-
-/**
- * 交接弹窗：新会话标题 + 目标模型 + 补充说明 + 「保存纪要」「立即发送」两个开关。
- *
- * 提交只走 `services.handoffSession`（宿主生成纪要、建会话、可选切模型）；
- * 不勾「立即发送」时宿主只返回 `draftPrompt`，由调用方预填到新会话草稿里。
- * 模型清单在打开时按需再读一次带 models 的快照——项目总览的常驻轮询不带模型，
- * 免得每 3 秒多背一份模型表。
- */
-function HandoffModal({ api, workspaceId, folder, path, source, handoff, close, done }: {
-  api: Services['api']
-  workspaceId: string
-  folder: string
-  path: string
-  source: { id: string; title: string }
-  handoff: NonNullable<Services['handoffSession']>
-  close(): void
-  done(): void
-}): ReactNode {
-  const [title, setTitle] = useState(() => `交接 · ${source.title}`.slice(0, 120))
-  const [models, setModels] = useState<ProjectBoardSnapshot['models']>()
-  const [route, setRoute] = useState('')
-  const [note, setNote] = useState('')
-  const [saveFile, setSaveFile] = useState(true)
-  const [autoSend, setAutoSend] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
-  const titleField = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    let active = true
-    void api.read(workspaceId, folder, true).then(snapshot => {
-      if (active) setModels(snapshot.models)
-    }, () => { if (active) setModels([]) })
-    return () => { active = false }
-  }, [api, workspaceId, folder])
-  useEffect(() => { titleField.current?.focus() }, [])
-  const chosen = models?.find(item => routeKey(item.provider, item.model) === route)
-  const submit = async (): Promise<void> => {
-    if (busy) return
-    setBusy(true)
-    setError(undefined)
-    try {
-      await handoff(workspaceId, path, {
-        sourceSessionId: source.id,
-        ...(title.trim() === '' ? {} : { title: title.trim() }),
-        ...(chosen === undefined ? {} : {
-          route: {
-            provider: chosen.provider, model: chosen.model,
-            ...(chosen.defaultEffort ? { reasoningEffort: chosen.defaultEffort } : {}),
-          },
-        }),
-        ...(note.trim() === '' ? {} : { note: note.trim() }),
-        saveFile, autoSend,
-      })
-      done()
-    } catch (reason) {
-      setError(errorMessage(reason))
-    } finally { setBusy(false) }
-  }
-  return <form className="dsh-wp-handoff-modal" aria-label="交接会话" aria-busy={busy || undefined}
-    onSubmit={event => { event.preventDefault(); void submit() }}>
-    <h3 className="dsh-wp-handoff-title">交接会话</h3>
-    <p className="dsh-wp-handoff-note">把「{source.title}」的核心内容整理成交接纪要，交给同项目的新会话继续。</p>
-    <div className="dsh-wp-handoff-field">新会话标题
-      <input ref={titleField} type="text" aria-label="新会话标题" value={title} maxLength={120} disabled={busy}
-        placeholder="交接 · 原会话标题" onChange={event => setTitle(event.target.value)} />
-    </div>
-    <div className="dsh-wp-handoff-field">目标模型
-      <Select className="dsh-wp-board-select" listClassName="dsh-wp-board-options" aria-label="目标模型"
-        value={route} disabled={busy || models === undefined}
-        onChange={(event: { target: { value: string } }) => setRoute(event.target.value)}>
-        <option value="">沿用当前会话模型</option>
-        {(models ?? []).map(item => <option key={routeKey(item.provider, item.model)}
-          value={routeKey(item.provider, item.model)} title={item.label}>
-          {item.providerLabel ?? item.provider} · {item.label}
-        </option>)}
-      </Select>
-    </div>
-    <div className="dsh-wp-handoff-field">补充说明
-      <textarea aria-label="补充说明" rows={3} value={note} disabled={busy}
-        placeholder="可选：交接重点、下一步要求" onChange={event => setNote(event.target.value)} />
-    </div>
-    <label className="dsh-wp-board-check"><input type="checkbox" checked={saveFile} disabled={busy}
-      onChange={event => setSaveFile(event.target.checked)} />同时保存交接纪要到 Agents/过程稿/</label>
-    <label className="dsh-wp-board-check"><input type="checkbox" checked={autoSend} disabled={busy}
-      onChange={event => setAutoSend(event.target.checked)} />创建后立即发送（否则预填草稿）</label>
-    {error !== undefined && <p role="alert" className="dsh-wp-handoff-error">{error}</p>}
-    <div className="dsh-wp-board-actions dsh-wp-handoff-actions">
-      <Button type="button" variant="ghost" disabled={busy} onClick={close}>取消</Button>
-      <Button type="submit" variant="primary" disabled={busy}>{busy ? '正在创建…' : '创建新会话'}</Button>
-    </div>
-  </form>
 }
 
 function ProjectBoard({ services, navigation }: { services: Services; navigation: OverviewNavigation }): ReactNode {

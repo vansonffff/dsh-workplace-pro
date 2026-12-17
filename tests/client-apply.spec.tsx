@@ -42,6 +42,7 @@ interface FakeContext extends Context {
   bodies: BodyRegistration[]
   bodyDisposals: number
   opened: string[]
+  slotInjects: Array<{ name: string; disposed: boolean }>
 }
 
 /** The cordis context proxy semantics the plugin must satisfy. */
@@ -50,6 +51,7 @@ function fakeContext(): FakeContext {
   const types: ClientSidebarTabDefinition[] = []
   const bodies: BodyRegistration[] = []
   const opened: string[] = []
+  const slotInjects: Array<{ name: string; disposed: boolean }> = []
   const counters = { typeDisposals: 0, bodyDisposals: 0 }
   /** The client runtime's session service: the reference insert's first requirement. */
   const sessionsService = {
@@ -59,10 +61,14 @@ function fakeContext(): FakeContext {
   const target: FakeContext = {
     disposers: state.disposers,
     // `reflect.get` is how the plugin reaches a service it does not inject.
-    reflect: { get: (name: string) => (name === 'sessions' ? sessionsService : undefined) },
+    reflect: {
+      get: (name: string) => name === 'sessions' ? sessionsService
+        : name === 'uiWorkspace' ? { openSession: () => {} } : undefined,
+    },
     types,
     bodies,
     opened,
+    slotInjects,
     get typeDisposals() { return counters.typeDisposals },
     get bodyDisposals() { return counters.bodyDisposals },
     workspaces: {
@@ -78,7 +84,11 @@ function fakeContext(): FakeContext {
         bodies.push({ name: options.name, key: options.key, component })
         return () => { counters.bodyDisposals += 1 }
       },
-      inject: () => () => {},
+      inject: (name: string) => {
+        const record = { name, disposed: false }
+        slotInjects.push(record)
+        return () => { record.disposed = true }
+      },
     },
     sidebarRightTabs: {
       register: (definition) => {
@@ -291,6 +301,37 @@ describe('apply', () => {
     teardown(ctx)
     expect(ctx.typeDisposals).toBe(1)
     expect(ctx.bodyDisposals).toBe(1)
+  })
+
+  it('会话面板「新建与接续」分栏随 multiProject 热开关挂载与卸载', async () => {
+    const ctx = fakeContext()
+    let multiProject = true
+    ctx.inject = (deps, callback) => {
+      if (deps.includes('remote.workspaceProfile')) {
+        callback({ remote: {
+          workspaceProfile: { features: async () => ({ profile: true, multiProject, revision: 0, available: true }) },
+        } })
+      }
+      return { dispose: () => {} }
+    }
+    apply(ctx)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const section = () => ctx.slotInjects.find(record => record.name === 'conversation.session.panel.section')
+    expect(section()).toBeDefined()
+    expect(section()?.disposed).toBe(false)
+    expect(ctx.slotInjects.some(record => record.name === 'conversation.session.panel.section.actions')).toBe(false)
+
+    multiProject = false
+    window.dispatchEvent(new Event('dsh-workplace-pro:features'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(section()?.disposed).toBe(true)
+
+    multiProject = true
+    window.dispatchEvent(new Event('dsh-workplace-pro:features'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const live = ctx.slotInjects.filter(record => record.name === 'conversation.session.panel.section' && !record.disposed)
+    expect(live).toHaveLength(1)
+    teardown(ctx)
   })
 
   it('degrades instead of throwing when the sidebar services are absent', async () => {

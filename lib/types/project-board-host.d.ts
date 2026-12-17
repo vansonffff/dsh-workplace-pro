@@ -91,12 +91,16 @@ export declare class ProjectBoardHost {
     private readonly delegatedTurns;
     /** 未被派发认领的轮次（主会话）也要保留助手正文：`dsh-orch` 协议块在 turn/end 解析。 */
     private readonly turnText;
+    /** 本轮最后一条助手消息的完整文本：`dsh-orch` 协议块只解析这一段，不重放先前的动作。 */
+    private readonly lastTurnText;
     /** 答复唤醒后的下一轮仍算同一笔派发：`sessionId -> callbackRequestId`。 */
     private readonly rearmedDelegations;
     /** `sessionId#turn` 去重集合：重复的 turn/end 不允许二次执行 `dsh-orch` 动作。 */
     private readonly orchTurns;
     private readonly flushing;
     private cachedRuntimes;
+    /** `/lead <cli>` 只切执行器不派任务时，当前主会话的手动首选执行器。 */
+    private readonly leadPreferredProvider;
     private catalogRefreshAt;
     private catalogLoading?;
     private disposed;
@@ -113,6 +117,8 @@ export declare class ProjectBoardHost {
     dispose(): void;
     private activeLead;
     setLeadMode(sessionId: string, leadMode: ProjectLeadMode): void;
+    /** 记录或清除当前主会话的手动首选执行器（`/lead <cli>` / `/lead auto`）。 */
+    setLeadPreferredProvider(sessionId: string, provider?: string): void;
     leadPrompt(sessionId: string): string;
     /** 源会话的消息列表；宿主无会话服务或读取失败时安全回退为空列表。 */
     private sessionMessages;

@@ -55,6 +55,8 @@ export interface ProjectTask {
     artifactsJson?: string[];
     callbackPending?: 0 | 1;
     callbackSummary?: string;
+    /** 超长回执在项目内的无损全文落盘路径（`Agents/过程稿/callbacks/…`）。 */
+    callbackFullPath?: string;
     parentMainSessionId?: string;
     childSessionId?: string;
     routeDiagnostic?: string;
@@ -195,6 +197,7 @@ export type ProjectBoardChange = ({
     model?: string;
 } | {
     action: 'new-session';
+    route?: ProjectModelRoute;
 } | {
     action: 'enable-team';
 } | {

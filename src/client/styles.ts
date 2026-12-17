@@ -2400,6 +2400,190 @@ button.dsh-wp-work-entry:hover .dsh-wp-work-entry-title { text-decoration: under
 @media (prefers-reduced-motion: reduce) {
   .dsh-wp-dialog-tab-indicator { transition: none !important; }
 }
+/* 会话面板「新建与接续」分栏（方案 2A）：全部类名走 dsh-wp-sp-* 作用域，
+   不覆盖宿主 .panel 或 [data-session-panel-row] 全局样式；行本体继承宿主原生行几何。 */
+.dsh-wp-sp-root {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dsh-wp-sp-segment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
+  margin: 2px 6px 6px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.dsh-wp-sp-seg-btn {
+  height: 24px;
+  min-width: 0;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.dsh-wp-sp-seg-btn[aria-pressed="true"] {
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-primary-foreground, #ffffff);
+}
+.dsh-wp-sp-seg-btn:disabled { opacity: 0.5; cursor: default; }
+.dsh-wp-sp-seg-btn:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); outline-offset: -2px; }
+.dsh-wp-sp-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 14px;
+  font-weight: 400;
+}
+.dsh-wp-sp-group {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+  padding: 6px 8px 2px;
+}
+.dsh-wp-sp-row { min-width: 0; }
+.dsh-wp-sp-body:disabled { cursor: default; }
+.dsh-wp-sp-disabled { opacity: 0.45; }
+.dsh-wp-sp-trailing {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-wp-sp-chevron { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 14px; line-height: 14px; }
+.dsh-wp-sp-expand {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 14px;
+  line-height: 14px;
+  cursor: pointer;
+}
+.dsh-wp-sp-expand[aria-expanded="true"] { transform: rotate(90deg); }
+.dsh-wp-sp-expand:focus-visible { outline-offset: -2px; }
+.dsh-wp-sp-expand:disabled { opacity: 0.45; cursor: default; }
+.dsh-wp-sp-models {
+  display: flex;
+  flex-direction: column;
+  padding-left: 24px;
+  padding-bottom: 2px;
+}
+.dsh-wp-sp-model {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: start;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-wp-sp-model:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-wp-sp-model:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); outline-offset: -2px; }
+.dsh-wp-sp-model:disabled { opacity: 0.45; cursor: default; }
+.dsh-wp-sp-error {
+  margin: 4px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary, var(--dsw-alias-state-error, #d93025));
+}
+.dsh-wp-sp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  margin-top: 6px;
+  padding: 6px 8px 0;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+.dsh-wp-sp-footer > button {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.dsh-wp-sp-footer > button:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }
+.dsh-wp-sp-footer > button:disabled { opacity: 0.45; cursor: default; }
+.dsh-wp-sp-footer > button:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); outline-offset: -2px; }
+.dsh-wp-sp-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-wp-sp-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.dsh-wp-sp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(2px);
+}
+.dsh-wp-sp-modal-backdrop > .dsh-wp-handoff-modal { position: relative; z-index: 2147483000; }
+
 `
 
 /** Inject the styles once; a repeated call is a no-op. */

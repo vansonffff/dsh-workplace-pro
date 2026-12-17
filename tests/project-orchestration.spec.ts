@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -16,6 +16,7 @@ import { dirsApi } from '../src/dirs-api.ts'
 import { DirsStore } from '../src/dirs-store.ts'
 import { callbackContext, collectProjectArtifacts, projectModeCommands } from '../src/project-orchestration.ts'
 import type { ProjectTask } from '../src/project-board-types.ts'
+import { archiveCallbackReply, mergeAssistantText } from '../src/callback-archive.ts'
 
 const signal = new AbortController().signal
 const defaults = { leadMode: 'work', confirmBeforeDispatch: true, autoCallback: true }
@@ -333,6 +334,168 @@ describe('项目主会话编排', () => {
     finishObservation()
     await accept
     expect(record()).toMatchObject({ state: 'done', callbackPending: 0, callbackSummary: '验收材料已提交' })
+  })
+
+  it('四条主动下发路径都要求宿主按插队（steer）投递', async () => {
+    await designate()
+    // 1) launch / workspace_project_delegate
+    await dispatch()
+    expect(admit.mock.calls.at(-1)?.[0]).toMatchObject({ mode: 'steer' })
+
+    // 2) sendToTask
+    await board.sendToTask(lead, { taskKey: 'dispatch-test', message: '请补充核对金额。' })
+    expect(admit.mock.calls.at(-1)?.[0]).toMatchObject({ mode: 'steer' })
+
+    // 3) resume-task
+    await board.change('workspace', root, { action: 'resume-task', id: 'launch:dispatch-test' })
+    expect(admit.mock.calls.at(-1)?.[0]).toMatchObject({ mode: 'steer' })
+
+    // 4) handoffSession(autoSend: true)
+    await board.handoffSession({
+      workspaceId: 'workspace', folder: '.', directory: root, sourceSessionId: 'lead',
+      saveFile: false, autoSend: true,
+    })
+    expect(admit.mock.calls.at(-1)?.[0]).toMatchObject({ mode: 'steer' })
+  })
+
+  it('3500 字回复全文直传，不落盘', async () => {
+    await designate()
+    await dispatch({ id: 'short-reply' })
+    await begin('child', promptIds.get('child'))
+    const reply = '短回复正文。'.repeat(350)
+    await end('child', reply)
+    const task = record('short-reply')
+    expect(task?.callbackSummary).toBe(reply)
+    expect(task?.callbackFullPath).toBeUndefined()
+    expect(existsSync(join(root, 'Agents', '过程稿', 'callbacks'))).toBe(false)
+  })
+
+  it('12000 字长回复无损落盘、摘要保留标题纲要与完整末尾结论、重名不覆盖', async () => {
+    await designate()
+    const conclusion = '## 最终结论\n' + '结论要点：应付金额为 100 万元，须在十日内支付。\n'.repeat(12)
+    const reply = '# 分析\n' + '背景与论证。'.repeat(2400) + '\n\n' + conclusion
+    expect(reply.length).toBeGreaterThan(12000)
+    for (const id of ['long-one', 'long-two'] as const) {
+      await dispatch({ id })
+      await begin('child', promptIds.get('child'))
+      await end('child', reply)
+    }
+    const first = record('long-one')!
+    const second = record('long-two')!
+    expect(first.callbackFullPath).toMatch(/^Agents\/过程稿\/callbacks\/cb-\d{8}-\d{4}-long-one\.md$/)
+    expect(second.callbackFullPath).toMatch(/^Agents\/过程稿\/callbacks\/cb-\d{8}-\d{4}-long-two\.md$/)
+    const saved = join(root, first.callbackFullPath!)
+    expect(readFileSync(saved, 'utf8')).toBe(reply.trim())
+    expect(readdirSync(join(root, 'Agents', '过程稿', 'callbacks'))).toHaveLength(2)
+    const summary = first.callbackSummary ?? ''
+    expect(summary.length).toBeLessThanOrEqual(4000)
+    expect(summary).toContain('# 分析')
+    expect(summary).toContain('## 标题纲要')
+    expect(summary).toContain('## 最终结论')
+    expect(summary).toContain('应付金额为 100 万元')
+    expect(summary).toContain(first.callbackFullPath!)
+    const context = callbackContext(first, root, [])
+    expect(context).toContain(`- [查看子会话完整回复（原文未截断）](<${join(root, first.callbackFullPath!)}>)`)
+    // 同名任务在同一分钟再次落盘不覆盖旧件。
+    const fixedNow = new Date(2026, 11, 17, 22, 30)
+    const collide = await archiveCallbackReply(root, 'collide', '第一次', fixedNow)
+    const again = await archiveCallbackReply(root, 'collide', '第二次', fixedNow)
+    expect(collide.archiveRelPath).toContain('-collide')
+    expect(again.archiveRelPath).toContain('-collide-2.md')
+    expect(readFileSync(saved, 'utf8')).toBe(reply.trim())
+  })
+
+  it('多步工具轮次不覆盖前段长分析', async () => {
+    await designate()
+    await dispatch({ id: 'multi-step' })
+    await begin('child', promptIds.get('child'))
+    const analysis = '第一步的完整分析。'.repeat(300)
+    await event('child', 'assistant/message', { turn, message: { content: [{ type: 'text', text: analysis }] } })
+    await event('child', 'assistant/message', { turn, message: { content: [{ type: 'text', text: '已保存至报告.md' }] } })
+    await event('child', 'turn/end', { turn, reason: { kind: 'completed' } })
+    const summary = record('multi-step')?.callbackSummary ?? ''
+    expect(summary).toContain(analysis)
+    expect(summary).toContain('已保存至报告.md')
+  })
+
+  it('回执落盘路径逃逸被围栏拒绝', async () => {
+    const outside = join(tmp, 'outside')
+    mkdirSync(outside)
+    mkdirSync(join(root, 'Agents', '过程稿'), { recursive: true })
+    symlinkSync(outside, join(root, 'Agents', '过程稿', 'callbacks'))
+    await expect(archiveCallbackReply(root, 'escape', '不应落盘')).rejects.toThrow()
+    expect(readdirSync(outside)).toEqual([])
+  })
+
+  it('多步文本聚合只去掉重复与前后缀包容的片段', () => {
+    expect(mergeAssistantText('第一段分析', '第一段分析')).toBe('第一段分析')
+    expect(mergeAssistantText('第一段分析', '第一段分析\n已保存')).toBe('第一段分析\n已保存')
+    expect(mergeAssistantText('第一段分析', '已保存')).toBe('第一段分析\n\n已保存')
+    expect(mergeAssistantText('前段\n\n共同段', '共同段')).toBe('前段\n\n共同段')
+  })
+
+  it('/lead <cli> 一步带任务、纯锁定、自动恢复与边界不误切', async () => {
+    await designate()
+    const [, leadCommand] = projectModeCommands(board)
+    const invokeLead = (rawInput: string, attachments: readonly unknown[] = []) =>
+      leadCommand!.handler({ agent: lead, rawInput, attachments, signal } as CommandInvocation)
+
+    // 一步带任务：正文不含前缀 agy，回执显式回显 provider，注入强制路由指令。
+    let result = await invokeLead('agy 核对债权')
+    expect(result).toMatchObject({ kind: 'success', text: expect.stringContaining('agy-runtime') })
+    expect(content(send.mock.calls.at(-1)![0])).toBe('核对债权')
+    expect(content(inject.mock.calls.at(-1)![0])).toContain('唯一执行器为 AGY CLI（agy-runtime）')
+    expect(await invokeLead('+codex 审查代码')).toMatchObject({ kind: 'success', text: expect.stringContaining('codex-runtime') })
+    expect(content(send.mock.calls.at(-1)![0])).toBe('审查代码')
+    expect(await invokeLead('wb：整理时间线')).toMatchObject({ kind: 'success', text: expect.stringContaining('workbuddy-runtime') })
+    expect(content(send.mock.calls.at(-1)![0])).toBe('整理时间线')
+
+    // 纯 /lead agy：不发任何消息，只记录主会话首选执行器。
+    send.mockClear(); inject.mockClear()
+    result = await invokeLead('agy')
+    expect(result).toMatchObject({ kind: 'success', text: expect.stringContaining('agy-runtime') })
+    expect(send).not.toHaveBeenCalled()
+    expect(inject).not.toHaveBeenCalled()
+    expect(board.leadPrompt('lead')).toContain('provider: "agy-runtime"')
+
+    // 边界负向对照：不得把 agenda / wb-report 误切为 CLI 快捷路由。
+    send.mockClear(); inject.mockClear()
+    expect(await invokeLead('agenda 讨论议程')).toMatchObject({ kind: 'success' })
+    expect(content(send.mock.calls.at(-1)![0])).toBe('agenda 讨论议程')
+    expect(content(inject.mock.calls.at(-1)![0])).not.toContain('唯一执行器')
+    expect(await invokeLead('wb-report 汇总')).toMatchObject({ kind: 'success' })
+    expect(content(send.mock.calls.at(-1)![0])).toBe('wb-report 汇总')
+
+    // attachments 透传：附件块随消息一并送达 steer。
+    const attachment = { type: 'image', attachment: { id: 'att-1', mediaType: 'image/png', width: 1, height: 1 } }
+    send.mockClear()
+    expect(await invokeLead('agy 审阅附件', [attachment])).toMatchObject({ kind: 'success' })
+    const delivered = send.mock.calls.at(-1)![0]
+    expect(delivered.content.some(block => block.type === 'image'
+      && (block as unknown as { attachment?: { id?: string } }).attachment?.id === 'att-1')).toBe(true)
+    expect(content(delivered)).toContain('审阅附件')
+
+    // /lead auto 清除锁定；带正文时按普通编排目标发送。
+    send.mockClear(); inject.mockClear()
+    result = await invokeLead('auto')
+    expect(result).toMatchObject({ kind: 'success', text: expect.stringContaining('自动分流') })
+    expect(send).not.toHaveBeenCalled()
+    expect(board.leadPrompt('lead')).not.toContain('provider: "agy-runtime"')
+    expect(board.leadPrompt('lead')).toContain('/lead agy|codex|wb|workbuddy')
+    await invokeLead('auto 整理材料')
+    expect(content(send.mock.calls.at(-1)![0])).toBe('整理材料')
+    // /work 退出编排模式并清除锁定。
+    await invokeLead('agy')
+    expect(board.leadPrompt('lead')).toContain('provider: "agy-runtime"')
+    const work = projectModeCommands(board)[0]!
+    expect(await work.handler({ agent: lead, rawInput: '', attachments: [], signal } as unknown as CommandInvocation))
+      .toMatchObject({ kind: 'success' })
+    expect(board.leadPrompt('lead')).toBe('')
+    // 更换主会话也清除原主会话的锁定。
+    await board.change('workspace', root, { action: 'lead', sessionId: 'lead' })
+    await invokeLead('agy')
+    await board.change('workspace', root, { action: 'lead', sessionId: 'replacement' })
+    expect(board.leadPrompt('replacement')).not.toContain('provider: "agy-runtime"')
   })
 })
 

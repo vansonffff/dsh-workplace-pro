@@ -52,5 +52,5 @@ export const {
   IconLinkOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular,
   IconRightUpOutlineRegular, IconSearchOutlineRegular, IconSettingsOutlineRegular,
   IconTrashOutlineRegular, IconWarningOutlineRegular, IconWorkspaceTreeOutlineRegular,
-  Menu, Switch, Tag, classifyFileType, fileSizeText, writeClipboard,
+  Menu, Switch, Tag, Tooltip, classifyFileType, fileSizeText, writeClipboard,
 } = primitives

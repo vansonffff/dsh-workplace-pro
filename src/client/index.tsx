@@ -2,6 +2,7 @@ import type { FolderSessionNavigation } from './folder-sessions.tsx'
 import { mountFolderSplit, type SplitLayout, type SplitPanelActions, type SplitSessionService } from './folder-session-split.tsx'
 import { mountProjectBoard, projectForPath } from './project-board.tsx'
 import { mountLeadSessionMark } from './lead-session-mark.tsx'
+import { mountSessionPanelHandoff } from './session-panel-handoff.tsx'
 import { OverviewIcon, SplitViewIcon } from './overview-icon.tsx'
 import { createProjectBoardApi, type ProjectFileScope } from './api.ts'
 import type { ProjectTask } from '../project-board-types.ts'
@@ -382,6 +383,23 @@ export function apply(ctx: Context): void {
           (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.split' }, () => createElement(SplitViewIcon)),
         ) ?? (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.split' }, () => createElement(SplitViewIcon)),
       )
+      if (slots !== undefined && typeof uiWorkspace?.openSession === 'function') mount('会话面板「新建与接续」', () =>
+        mountSessionPanelHandoff(slots, {
+          api: projectApi,
+          changeFolderSession: api.changeFolderSession,
+          workspaces: ctx.workspaces.list,
+          sessions: sessionIndex?.list,
+          openSession: id => uiWorkspace?.openSession(id),
+          fillDraftPrompt,
+          openSplit: split === undefined
+            ? undefined
+            : (workspaceId, path, records, currentId) => split?.show(workspaceId, path, records, currentId),
+          openWorkspace: sessionId => {
+            const items = ctx.workspaces.list.getSnapshot().items
+            const ws = items.find(item => item.sessionIds?.includes(sessionId)) ?? items[0]
+            if (ws) management?.openDialog(ws)
+          },
+        }))
       if (overview) mount('原生工作区总览菜单', () => {
         const menus = probeService(ctx, 'contextMenus') as WorkspaceMenuService | undefined
         if (menus === undefined) return

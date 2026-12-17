@@ -208,7 +208,8 @@ describe('项目工作台', () => {
     { id: 'active-task', title: '核对租金', state: 'active', source: 'manual', dueDate: deadline, model: 'DeepSeek' },
     { id: 'legacy-task', title: '  ', state: 'active', source: 'delegated', sessionId: 'lead', runtimeProvider: 'agy-runtime' },
     { id: 'review-task', title: '文书起草', state: 'review', source: 'delegated', sessionId: 'second',
-      runtimeProvider: 'codex-runtime', dispatchKind: 'session', artifactsJson: ['Agents/过程稿/初稿.docx'], callbackSummary: '已起草文书。' },
+      runtimeProvider: 'codex-runtime', dispatchKind: 'session', artifactsJson: ['Agents/过程稿/初稿.docx'],
+      callbackSummary: '已起草文书。', callbackFullPath: 'Agents/过程稿/callbacks/cb-test.md' },
     { id: 'done-task', title: '完成对账', state: 'done', source: 'delegated', runtimeProvider: 'workbuddy-runtime' },
   ]
   const events: ProjectCalendarEvent[] = [
@@ -334,6 +335,9 @@ describe('项目工作台', () => {
       await click('初稿.docx', row)
       expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w1' }),
         expect.objectContaining({ path }), `E:/proj-a/${folder}/Agents/过程稿/初稿.docx`, expect.any(AbortSignal))
+      await click('完整回报 .md', row)
+      expect(openFile).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceId: 'w1' }),
+        expect.objectContaining({ path }), `E:/proj-a/${folder}/Agents/过程稿/callbacks/cb-test.md`, expect.any(AbortSignal))
       await click('通过', row)
       expect(change).toHaveBeenLastCalledWith('w1', path, { action: 'state', id: 'review-task', state: 'done' })
     })

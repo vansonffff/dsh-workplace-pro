@@ -319,12 +319,20 @@ export function WorkbenchPages(props: PageProps) {
                 </div>
                 <p className="dsh-wp-work-question-text">{question.text}</p>
               </section>)}
-          {!!task.artifactsJson?.length && <div className="dsh-wp-work-artifacts" aria-label="产出文件">
-            {task.artifactsJson.map(path => openFile
+          {(!!task.artifactsJson?.length || task.callbackFullPath) && <div className="dsh-wp-work-artifacts" aria-label="产出文件">
+            {(task.artifactsJson ?? []).map(path => openFile
               ? <button type="button" key={path} className="dsh-wp-work-file-chip" title={path} onClick={() => openFile(path)}>
                   <FileChipIcon /><span>{basename(path)}</span>
                 </button>
               : <span key={path} className="dsh-wp-work-file-chip" title={path}><FileChipIcon /><span>{basename(path)}</span></span>)}
+            {task.callbackFullPath && (openFile
+              ? <button type="button" key="callback-full" className="dsh-wp-work-file-chip" title={task.callbackFullPath}
+                  onClick={() => openFile(task.callbackFullPath!)}>
+                  <FileChipIcon /><span>完整回报 .md</span>
+                </button>
+              : <span key="callback-full" className="dsh-wp-work-file-chip" title={task.callbackFullPath}>
+                  <FileChipIcon /><span>完整回报 .md</span>
+                </span>)}
           </div>}
         </article>
       })}</div> : <Empty>暂无进行中、待验收或最近完成的任务。</Empty>}

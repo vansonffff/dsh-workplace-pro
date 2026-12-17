@@ -1,5 +1,13 @@
 # 更新日志
 
+## 0.3.0-dev.1（开发版，2026-12-17 增补）
+
+- **默认插队（steer）**：`handoffSession` / `resume-task` / `sendToTask` / `launch` 四处主动 `controller.prompt` 传入 `mode: 'steer'`；异步 `wakeProjectAgent` / `flushCallbacks` 仍在目标会话运行时不打断。
+- **会话面板「新建与接续」分栏（方案 2A）**：`conversation.session.panel.section`（`order: 20`）默认「接续当前会话」、可切「空白对话」；内置模型与 AGY / Codex / WorkBuddy CLI 快捷行（复用宿主原生行），可原地展开模型子项；底部「高级接续选项…」（共享 `HandoffModal`，Portal，`z-index: 2147483000`）与「双列对照」。`new-session` 可带 `route` 新建即切模。
+- **子会话回传完整保真**：取消 1600 字硬截断；同轮多次 `assistant/message` 累积去重；≤4000 字全文直传，超长回复无损落盘 `Agents/过程稿/callbacks/`（`wx` 不覆盖），4000 字内保留标题纲要与头尾重点（优先完整保留结论章节）；`callbackFullPath` 进入回执链接与工作台「完整回报 .md」芯片；唤醒指令要求先读全文再汇报；交办模板要求列出「核心结论与关键要点」。
+- **`/lead <cli>` 重构**：支持 `/lead agy|codex|wb|workbuddy|auto`（兼容 `+` 前缀与中英文冒号），区分一步带任务与纯锁定默认执行器；`parseLeadShortcut` 对 `agenda` / `wb-report` 不误切；附件块随 `/lead` 消息透传；`leadPrompt` 渲染手动锁定的 provider；`/work` 与更换主会话清除锁定。
+- 新增回归：四条 prompt 的 `mode: 'steer'`、会话面板分栏、回执落盘/摘要/多步聚合/路径逃逸、`/lead` 六类边界。
+
 ## 0.3.0-dev.1（开发版，2026-12-15）
 
 开发树版本。按工作区约定，`link:` 到 Desktop 的源码目录保持 `dev` 版本；RC 只用于本地 release 仓库和远端发布标签中的发布快照。

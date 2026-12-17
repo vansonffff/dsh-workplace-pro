@@ -21,6 +21,9 @@ import { callbackContext, collectProjectArtifacts, delegationBrief, expectedProj
 import { appendDispatchLog, askContext, dispatchLogKind, newRunId, parseOrchDirectives, readDispatchLogs, replyContext, sendBrief } from './project-orchestration-bus.ts'
 import { buildSessionHandoffPacket, handoffDraftPrompt, saveHandoffMarkdown } from './session-handoff.ts'
 import type { HandoffMessageLike, SessionHandoffRequest, SessionHandoffResult } from './session-handoff.ts'
+import {
+  archiveCallbackReply, capCallbackText, INLINE_FULL_LIMIT, mergeAssistantText, summarizeCallbackReply,
+} from './callback-archive.ts'
 
 type Workspace = ReturnType<WorkspaceRegistryFace['list']>[number]
 type Route = ProjectModelRoute
@@ -104,7 +107,12 @@ interface SessionController {
   resolveAgent(id: string): Promise<{ agent: Agent } | { error: unknown }>
   rename(input: { sessionId: string; title: string }): Promise<unknown>
   selectModel(input: Route & { sessionId: string }): Promise<unknown>
-  prompt(input: { sessionId: string; requestId: string; content: [{ type: 'text'; text: string }] }, signal: AbortSignal): Promise<unknown>
+  prompt(input: {
+    sessionId: string
+    requestId: string
+    mode?: 'queue' | 'steer'
+    content: [{ type: 'text'; text: string }]
+  }, signal: AbortSignal): Promise<unknown>
   cancel?(input: { sessionId: string }): unknown
 }
 
@@ -144,7 +152,6 @@ const dispatchRequestPrefix = 'workplace-delegate-'
 const defaultMaxConcurrency = 2
 /** 连续失败达到该次数即熔断，派发前直接拦下，必须由人恢复。 */
 const failureBreakerLimit = 2
-const callbackReplyLimit = 24_000
 /** 答复正文上限：工作台代答入口与 `replyQuestion` 共用同一口径。 */
 const replyAnswerLimit = 16_000
 
@@ -289,12 +296,16 @@ export class ProjectBoardHost {
   private readonly delegatedTurns = new WeakMap<Session, { requests: Set<string>; reply: string }>()
   /** 未被派发认领的轮次（主会话）也要保留助手正文：`dsh-orch` 协议块在 turn/end 解析。 */
   private readonly turnText = new WeakMap<Session, string>()
+  /** 本轮最后一条助手消息的完整文本：`dsh-orch` 协议块只解析这一段，不重放先前的动作。 */
+  private readonly lastTurnText = new WeakMap<Session, string>()
   /** 答复唤醒后的下一轮仍算同一笔派发：`sessionId -> callbackRequestId`。 */
   private readonly rearmedDelegations = new Map<string, string>()
   /** `sessionId#turn` 去重集合：重复的 turn/end 不允许二次执行 `dsh-orch` 动作。 */
   private readonly orchTurns = new Set<string>()
   private readonly flushing = new Set<string>()
   private cachedRuntimes: RuntimeCatalogSummary[] = []
+  /** `/lead <cli>` 只切执行器不派任务时，当前主会话的手动首选执行器。 */
+  private readonly leadPreferredProvider = new Map<string, string>()
   private catalogRefreshAt = 0
   private catalogLoading?: Promise<void>
   private disposed = false
@@ -354,7 +365,14 @@ export class ProjectBoardHost {
     const lead = this.activeLead(sessionId)
     if (!lead) throw new DirsStoreError('forbidden', '请在项目主会话运行此命令。可先到项目总览设置主会话。')
     saveProjectOrchestration(lead.workspaceId, lead.folder, { leadMode })
+    if (leadMode !== 'lead') this.leadPreferredProvider.delete(sessionId)
     if (leadMode === 'lead') this.refreshRuntimeCatalog(true)
+  }
+
+  /** 记录或清除当前主会话的手动首选执行器（`/lead <cli>` / `/lead auto`）。 */
+  setLeadPreferredProvider(sessionId: string, provider?: string): void {
+    if (provider === undefined) this.leadPreferredProvider.delete(sessionId)
+    else this.leadPreferredProvider.set(sessionId, provider)
   }
 
   leadPrompt(sessionId: string): string {
@@ -362,7 +380,7 @@ export class ProjectBoardHost {
     if (!lead) return ''
     const settings = readProjectOrchestration(lead.workspaceId, lead.folder)
     if (settings.leadMode === 'lead') this.refreshRuntimeCatalog(false)
-    return orchestrationPrompt(settings, lead.strictRoles, this.cachedRuntimes)
+    return orchestrationPrompt(settings, lead.strictRoles, this.cachedRuntimes, this.leadPreferredProvider.get(sessionId))
   }
 
   /** 源会话的消息列表；宿主无会话服务或读取失败时安全回退为空列表。 */
@@ -443,6 +461,7 @@ export class ProjectBoardHost {
     if (input.autoSend) {
       await controller.prompt({
         sessionId, requestId: 'workplace-handoff-' + crypto.randomUUID(),
+        mode: 'steer',
         content: [{ type: 'text', text: draftPrompt }],
       }, signal)
     }
@@ -485,6 +504,7 @@ export class ProjectBoardHost {
     if (event.type === 'turn/start') {
       this.delegatedTurns.delete(session)
       this.turnText.delete(session)
+      this.lastTurnText.delete(session)
       const rearmed = this.rearmedDelegations.get(session.id)
       if (rearmed !== undefined) {
         // 答复唤醒后的这一轮仍是同一笔派发：只有它的结束才会回流完工回执。
@@ -501,10 +521,11 @@ export class ProjectBoardHost {
     if (event.type === 'assistant/message') {
       const text = event.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim()
       if (!text) return
-      const reply = text.length <= callbackReplyLimit ? text
-        : text.slice(0, 4000) + '\n…\n' + text.slice(4000 - callbackReplyLimit)
-      this.turnText.set(session, reply)
-      if (turn) turn.reply = reply
+      // 多步工具轮次不能覆盖前段分析：同一轮内累积，重复或前缀包容的片段只留一次。
+      const merged = capCallbackText(mergeAssistantText(this.turnText.get(session) ?? '', text))
+      this.turnText.set(session, merged)
+      this.lastTurnText.set(session, text)
+      if (turn) turn.reply = merged
       return
     }
     if (event.type !== 'turn/end') return
@@ -520,10 +541,12 @@ export class ProjectBoardHost {
       }
     }
     const reply = this.turnText.get(session) ?? turn?.reply ?? ''
+    const directiveText = this.lastTurnText.get(session) ?? reply
     this.turnText.delete(session)
+    this.lastTurnText.delete(session)
     if (turn) this.delegatedTurns.delete(session)
     // 子会话提问本身就是本轮的产出：它不该再触发一条普通完工回执。
-    if (await this.handleOrchDirectives(session, reply)) return
+    if (await this.handleOrchDirectives(session, directiveText)) return
     if (!turn) return
     await Promise.all([...turn.requests].map(id => this.completeDelegation(session.id, id, reply, event.data.reason)))
   }
@@ -826,11 +849,29 @@ export class ProjectBoardHost {
   private async completeDelegation(sessionId: string, requestId: string, reply: string, reason: TurnEndReason): Promise<void> {
     const success = reason.kind === 'completed'
     const diagnostic = success ? undefined : `独立会话结束（${reason.kind}）${reason.kind === 'error' ? '：' + reason.error.message.slice(0, 500) : ''}`
-    const summary = reply.length > 1600 ? reply.slice(0, 1600) + '…' : reply || diagnostic || '本轮没有可回流的助手文本。'
-    const claimed = claimProjectCallback<TaskRecord>(sessionId, requestId, summary)
+    const fallback = reply || diagnostic || '本轮没有可回流的助手文本。'
+    // 先换回落库锁并占位；真正的分层摘要拿到项目路径后再写入。
+    const claimed = claimProjectCallback<TaskRecord>(sessionId, requestId,
+      fallback.length > INLINE_FULL_LIMIT ? summarizeCallbackReply(fallback) : fallback)
     if (!claimed) return
     const workspace = this.registry.list().find(row => row.id === claimed.workspaceId)
     const target = workspace && await resolveWorkspaceFolder(workspace.path, resolve(workspace.path, claimed.folder)).catch(() => undefined)
+    let summary = fallback
+    let callbackFullPath: string | undefined
+    if (reply && reply.length > INLINE_FULL_LIMIT) {
+      if (target?.folder === claimed.folder) {
+        try {
+          const archived = await archiveCallbackReply(target.path, taskKeyOf(claimed.record), reply)
+          summary = archived.summary
+          callbackFullPath = archived.archiveRelPath
+        } catch {
+          // 项目路径围栏拒绝或落盘失败：仍给主会话一份带标题纲要与头尾重点的摘要，不伪装已落盘。
+          summary = summarizeCallbackReply(reply)
+        }
+      } else {
+        summary = summarizeCallbackReply(reply)
+      }
+    } else if (reply) summary = reply
     const files = target?.folder === claimed.folder ? await collectProjectArtifacts(target.path, reply, claimed.record.expectedArtifacts) : []
     // 派发答复与结束事件可能交错，文件检查后重读，保留用户已作的状态修改。
     const current = readLocatedProjectWork<TaskRecord>(claimed.rowId)
@@ -851,6 +892,8 @@ export class ProjectBoardHost {
       if (task.state === 'active') task.state = 'todo'
     }
     task.artifactsJson = current.folder === claimed.folder ? files : []
+    task.callbackSummary = summary
+    task.callbackFullPath = callbackFullPath
     const parent = task.parentMainSessionId
     const lead = parent && this.activeLead(parent)
     const eligible = lead && parent !== sessionId && lead.workspaceId === current.workspaceId && lead.folder === current.folder
@@ -892,7 +935,7 @@ export class ProjectBoardHost {
       if (!accepted.length) return
       try {
         steerProjectAgent(agent, accepted.map(receipt => receipt.text).join('\n\n'),
-          '请向用户汇报已收到的项目任务回执，保留已验证的文件链接。仅作汇报及提出验收建议，不向任何会话或子代理追加派发。')
+          '请向用户汇报已收到的项目任务回执，保留已验证的文件链接。如内联摘要未包含关键细节、数据、条款或论证依据，请先直接读取上述完整回报文件后再向用户综合汇报，不得基于节选臆测或遗漏要点。仅作汇报及提出验收建议，不向任何会话或子代理追加派发。')
       } catch (error) {
         for (const { item } of accepted) {
           const current = readLocatedProjectWork<TaskRecord>(item.rowId)
@@ -1149,6 +1192,23 @@ export class ProjectBoardHost {
       if (!this.workspace(workspaceId).sessionIds?.includes(sessionId) || (mode !== 'single' && !bindFolderSession(workspaceId, folder, sessionId))) {
         throw new DirsStoreError('conflict', '原生会话已创建，项目关联尚未完成')
       }
+      if (input.route !== undefined) {
+        const route = input.route
+        if (!route || typeof route !== 'object' || Array.isArray(route)) {
+          throw new DirsStoreError('invalid', '无效的模型路由')
+        }
+        const controller = this.controller()
+        if (typeof controller?.selectModel !== 'function') throw new DirsStoreError('invalid', '宿主未提供会话模型选择接口')
+        await controller.selectModel({
+          provider: field(route as { [key: string]: unknown }, 'provider'),
+          model: field(route as { [key: string]: unknown }, 'model'),
+          ...(typeof (route as { reasoningEffort?: unknown }).reasoningEffort === 'string'
+              && (route as { reasoningEffort: string }).reasoningEffort.trim() !== ''
+            ? { reasoningEffort: (route as { reasoningEffort: string }).reasoningEffort.trim() }
+            : {}),
+          sessionId,
+        })
+      }
       return { sessionId }
     }
     if (action === 'save-task') {
@@ -1263,6 +1323,8 @@ export class ProjectBoardHost {
           }
           keys = [...new Set<string>(input.roleKeys)]
         }
+        const previousLead = readProjectLead(workspaceId, folder)?.sessionId
+        if (previousLead !== undefined && previousLead !== id) this.leadPreferredProvider.delete(previousLead)
         saveProjectLead(workspaceId, folder, id, input.strictRoles === true, keys)
       }
       return {}
@@ -1328,7 +1390,7 @@ export class ProjectBoardHost {
         saveProjectWork(workspaceId, folder, { ...reset, callbackRequestId: requestId, lastDispatchId: logId })
         try {
           await controller.prompt({
-            sessionId: reset.sessionId, requestId,
+            sessionId: reset.sessionId, requestId, mode: 'steer',
             content: [{ type: 'text', text: resumeBrief(reset, note) }],
           }, new AbortController().signal)
         } catch (error) {
@@ -1524,7 +1586,7 @@ export class ProjectBoardHost {
     signal.throwIfAborted()
     try {
       await controller.prompt({
-        sessionId, requestId,
+        sessionId, requestId, mode: 'steer',
         content: [{ type: 'text', text: sendBrief(task, message) }],
       }, signal)
     } catch (error) {
@@ -1840,7 +1902,7 @@ export class ProjectBoardHost {
         // 先设待回流，再提交原生请求，覆盖模型在 prompt 返回前结束的情况。
         save()
         await controller.prompt({
-          sessionId: record.sessionId, requestId: record.callbackRequestId,
+          sessionId: record.sessionId, requestId: record.callbackRequestId, mode: 'steer',
           content: [{ type: 'text', text: delegationBrief(target.path, input.title, input.brief, input.expectedArtifacts, {
             taskKey: input.id, ...(record.runId ? { runId: record.runId } : {}),
           }) }],

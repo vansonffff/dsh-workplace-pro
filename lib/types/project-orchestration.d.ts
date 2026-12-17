@@ -1,5 +1,6 @@
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands';
+import { type FileBlock, type ImageBlock } from '@deepseek-ai/dsh-llm';
 import type { ProjectBoardHost } from './project-board-host.ts';
 import type { ProjectOrchestration, ProjectTask } from './project-board-types.ts';
 declare module '@deepseek-ai/dsh-llm' {
@@ -9,7 +10,9 @@ declare module '@deepseek-ai/dsh-llm' {
         };
     }
 }
-export declare function steerProjectAgent(agent: Agent, context: string, prompt: string): void;
+/** 命令附件：宿主传递的图片或文件引用块。 */
+export type ProjectCommandAttachment = ImageBlock | FileBlock;
+export declare function steerProjectAgent(agent: Agent, context: string, prompt: string, attachments?: readonly ProjectCommandAttachment[]): void;
 /**
  * 把一段编排上下文唤醒到某个会话。
  *
@@ -21,12 +24,31 @@ export declare function steerProjectAgent(agent: Agent, context: string, prompt:
  * @returns 是否至少注入了上下文。
  */
 export declare function wakeProjectAgent(agent: Agent, context: string, prompt?: string): boolean;
+/** `/lead` 的快捷路由解析结果。 */
+export type LeadShortcutParse = {
+    kind: 'route';
+    key: string;
+    provider: string;
+    body: string;
+} | {
+    kind: 'auto';
+    body: string;
+} | {
+    kind: 'plain';
+    body: string;
+};
+export declare const runtimeDisplayNames: Record<string, string>;
+/**
+ * 解析 `/lead` 后面的输入：可选 `+` 前缀的 CLI 别名，须以结尾、空白或中英文冒号收尾，
+ * 避免把 `agenda`、`wb-report` 这类普通词误当成快捷路由。
+ */
+export declare function parseLeadShortcut(rawInput: string): LeadShortcutParse;
 export declare function projectModeCommands(board: ProjectBoardHost): CommandDefinition[];
 export type RuntimeCatalogSummary = {
     provider: string;
     models: string[];
 };
-export declare function orchestrationPrompt(settings: ProjectOrchestration, strictRoles: boolean, availableRuntimes?: RuntimeCatalogSummary[]): string;
+export declare function orchestrationPrompt(settings: ProjectOrchestration, strictRoles: boolean, availableRuntimes?: RuntimeCatalogSummary[], preferredProvider?: string): string;
 export declare function expectedProjectArtifacts(project: string, expected: string[] | undefined): Promise<string[] | undefined>;
 export declare function delegationBrief(project: string, title: string, brief: string, expected: string[] | undefined, meta?: {
     runId?: string;
