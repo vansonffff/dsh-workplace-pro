@@ -1,5 +1,9 @@
 # 更新日志
 
+## 0.3.0-rc.6（2026-12-18）
+
+RC / 试用，非稳定版。基于 `0.3.0-dev.1` 开发快照发布，包含 `steer` 默认插队、会话面板「新建与接续」与行内轻量 CLI 额度、子会话长回执完整保真、`/lead <cli>` 重构及 CI 稳定性修复。
+
 ## 0.3.0-dev.1（开发版，2026-12-17 增补）
 
 - **默认插队（steer）**：`handoffSession` / `resume-task` / `sendToTask` / `launch` 四处主动 `controller.prompt` 传入 `mode: 'steer'`；异步 `wakeProjectAgent` / `flushCallbacks` 仍在目标会话运行时不打断。
