@@ -200,17 +200,23 @@ describe('项目面板设计体系', () => {
 })
 
 describe('会话面板「新建与接续」分栏样式（方案 2A）', () => {
-  it('采用 28px 分段 / 26px 模型项 / 88px 模型名上限与深色自适应 Token', () => {
+  it('采用 28px 分段 / 26px 模型项 / 96px 模型名上限与深色自适应 Token', () => {
     const text = css()
-    const segment = text.slice(text.indexOf('.dsh-wp-sp-segment {'))
+    const segment = text.slice(text.indexOf('.dsh-wp-sp-segment {'), text.indexOf('.dsh-wp-sp-seg-btn {'))
     expect(segment).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))')
+    expect(segment).toContain('box-sizing: border-box')
     expect(segment).toContain('height: 28px')
     expect(segment).toContain('border-radius: 8px')
-    expect(segment).toContain('background: var(--dsw-alias-bg-layer-2)')
+    expect(segment).toContain('background: var(--dsw-alias-interactive-bg-hover')
+    expect(segment).not.toContain('--dsw-alias-bg-layer-2')
     expect(text).toMatch(/\.dsh-wp-sp-seg-btn \{[^}]*height: 24px[^}]*font-size: 12px[^}]*line-height: 18px/)
     expect(text).toMatch(/\.dsh-wp-sp-seg-btn\[aria-pressed="true"\] \{[^}]*background: var\(--dsw-alias-label-primary\)[^}]*var\(--dsw-alias-label-primary-foreground, #ffffff\)/)
     expect(text).toMatch(/\.dsh-wp-sp-group \{[^}]*font-size: 11px[^}]*line-height: 16px[^}]*padding: 6px 8px 2px/)
-    expect(text).toMatch(/\.dsh-wp-sp-trailing \{[^}]*max-width: 88px[^}]*text-overflow: ellipsis/)
+    expect(text).toMatch(/\.dsh-wp-sp-trailing \{[^}]*max-width: 96px/)
+    expect(text).toMatch(/\.dsh-wp-sp-trailing-text \{[^}]*display: block[^}]*max-width: 96px[^}]*overflow: hidden[^}]*text-overflow: ellipsis[^}]*white-space: nowrap/)
+    expect(text).toMatch(/\.dsh-wp-sp-quota \{[^}]*font-size: 11px[^}]*line-height: 15px[^}]*font-variant-numeric: tabular-nums/)
+    expect(text).toMatch(/\.dsh-wp-sp-quota\[data-tone="low"\] \{[^}]*var\(--dsw-alias-state-warning-primary/)
+    expect(text).toMatch(/\.dsh-wp-sp-quota\[data-tone="critical"\] \{[^}]*var\(--dsw-alias-state-error-primary/)
     expect(text).toMatch(/\.dsh-wp-sp-models \{[^}]*padding-left: 24px/)
     expect(text).toMatch(/\.dsh-wp-sp-model \{[^}]*height: 26px/)
     expect(text).toMatch(/\.dsh-wp-sp-model \{[^}]*font-size: 12px/)

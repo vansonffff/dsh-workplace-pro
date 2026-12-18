@@ -23,11 +23,29 @@ export const SESSION_HANDOFF_SECTION_LABEL = '新建与接续'
 
 /** 外部 CLI 分组顺序与展示名。 */
 const CLI_GROUPS = [
-  { id: 'agy-runtime', name: 'Antigravity CLI' },
-  { id: 'codex-runtime', name: 'Codex CLI' },
-  { id: 'workbuddy-runtime', name: 'WorkBuddy CLI' },
+  { id: 'agy-runtime', runtimeId: 'agy', name: 'Antigravity CLI' },
+  { id: 'codex-runtime', runtimeId: 'codex', name: 'Codex CLI' },
+  { id: 'workbuddy-runtime', runtimeId: undefined, name: 'WorkBuddy CLI' },
 ] as const
 const CLI_PROVIDERS = new Set<string>(CLI_GROUPS.map(group => group.id))
+
+/** 运行时额度快照最小结构（来自可选 `remote.runtimeBridge` 服务）。 */
+export interface RuntimeQuotaWindowLite {
+  remainingPercent?: number | null
+  windowDurationMins?: number
+}
+export interface RuntimeQuotaSnapshotLite {
+  runtimeId?: string
+  status?: string
+  windows?: readonly RuntimeQuotaWindowLite[]
+}
+export interface RuntimeQuotaRemote {
+  quota(runtimeId: string, forceRefresh?: boolean): Promise<unknown>
+}
+export interface RuntimeQuotaSource {
+  getSnapshot(): RuntimeQuotaRemote | undefined
+  subscribe(listener: () => void): () => void
+}
 
 /** 工作区列表源（`ctx.workspaces.list`）。 */
 export interface ClientWorkspaceListSource {
@@ -56,6 +74,7 @@ export interface SessionPanelHandoffServices {
   fillDraftPrompt(sessionId: string, prompt: string): boolean
   openSplit?(workspaceId: string, path: string, sessions: { id: string; title: string }[], currentId: string): void
   openWorkspace?(sessionId: string): void
+  runtimeQuota?: RuntimeQuotaSource
 }
 
 /** 宿主会话面板传给 section body 的 owner props + 注入的 `sessionId`。 */
@@ -69,6 +88,64 @@ const EMPTY_SESSION_SNAPSHOT = { byId: {}, projectionsBySession: {} } as const
 const EMPTY_SESSION_STORE: SessionListSource = {
   getSnapshot: () => EMPTY_SESSION_SNAPSHOT,
   subscribe: () => () => {},
+}
+const EMPTY_QUOTA_STORE: RuntimeQuotaSource = {
+  getSnapshot: () => undefined,
+  subscribe: () => () => {},
+}
+
+function unwrapQuotaResponse(raw: unknown): readonly RuntimeQuotaSnapshotLite[] {
+  if (Array.isArray(raw)) return raw
+  if (raw && typeof raw === 'object' && 'ok' in raw) {
+    const envelope = raw as { ok?: unknown; value?: unknown }
+    if (envelope.ok !== true) return []
+    if (Array.isArray(envelope.value)) return envelope.value
+  }
+  return []
+}
+
+function pickMinPercentWindow(
+  windows: readonly RuntimeQuotaWindowLite[],
+  predicate: (window: RuntimeQuotaWindowLite) => boolean,
+): { window: RuntimeQuotaWindowLite; pct: number } | undefined {
+  let best: { window: RuntimeQuotaWindowLite; pct: number } | undefined
+  for (const item of windows) {
+    if (!item || !predicate(item)) continue
+    const pct = typeof item.remainingPercent === 'number' && Number.isFinite(item.remainingPercent)
+      ? item.remainingPercent
+      : undefined
+    if (pct === undefined) continue
+    if (best === undefined || pct < best.pct) best = { window: item, pct }
+  }
+  return best
+}
+
+/** 将额度快照压缩为无重置时间的轻量单行提示（5h + 周）。 */
+export function formatInlineQuota(
+  snapshot?: RuntimeQuotaSnapshotLite,
+): { text: string; tone: 'normal' | 'low' | 'critical' } | undefined {
+  if (snapshot?.status !== 'ok' || !Array.isArray(snapshot.windows)) return undefined
+  const short = pickMinPercentWindow(snapshot.windows, item => item.windowDurationMins === 300)
+    ?? pickMinPercentWindow(snapshot.windows, item => item.windowDurationMins !== 10080)
+  const weekly = pickMinPercentWindow(
+    snapshot.windows,
+    item => item.windowDurationMins === 10080 && item !== short?.window,
+  )
+  if (short === undefined && weekly === undefined) return undefined
+  const parts: string[] = []
+  const values: number[] = []
+  if (short !== undefined) {
+    const prefix = short.window.windowDurationMins === 300 ? '5h ' : ''
+    parts.push(`${prefix}${Math.round(short.pct)}%`)
+    values.push(short.pct)
+  }
+  if (weekly !== undefined) {
+    parts.push(`周 ${Math.round(weekly.pct)}%`)
+    values.push(weekly.pct)
+  }
+  const minPct = Math.min(...values)
+  const tone = minPct < 20 ? 'critical' : minPct <= 50 ? 'low' : 'normal'
+  return { text: parts.join(' · '), tone }
 }
 
 function routeOf(model: ProjectBoardSnapshot['models'][number]): ProjectModelRoute {
@@ -101,7 +178,12 @@ export function SessionPanelHandoffView({
   const sessionRow = sessionSnap.byId?.[sessionId]
   const cwd = sessionRow?.cwd
   const sessionTitle = sessionRow?.displayTitle?.trim() || '当前会话'
-  const currentModel = sessionSnap.projectionsBySession?.[sessionId]?.values?.modelSelection?.next?.model
+  const currentSelection = sessionSnap.projectionsBySession?.[sessionId]?.values?.modelSelection?.next
+  const quotaSource = services.runtimeQuota ?? EMPTY_QUOTA_STORE
+  const quotaRemote = useSyncExternalStore(
+    useCallback((listener: () => void) => quotaSource.subscribe(listener), [quotaSource]),
+    () => quotaSource.getSnapshot(),
+  )
 
   const [mode, setMode] = useState<'blank' | 'handoff'>('handoff')
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -113,6 +195,24 @@ export function SessionPanelHandoffView({
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string>()
   const [reload, setReload] = useState(0)
+  const [quotaByRuntime, setQuotaByRuntime] = useState<Record<string, RuntimeQuotaSnapshotLite>>({})
+
+  useEffect(() => {
+    if (quotaRemote === undefined) {
+      setQuotaByRuntime({})
+      return
+    }
+    let active = true
+    void Promise.resolve(quotaRemote.quota('all', false)).then(raw => {
+      if (!active) return
+      const mapped: Record<string, RuntimeQuotaSnapshotLite> = {}
+      for (const item of unwrapQuotaResponse(raw)) {
+        if (item && typeof item.runtimeId === 'string') mapped[item.runtimeId] = item
+      }
+      setQuotaByRuntime(mapped)
+    }, () => {})
+    return () => { active = false }
+  }, [quotaRemote])
 
   useEffect(() => {
     if (workspaceId === undefined) {
@@ -148,6 +248,10 @@ export function SessionPanelHandoffView({
 
   const ready = workspace !== undefined && folder !== undefined && snapshot !== undefined && !loading && loadError === undefined
   const models = snapshot?.models ?? []
+  const currentModel = currentSelection?.model === undefined
+    ? undefined
+    : models.find(item => item.provider === currentSelection.provider && item.model === currentSelection.model)?.label
+      ?? currentSelection.model
   const builtinModels = models.filter(model => !CLI_PROVIDERS.has(model.provider))
   const cliGroups = CLI_GROUPS.map(group => ({
     ...group,
@@ -249,7 +353,9 @@ export function SessionPanelHandoffView({
           <span data-row-part="icon" aria-hidden="true">◈</span>
           <span data-row-part="content">沿用当前模型</span>
         </button>
-        {currentModel !== undefined && <span data-row-part="trailing" className="dsh-wp-sp-trailing">{currentModel}</span>}
+        {currentModel !== undefined && <span data-row-part="trailing" className="dsh-wp-sp-trailing">
+          <span className="dsh-wp-sp-trailing-text" title={currentModel}>{currentModel}</span>
+        </span>}
       </div>
       <div className="dsh-wp-sp-row" data-session-panel-row="">
         <button type="button" data-row-part="body" className="dsh-wp-sp-body"
@@ -273,6 +379,9 @@ export function SessionPanelHandoffView({
         const available = group.models.length > 0
         const defaultModel = group.models[0]
         const isExpanded = expanded === group.id
+        const quotaHint = available && group.runtimeId !== undefined
+          ? formatInlineQuota(quotaByRuntime[group.runtimeId])
+          : undefined
         return <div key={group.id}>
           <div className={`dsh-wp-sp-row${available ? '' : ' dsh-wp-sp-disabled'}`} data-session-panel-row="">
             <button type="button" data-row-part="body" className="dsh-wp-sp-body"
@@ -280,10 +389,17 @@ export function SessionPanelHandoffView({
               aria-label={available ? group.name : `${group.name} 未启用`}
               onClick={() => { if (defaultModel) void run(routeOf(defaultModel)) }}>
               <span data-row-part="icon"><RuntimeIcon provider={group.id} /></span>
-              <span data-row-part="content">{group.name}</span>
+              {quotaHint !== undefined
+                ? <span data-row-part="lines">
+                    <span data-row-part="content">{group.name}</span>
+                    <span data-row-part="detail" className="dsh-wp-sp-quota" data-tone={quotaHint.tone}>{quotaHint.text}</span>
+                  </span>
+                : <span data-row-part="content">{group.name}</span>}
             </button>
             <span data-row-part="trailing" className="dsh-wp-sp-trailing">
-              {available ? defaultModel!.label : '未启用'}
+              <span className="dsh-wp-sp-trailing-text" title={available ? defaultModel!.label : '未启用'}>
+                {available ? defaultModel!.label : '未启用'}
+              </span>
             </span>
             {available && group.models.length > 1 && <button type="button" className="dsh-wp-sp-expand"
               aria-label={`展开 ${group.name} 的模型`} aria-expanded={isExpanded}

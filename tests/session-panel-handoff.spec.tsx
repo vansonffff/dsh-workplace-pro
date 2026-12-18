@@ -149,10 +149,12 @@ describe('会话面板「新建与接续」', () => {
     expect(handoffTab.getAttribute('aria-pressed')).toBe('true')
     expect(blankTab.getAttribute('aria-pressed')).toBe('false')
     expect(handoffTab.querySelector('.dsh-wp-sp-info')).not.toBeNull()
-    // 行沿用宿主原生行结构。
+    // 行沿用宿主原生行结构，并用 .dsh-wp-sp-trailing-text 包裹省略号文本。
     const firstBody = container.querySelector<HTMLButtonElement>('[data-session-panel-row] button[data-row-part="body"]')!
     expect(firstBody.textContent).toContain('沿用当前模型')
-    expect(container.textContent).toContain('k3.1-pro')
+    const currentTrailing = container.querySelector('.dsh-wp-sp-trailing-text')
+    expect(currentTrailing?.textContent).toBe('k3.1-pro')
+    expect(currentTrailing?.getAttribute('title')).toBe('k3.1-pro')
 
     await act(async () => { firstBody.click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
@@ -275,5 +277,86 @@ describe('会话面板「新建与接续」', () => {
     await act(async () => { buttonByText(second.container, '沿用当前模型')!.click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(withCwd.changeFolderSession).toHaveBeenCalledWith('w1', '/proj/a', expect.objectContaining({ action: 'handoff-session' }))
+  })
+
+  it('modelSelection.next 命中快照模型列表时展示友好名称并带完整 title 悬停提示', async () => {
+    const mappedSnapshot = {
+      byId: { s1: { displayTitle: '主会话', cwd: '/proj' } },
+      projectionsBySession: { s1: { values: { modelSelection: { next: { provider: 'deepseek', model: 'chat' } } } } },
+    }
+    const { svc } = services({
+      sessions: { getSnapshot: () => mappedSnapshot, subscribe: () => () => {} },
+    })
+    const { container } = await mount(svc)
+    const currentTrailing = container.querySelector('.dsh-wp-sp-trailing-text')
+    expect(currentTrailing?.textContent).toBe('k3.1-pro')
+    expect(currentTrailing?.getAttribute('title')).toBe('k3.1-pro')
+  })
+
+  it('在外部 CLI 行内轻量展示 5h 与周额度且不显示重置时间，WorkBuddy 或异常时不占位', async () => {
+    const quotaRemote = {
+      quota: vi.fn(async () => ({
+        ok: true,
+        value: [
+          {
+            runtimeId: 'agy', status: 'ok',
+            windows: [
+              { remainingPercent: 89, windowDurationMins: 300 },
+              { remainingPercent: 42, windowDurationMins: 10080 },
+            ],
+          },
+          {
+            runtimeId: 'codex', status: 'ok',
+            windows: [
+              { remainingPercent: 92, windowDurationMins: 300 },
+              { remainingPercent: 99, windowDurationMins: 10080 },
+            ],
+          },
+          { runtimeId: 'workbuddy', status: 'unsupported', windows: [] },
+        ],
+      })),
+    }
+    const snapshotWithWb = {
+      ...snapshot,
+      models: [
+        ...snapshot.models,
+        { provider: 'workbuddy-runtime', providerLabel: 'WorkBuddy', model: 'hy4std', label: 'hy4std' },
+      ],
+    } as unknown as ProjectBoardSnapshot
+    const { svc, api } = services({
+      runtimeQuota: { getSnapshot: () => quotaRemote, subscribe: () => () => {} },
+    })
+    api.read.mockResolvedValue(snapshotWithWb)
+    const { container } = await mount(svc)
+
+    const agyQuota = buttonByLabel(container, 'Antigravity CLI')!.querySelector('.dsh-wp-sp-quota')!
+    expect(agyQuota.textContent).toBe('5h 89% · 周 42%')
+    expect(agyQuota.getAttribute('data-tone')).toBe('low')
+
+    const codexQuota = buttonByLabel(container, 'Codex CLI')!.querySelector('.dsh-wp-sp-quota')!
+    expect(codexQuota.textContent).toBe('5h 92% · 周 99%')
+    expect(codexQuota.getAttribute('data-tone')).toBe('normal')
+
+    expect(buttonByLabel(container, 'WorkBuddy CLI')!.querySelector('.dsh-wp-sp-quota')).toBeNull()
+    expect(container.textContent).not.toContain('重置')
+
+    // 低于 20% 触发 critical 提示；查询异常或未注入时静默降级不报错。
+    const criticalRemote = {
+      quota: vi.fn(async () => [
+        { runtimeId: 'codex', status: 'ok', windows: [{ remainingPercent: 12, windowDurationMins: 300 }] },
+      ]),
+    }
+    const criticalSvc = services({
+      runtimeQuota: { getSnapshot: () => criticalRemote, subscribe: () => () => {} },
+    })
+    const criticalMounted = await mount(criticalSvc.svc)
+    expect(buttonByLabel(criticalMounted.container, 'Codex CLI')!.querySelector('.dsh-wp-sp-quota')?.getAttribute('data-tone')).toBe('critical')
+
+    const failingSvc = services({
+      runtimeQuota: { getSnapshot: () => ({ quota: vi.fn(async () => { throw new Error('boom') }) }), subscribe: () => () => {} },
+    })
+    const failingMounted = await mount(failingSvc.svc)
+    expect(failingMounted.container.querySelectorAll('.dsh-wp-sp-quota').length).toBe(0)
+    expect(failingMounted.container.querySelector('[role="alert"]')).toBeNull()
   })
 })

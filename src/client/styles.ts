@@ -2411,11 +2411,12 @@ button.dsh-wp-work-entry:hover .dsh-wp-work-entry-title { text-decoration: under
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 2px;
+  box-sizing: border-box;
   height: 28px;
   padding: 2px;
   margin: 2px 6px 6px;
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsw-alias-interactive-bg-hover, rgba(38, 49, 72, 0.06));
 }
 .dsh-wp-sp-seg-btn {
   height: 24px;
@@ -2466,10 +2467,27 @@ button.dsh-wp-work-entry:hover .dsh-wp-work-entry-title { text-decoration: under
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
-  max-width: 88px;
+  max-width: 96px;
+  min-width: 0;
+}
+.dsh-wp-sp-trailing-text {
+  display: block;
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.dsh-wp-sp-quota {
+  font-size: 11px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-wp-sp-quota[data-tone="low"] {
+  color: var(--dsw-alias-state-warning-primary, #b45309);
+}
+.dsh-wp-sp-quota[data-tone="critical"] {
+  color: var(--dsw-alias-state-error-primary, #dc2626);
 }
 .dsh-wp-sp-chevron { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 14px; line-height: 14px; }
 .dsh-wp-sp-expand {

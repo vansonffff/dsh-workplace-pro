@@ -7,6 +7,7 @@
 - **子会话回传完整保真**：取消 1600 字硬截断；同轮多次 `assistant/message` 累积去重；≤4000 字全文直传，超长回复无损落盘 `Agents/过程稿/callbacks/`（`wx` 不覆盖），4000 字内保留标题纲要与头尾重点（优先完整保留结论章节）；`callbackFullPath` 进入回执链接与工作台「完整回报 .md」芯片；唤醒指令要求先读全文再汇报；交办模板要求列出「核心结论与关键要点」。
 - **`/lead <cli>` 重构**：支持 `/lead agy|codex|wb|workbuddy|auto`（兼容 `+` 前缀与中英文冒号），区分一步带任务与纯锁定默认执行器；`parseLeadShortcut` 对 `agenda` / `wb-report` 不误切；附件块随 `/lead` 消息透传；`leadPrompt` 渲染手动锁定的 provider；`/work` 与更换主会话清除锁定。
 - 新增回归：四条 prompt 的 `mode: 'steer'`、会话面板分栏、回执落盘/摘要/多步聚合/路径逃逸、`/lead` 六类边界。
+- **实机验收收口（2026-12-18）**：修复浅色主题分段轨道背景 token 与尾部模型名省略号截断并优先展示友好模型名；在 Antigravity / Codex CLI 行内通过可选 `remote.runtimeBridge` 轻量展示 `5h · 周` 余量（不含重置时间，WorkBuddy 不占位）；优化 CI 并发与分支触发及 `check:generated` 大 diff 缓冲。
 
 ## 0.3.0-dev.1（开发版，2026-12-15）
 

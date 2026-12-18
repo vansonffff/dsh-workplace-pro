@@ -12,6 +12,23 @@ import type { ClientSlotsService, ClientWorkspaceView } from './context.ts';
 export declare const SESSION_HANDOFF_SECTION_ID = "dsh-workplace-pro.session-handoff";
 export declare const SESSION_HANDOFF_SECTION_ORDER = 20;
 export declare const SESSION_HANDOFF_SECTION_LABEL = "\u65B0\u5EFA\u4E0E\u63A5\u7EED";
+/** 运行时额度快照最小结构（来自可选 `remote.runtimeBridge` 服务）。 */
+export interface RuntimeQuotaWindowLite {
+    remainingPercent?: number | null;
+    windowDurationMins?: number;
+}
+export interface RuntimeQuotaSnapshotLite {
+    runtimeId?: string;
+    status?: string;
+    windows?: readonly RuntimeQuotaWindowLite[];
+}
+export interface RuntimeQuotaRemote {
+    quota(runtimeId: string, forceRefresh?: boolean): Promise<unknown>;
+}
+export interface RuntimeQuotaSource {
+    getSnapshot(): RuntimeQuotaRemote | undefined;
+    subscribe(listener: () => void): () => void;
+}
 /** 工作区列表源（`ctx.workspaces.list`）。 */
 export interface ClientWorkspaceListSource {
     getSnapshot(): {
@@ -52,6 +69,7 @@ export interface SessionPanelHandoffServices {
         title: string;
     }[], currentId: string): void;
     openWorkspace?(sessionId: string): void;
+    runtimeQuota?: RuntimeQuotaSource;
 }
 /** 宿主会话面板传给 section body 的 owner props + 注入的 `sessionId`。 */
 export interface SessionPanelHandoffSlotProps {
@@ -59,6 +77,11 @@ export interface SessionPanelHandoffSlotProps {
     presentation?: 'docked' | 'overlay';
     dismissOverlay?: () => void;
 }
+/** 将额度快照压缩为无重置时间的轻量单行提示（5h + 周）。 */
+export declare function formatInlineQuota(snapshot?: RuntimeQuotaSnapshotLite): {
+    text: string;
+    tone: 'normal' | 'low' | 'critical';
+} | undefined;
 /** 分栏组件本体（导出以便单测直接渲染；正常经 `mountSessionPanelHandoff` 挂载）。 */
 export declare function SessionPanelHandoffView({ sessionId, presentation, dismissOverlay, services, }: SessionPanelHandoffSlotProps & {
     services: SessionPanelHandoffServices;

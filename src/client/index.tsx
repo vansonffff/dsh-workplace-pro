@@ -2,7 +2,7 @@ import type { FolderSessionNavigation } from './folder-sessions.tsx'
 import { mountFolderSplit, type SplitLayout, type SplitPanelActions, type SplitSessionService } from './folder-session-split.tsx'
 import { mountProjectBoard, projectForPath } from './project-board.tsx'
 import { mountLeadSessionMark } from './lead-session-mark.tsx'
-import { mountSessionPanelHandoff } from './session-panel-handoff.tsx'
+import { mountSessionPanelHandoff, type RuntimeQuotaRemote, type RuntimeQuotaSource } from './session-panel-handoff.tsx'
 import { OverviewIcon, SplitViewIcon } from './overview-icon.tsx'
 import { createProjectBoardApi, type ProjectFileScope } from './api.ts'
 import type { ProjectTask } from '../project-board-types.ts'
@@ -383,8 +383,34 @@ export function apply(ctx: Context): void {
           (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.split' }, () => createElement(SplitViewIcon)),
         ) ?? (slots as any).register({ name: 'contextMenu.icon', key: 'dsh-workplace-pro.split' }, () => createElement(SplitViewIcon)),
       )
-      if (slots !== undefined && typeof uiWorkspace?.openSession === 'function') mount('会话面板「新建与接续」', () =>
-        mountSessionPanelHandoff(slots, {
+      if (slots !== undefined && typeof uiWorkspace?.openSession === 'function') mount('会话面板「新建与接续」', () => {
+        const runtimeQuotaListeners = new Set<() => void>()
+        let runtimeQuotaRemote: RuntimeQuotaRemote | undefined
+        const setRuntimeQuotaRemote = (next: RuntimeQuotaRemote | undefined): void => {
+          if (runtimeQuotaRemote === next) return
+          runtimeQuotaRemote = next
+          for (const listener of runtimeQuotaListeners) listener()
+        }
+        const runtimeQuota: RuntimeQuotaSource = {
+          getSnapshot: () => runtimeQuotaRemote,
+          subscribe: listener => {
+            runtimeQuotaListeners.add(listener)
+            return () => { runtimeQuotaListeners.delete(listener) }
+          },
+        }
+        const quotaHandle = typeof (ctx as any).inject === 'function'
+          ? (ctx as any).inject(['remote', 'remote.runtimeBridge'], (scoped: any) => {
+              scoped.effect(() => {
+                const bridge = scoped.remote?.runtimeBridge
+                if (typeof bridge?.quota !== 'function') return undefined
+                setRuntimeQuotaRemote(bridge)
+                return () => {
+                  if (runtimeQuotaRemote === bridge) setRuntimeQuotaRemote(undefined)
+                }
+              }, 'dsh-workplace-pro: optional runtimeBridge quota')
+            })
+          : undefined
+        const offSection = mountSessionPanelHandoff(slots, {
           api: projectApi,
           changeFolderSession: api.changeFolderSession,
           workspaces: ctx.workspaces.list,
@@ -399,7 +425,13 @@ export function apply(ctx: Context): void {
             const ws = items.find(item => item.sessionIds?.includes(sessionId)) ?? items[0]
             if (ws) management?.openDialog(ws)
           },
-        }))
+          runtimeQuota,
+        })
+        return () => {
+          offSection()
+          quotaHandle?.dispose?.()
+        }
+      })
       if (overview) mount('原生工作区总览菜单', () => {
         const menus = probeService(ctx, 'contextMenus') as WorkspaceMenuService | undefined
         if (menus === undefined) return
