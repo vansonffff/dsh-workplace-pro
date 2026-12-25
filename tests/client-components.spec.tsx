@@ -405,7 +405,7 @@ describe('工作区面板变体与会话绑定', () => {
     const board = await renderBoard([makeProject('proj-a', ['s1']), makeProject('proj-b')])
     try {
       const panel = await board.render('panel')
-      expect(panel.querySelector('[data-variant="panel"]')?.querySelector('.dsh-wp-board-titlebar h2')?.textContent).toBe('工作区总览')
+      expect(panel.querySelector('[data-variant="panel"]')?.querySelector('.dsh-wp-board-titlebar h1')?.textContent).toBe('工作区总览')
       expect(panel.querySelector('.dsh-wp-board-titlebar')?.nextElementSibling?.classList.contains('dsh-wp-board-header')).toBe(true)
 
       const embedded = await board.render('embedded')

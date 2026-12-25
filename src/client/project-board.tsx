@@ -189,7 +189,7 @@ function ProjectBoard({ services, navigation, sessionId, variant }: {
   // 左栏「工作区总览」是全局面板：保留 48px 页标题栏与红绿灯净空；
   // 会话内「工作区」标签嵌在对话视图里，不再重复页标题。
   const titlebar = variant === 'panel' && <header className="dsh-wp-board-titlebar">
-    <h2>工作区总览</h2>
+    <h1>工作区总览</h1>
   </header>
   if (!workspace) {
     return <section className="dsh-wp-board" aria-label="工作区总览" data-variant={variant}>

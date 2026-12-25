@@ -786,7 +786,7 @@ const CSS = `
   background: var(--board-canvas);
   color: var(--dsw-alias-label-primary);
 }
-.dsh-wp-board-titlebar h2 {
+.dsh-wp-board-titlebar h1 {
   min-width: 0;
   margin: 0;
   overflow: hidden;
@@ -795,7 +795,8 @@ const CSS = `
   font-size: 20px;
   line-height: 28px;
   font-weight: 500;
-  letter-spacing: -0.01em;
+  color: var(--dsw-alias-label-primary);
+  letter-spacing: normal;
 }
 .dsh-wp-board-breadcrumb {
   display: flex;
