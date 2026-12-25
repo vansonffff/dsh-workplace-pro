@@ -32,10 +32,10 @@ export const WORKSPACE_VIEW_ORDER = 31
  */
 export function mountWorkspaceView(
   slots: ClientSlotsService,
-  render: () => ReactNode,
+  render: (props?: { sessionId?: string }) => ReactNode,
 ): () => void {
   return slots.inject('conversation.view', () =>
-    slots.register<Record<string, never>>({
+    slots.register<{ sessionId?: string }>({
       name: 'conversation.view',
       id: WORKSPACE_VIEW_ID,
       order: WORKSPACE_VIEW_ORDER,

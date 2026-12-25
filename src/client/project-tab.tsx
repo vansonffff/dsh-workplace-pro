@@ -866,10 +866,17 @@ function FileRow(props: {
   return rowMore ? <div className="dsh-wp-file-line">{row}{rowMore(entry.path, true)}</div> : row
 }
 
+function formatFileTime(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return activityTime(value)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 function FileMetadata({ entry }: { entry: Pick<ProjectEntry, 'size' | 'modifiedAt'> }) {
   if (entry.size === undefined && !entry.modifiedAt) return null
   return <span className="dsh-wp-file-meta">
     {entry.size !== undefined && <span className="dsh-wp-file-size">{fileSizeText(entry.size)}</span>}
-    {entry.modifiedAt && <time dateTime={entry.modifiedAt} title={entry.modifiedAt}>{activityTime(entry.modifiedAt)}</time>}
+    {entry.modifiedAt && <time dateTime={entry.modifiedAt} title={entry.modifiedAt}>{formatFileTime(entry.modifiedAt)}</time>}
   </span>
 }

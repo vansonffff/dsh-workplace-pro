@@ -177,12 +177,13 @@ it('routes the overview to the requested workspace and closest registered projec
   const root = createRoot(container)
   const selected = () => ({
     workspace: container.querySelector('[aria-label="切换工作区"]')?.getAttribute('title'),
-    project: container.querySelector('.dsh-wp-board-project-intro h3')?.textContent,
+    project: container.querySelector('[aria-label="切换项目"] .dsh-wp-board-project-name')?.textContent,
   })
   try {
     overview.show('w2', `${ROOT_B}\\a\\nested\\notes`)
     await act(async () => { root.render(renderPanel?.()) })
     expect(activePanelId).toBe('dsh-workplace-pro/project-board')
+    expect(container.querySelector('.dsh-wp-board-projects')).toBeNull()
     expect(selected()).toEqual({ workspace: 'proj-b', project: 'a\\nested' })
     await act(async () => { overview.show('w1', `${ROOT_A}\\a`) })
     expect(selected()).toEqual({ workspace: 'proj-a', project: 'a' })
@@ -190,7 +191,19 @@ it('routes the overview to the requested workspace and closest registered projec
     expect(selected()).toEqual({ workspace: 'proj-a', project: 'a\\nested' })
     await act(async () => { overview.show('w1', ROOT_A) })
     expect(selected()).toEqual({ workspace: 'proj-a', project: '根目录' })
-    expect(container.querySelector('.dsh-wp-board-project-list button')?.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="切换项目"]')?.click() })
+    expect(container.querySelector('.dsh-wp-board-project-menu .dsh-wp-board-project-list button')?.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => {
+      const next = Array.from(container.querySelectorAll<HTMLButtonElement>('.dsh-wp-board-project-menu button'))
+        .find(button => button.textContent?.includes('a\\nested'))
+      next?.click()
+    })
+    expect(selected()).toEqual({ workspace: 'proj-a', project: 'a\\nested' })
+    expect(container.querySelector('.dsh-wp-board-project-menu')).toBeNull()
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="全部项目进度"]')?.click() })
+    expect(container.querySelector('.dsh-wp-board-project-drawer')).not.toBeNull()
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="全部项目进度"]')?.click() })
+    expect(container.querySelector('.dsh-wp-board-project-drawer')).toBeNull()
   } finally {
     await act(async () => { root.unmount(); overview.dispose() })
     container.remove()
@@ -198,6 +211,243 @@ it('routes the overview to the requested workspace and closest registered projec
       localStorage.removeItem(key)
     }
   }
+})
+
+it('切换活跃会话时自动跳转到当前会话绑定的工作区与项目，同会话内仍可手动切换', async () => {
+  localStorage.setItem('dsh-workplace-pro/project-board', 'w1')
+  localStorage.setItem('dsh-workplace-pro/project-board:w1:folder', 'proj-old')
+  let renderPanel: (() => ReactNode) | undefined
+  const slots: ClientSlotsService = {
+    register(options, component) {
+      if (options.name === 'main') renderPanel = () => component({} as never) as ReactNode
+      return () => {}
+    },
+    inject(_name, install) {
+      const dispose = install()
+      return () => { if (typeof dispose === 'function') dispose() }
+    },
+  }
+  const workspacesSnap = {
+    items: [
+      { workspaceId: 'w1', title: '工作区一', path: ROOT_A, sessionIds: ['s-a', 's-b'] },
+      { workspaceId: 'w2', title: '工作区二', path: ROOT_B, sessionIds: ['s-w2'] },
+    ],
+  }
+  let sessionSnap = {
+    byId: {
+      's-a': { displayTitle: '会话 A', retainedBy: { mainView: 0 } },
+      's-b': { displayTitle: '会话 B', retainedBy: { mainView: 1 } },
+      's-w2': { displayTitle: '会话 W2', retainedBy: { mainView: 0 } },
+    },
+  }
+  const listeners = new Set<() => void>()
+  const setActive = (id: 's-a' | 's-b' | 's-w2') => {
+    sessionSnap = {
+      byId: {
+        's-a': { displayTitle: '会话 A', retainedBy: { mainView: id === 's-a' ? 1 : 0 } },
+        's-b': { displayTitle: '会话 B', retainedBy: { mainView: id === 's-b' ? 1 : 0 } },
+        's-w2': { displayTitle: '会话 W2', retainedBy: { mainView: id === 's-w2' ? 1 : 0 } },
+      },
+    }
+    for (const listener of listeners) listener()
+  }
+  const overview = mountProjectBoard(slots, { selectPanel() {}, panelInfo: { getSnapshot: () => ({ activePanelId: null }) } }, {
+    workspaces: { getSnapshot: () => workspacesSnap, subscribe: () => () => {} },
+    sessions: {
+      getSnapshot: () => sessionSnap,
+      subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
+    },
+    api: {
+      async read(workspaceId) {
+        if (workspaceId === 'w2') {
+          return {
+            folders: [
+              { folder: 'proj-w2', path: `${ROOT_B}\\proj-w2`, projectId: 'p-w2', members: ['s-w2'], strictRoles: false, teamEnabled: false, tasks: [] },
+            ],
+            settings: { mode: 'multiple', candidates: [], archived: [] },
+            models: [], roles: [], canCreate: false, canRestrict: false,
+          }
+        }
+        return {
+          folders: [
+            { folder: 'proj-old', path: `${ROOT_A}\\proj-old`, projectId: 'p-old', members: [], strictRoles: false, teamEnabled: false, tasks: [] },
+            { folder: 'proj-a', path: `${ROOT_A}\\proj-a`, projectId: 'p-a', members: ['s-a'], strictRoles: false, teamEnabled: false, tasks: [] },
+            { folder: 'proj-b', path: `${ROOT_A}\\proj-b`, projectId: 'p-b', members: ['s-b'], strictRoles: false, teamEnabled: false, tasks: [] },
+          ],
+          settings: { mode: 'multiple', candidates: [], archived: [] },
+          models: [], roles: [], canCreate: false, canRestrict: false,
+        }
+      },
+      async change() { return {} },
+      async detail() { return { files: [], events: [], activity: [], canSyncCalendar: false } },
+      async calendarTargets() { return { targets: [] } },
+      async preview(_scope, path) { return { path, members: [] } },
+      async leads() { return {} },
+    },
+    openSession: vi.fn(),
+  })
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  const selected = () => ({
+    workspace: container.querySelector('[aria-label="切换工作区"]')?.getAttribute('title'),
+    project: container.querySelector('[aria-label="切换项目"] .dsh-wp-board-project-name')?.textContent,
+  })
+  try {
+    await act(async () => { root.render(renderPanel?.()) })
+    expect(selected()).toEqual({ workspace: '工作区一', project: 'proj-b' })
+    // 同一会话内手动切换到其他项目，不会被拉回 proj-b。
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="切换项目"]')?.click() })
+    await act(async () => {
+      const old = Array.from(container.querySelectorAll<HTMLButtonElement>('.dsh-wp-board-project-menu button'))
+        .find(button => button.textContent?.includes('proj-old'))
+      old?.click()
+    })
+    expect(selected()).toEqual({ workspace: '工作区一', project: 'proj-old' })
+    // 切换到同工作区的另一个活跃会话，自动跳转到其绑定项目 proj-a。
+    await act(async () => { setActive('s-a') })
+    expect(selected()).toEqual({ workspace: '工作区一', project: 'proj-a' })
+    // 切换到另一工作区的活跃会话，自动切换工作区并跳转到绑定项目 proj-w2。
+    await act(async () => { setActive('s-w2') })
+    expect(selected()).toEqual({ workspace: '工作区二', project: 'proj-w2' })
+  } finally {
+    await act(async () => { root.unmount(); overview.dispose() })
+    container.remove()
+    for (const key of ['dsh-workplace-pro/project-board', 'dsh-workplace-pro/project-board:w1:folder', 'dsh-workplace-pro/project-board:w2:folder']) {
+      localStorage.removeItem(key)
+    }
+  }
+})
+
+describe('工作区面板变体与会话绑定', () => {
+  const makeProject = (name: string, members: string[] = []) => ({
+    folder: name, path: `${ROOT_A}\\${name}`, projectId: `p-${name}`,
+    members, strictRoles: false, teamEnabled: false, tasks: [],
+  })
+  const settle = async () => {
+    await act(async () => {})
+    await act(async () => {})
+  }
+
+  async function renderBoard(initialProjects: ReturnType<typeof makeProject>[], options: { cwd?: string } = {}) {
+    const sessionId = 's1'
+    const projects = initialProjects
+    const change = vi.fn(async (_workspaceId: string, path: string, action: ProjectBoardChange) => {
+      if (action.action === 'bind') {
+        const folder = path.slice(path.lastIndexOf('\\') + 1)
+        for (const project of projects) {
+          project.members = project.members.filter(id => id !== action.sessionId)
+          if (project.folder === folder) project.members.push(action.sessionId)
+        }
+      }
+      return {}
+    })
+    const api = {
+      read: async () => ({
+        folders: projects.map(project => ({ ...project, members: [...project.members] })),
+        settings: { mode: 'multiple' as const, candidates: [], archived: [] },
+        models: [], roles: [], canCreate: false, canRestrict: false,
+      }),
+      change,
+      detail: async () => ({ files: [], events: [], activity: [], canSyncCalendar: false }),
+      calendarTargets: async () => ({ targets: [] }),
+      preview: async (_scope: unknown, path: string) => ({ path, members: [] }),
+      leads: async () => ({}),
+    } as unknown as ReturnType<typeof createProjectBoardApi>
+    let renderPanel: (() => ReactNode) | undefined
+    let renderEmbedded: ((props?: { sessionId?: string }) => ReactNode) | undefined
+    const slots: ClientSlotsService = {
+      register(registration, component) {
+        if (registration.name === 'main') renderPanel = () => component({} as never) as ReactNode
+        if (registration.name === 'conversation.view') renderEmbedded = props => component((props ?? {}) as never) as ReactNode
+        return () => {}
+      },
+      inject(_name, install) {
+        const dispose = install()
+        return () => { if (typeof dispose === 'function') dispose() }
+      },
+    }
+    const workspaceList = {
+      items: [{ workspaceId: 'w1', title: '工作区一', path: ROOT_A, sessionIds: [sessionId] }],
+      subscribe: () => () => {},
+    }
+    const observations = [{ ...(options.cwd ? { cwd: options.cwd } : {}), displayTitle: '会话一', retainedBy: { mainView: 1 } }]
+    const sessionStore = { byId: { [sessionId]: observations[0] } }
+    const workspaces = { getSnapshot: () => workspaceList, subscribe: () => () => {} }
+    const overview = mountProjectBoard(slots, {
+      selectPanel() {}, panelInfo: { getSnapshot: () => ({ activePanelId: null }) },
+    } as never, {
+      api, workspaces, openSession: vi.fn(),
+      sessions: { getSnapshot: () => sessionStore, subscribe: () => () => {} },
+    })
+    const hosts: HTMLElement[] = []
+    const roots: Array<ReturnType<typeof createRoot>> = []
+    const render = async (variant: 'panel' | 'embedded') => {
+      const host = document.body.appendChild(document.createElement('div'))
+      const root = createRoot(host)
+      hosts.push(host)
+      roots.push(root)
+      await act(async () => { root.render(variant === 'panel' ? renderPanel!() : renderEmbedded!({ sessionId })) })
+      await settle()
+      return host
+    }
+    const cleanup = async () => {
+      for (const root of roots) await act(async () => { root.unmount() })
+      for (const host of hosts) host.remove()
+      overview.dispose()
+      for (const key of ['dsh-workplace-pro/project-board', 'dsh-workplace-pro/project-board:w1:folder']) {
+        localStorage.removeItem(key)
+      }
+    }
+    return { render, change, cleanup, sessionId }
+  }
+
+  it('左栏面板保留 48px 页标题栏，会话内嵌的「工作区」保持无页标题', async () => {
+    const board = await renderBoard([makeProject('proj-a', ['s1']), makeProject('proj-b')])
+    try {
+      const panel = await board.render('panel')
+      expect(panel.querySelector('[data-variant="panel"]')?.querySelector('.dsh-wp-board-titlebar h2')?.textContent).toBe('工作区总览')
+      expect(panel.querySelector('.dsh-wp-board-titlebar')?.nextElementSibling?.classList.contains('dsh-wp-board-header')).toBe(true)
+
+      const embedded = await board.render('embedded')
+      expect(embedded.querySelector('[data-variant="embedded"]')).not.toBeNull()
+      expect(embedded.querySelector('.dsh-wp-board-titlebar')).toBeNull()
+      expect(embedded.querySelector('.dsh-wp-board-header')).not.toBeNull()
+      expect(embedded.querySelector('.dsh-wp-work-tabs')).not.toBeNull()
+      expect(embedded.textContent).toContain('proj-a')
+    } finally { await board.cleanup() }
+  })
+
+  it('会话未绑定且工作区有多个项目时提示绑定，会话目录接近某个项目也不算已绑定', async () => {
+    const board = await renderBoard([makeProject('proj-a'), makeProject('proj-b')], { cwd: `${ROOT_A}\\proj-a` })
+    try {
+      const host = await board.render('embedded')
+      expect(board.change).not.toHaveBeenCalled()
+      expect(host.textContent).toContain('当前会话尚未绑定项目')
+      expect(host.textContent).toContain('该工作区有多个项目，请选择一个项目，将当前会话绑定到该项目。')
+      expect(host.querySelector('.dsh-wp-work-tabs')).toBeNull()
+      const button = host.querySelector<HTMLButtonElement>('[aria-label="将当前会话绑定到 proj-b"]')!
+      await act(async () => { button.click() })
+      await settle()
+      expect(board.change).toHaveBeenCalledWith('w1', `${ROOT_A}\\proj-b`, { action: 'bind', sessionId: 's1' })
+      expect(host.querySelector('.dsh-wp-board-crumb-project .dsh-wp-board-project-name')?.textContent).toBe('proj-b')
+      expect(host.querySelector('.dsh-wp-work-tabs')).not.toBeNull()
+      expect(host.textContent).not.toContain('当前会话尚未绑定项目')
+    } finally { await board.cleanup() }
+  })
+
+  it('工作区只有一个项目时，会话内点击「工作区」自动绑定并直接进入该项目', async () => {
+    const board = await renderBoard([makeProject('proj-only')])
+    try {
+      const host = await board.render('embedded')
+      expect(board.change).toHaveBeenCalledTimes(1)
+      expect(board.change).toHaveBeenCalledWith('w1', `${ROOT_A}\\proj-only`, { action: 'bind', sessionId: 's1' })
+      expect(host.querySelector('.dsh-wp-board-crumb-project .dsh-wp-board-project-name')?.textContent).toBe('proj-only')
+      expect(host.querySelector('.dsh-wp-work-tabs')).not.toBeNull()
+      expect(host.textContent).not.toContain('当前会话尚未绑定项目')
+      await settle()
+      expect(board.change).toHaveBeenCalledTimes(1)
+    } finally { await board.cleanup() }
+  })
 })
 
 describe('项目工作台', () => {
@@ -309,6 +559,12 @@ describe('项目工作台', () => {
       expect(container.querySelector('form[aria-label="登记项目"] [aria-label="选择项目文件夹"]')).not.toBeNull()
       await click('登记项目')
       expect(container.querySelector('form[aria-label="登记项目"]')).toBeNull()
+      await click('登记项目')
+      await click('取消', container.querySelector('form[aria-label="登记项目"]')!)
+      expect(container.querySelector('form[aria-label="登记项目"]')).toBeNull()
+      await click('登记项目')
+      await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+      expect(container.querySelector('form[aria-label="登记项目"]')).toBeNull()
       await click('新建会话')
       expect(change).toHaveBeenCalledWith('w1', path, { action: 'new-session' })
     })
@@ -351,6 +607,10 @@ describe('项目工作台', () => {
       expect(container.querySelector('[aria-label="日程视图"]')).toBeNull()
       expect(container.querySelector('[aria-label="日程来源"]')).toBeNull()
       expect(container.querySelector('.dsh-wp-work-calendar button[aria-current="date"]')?.textContent).toContain('+1')
+      const monthHeading = container.querySelector('.dsh-wp-work-calendar-nav h4')?.textContent
+      if (monthHeading === '2026年12月') {
+        expect(container.querySelectorAll('.dsh-wp-work-calendar > button').length).toBe(35)
+      }
       await click('新建日程')
       expect(container.querySelector('form[aria-label="新建日程"] [aria-haspopup="dialog"]')?.textContent).toBe(deadline.replaceAll('-', '/'))
     })
