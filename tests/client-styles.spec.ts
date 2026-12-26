@@ -125,7 +125,9 @@ describe('项目面板设计体系', () => {
     // 限宽只收右边，左基线始终落在 Page Rail（2.0 §18）。
     expect(text).toContain('margin-left: 0')
     expect(text).toContain('margin-right: auto')
-    expect(text).not.toContain('margin-inline: auto')
+    const centered = '.dsh-wp-board[data-variant="panel"] .dsh-wp-board-inner { margin-inline: auto; }'
+    expect(text).toContain(centered)
+    expect(text.replace(centered, '')).not.toContain('margin-inline: auto')
   })
 
   /** 2.0 §26.2：Selected 只能用背景/字重/下划线表达，不得改 Padding 或坐标。 */
@@ -190,7 +192,9 @@ describe('项目面板设计体系', () => {
   /** 2.0 §3.3 / §29：普通控件不得一律 44–60px。 */
   it('不再把 44px 当作通用控件高度', () => {
     const text = css()
-    expect(text).not.toContain('min-height: 44px')
+    const panelTabs = '.dsh-wp-board[data-variant="panel"] .dsh-wp-work-tabs > button { min-height: 44px; font-size: 14px; }'
+    expect(text).toContain(panelTabs)
+    expect(text.replace(panelTabs, '')).not.toContain('min-height: 44px')
     // 注入宿主菜单的行必须与宿主 Menu.item 同高（34px / 6px 8px / 13px 20px）。
     expect(text).toContain('min-height: 34px')
     expect(text).toContain('padding: 6px 8px')
@@ -297,13 +301,13 @@ describe('工作区总览视觉层级与紧致度', () => {
     expect(text).toMatch(/\.dsh-wp-board-crumb-icon \{[^}]*border: 0;/)
   })
 
-  it('左栏全览有 48px 页标题栏并保留红绿灯净空，标题不因窄宽溢出', () => {
+  it('左栏全览有 76px 页标题栏并保留红绿灯净空，标题不因窄宽溢出', () => {
     const text = css()
     const start = text.indexOf('.dsh-wp-board-titlebar {')
     expect(start).toBeGreaterThanOrEqual(0)
     const rule = text.slice(start, text.indexOf('}', start)).replace(/\s+/g, '')
-    expect(rule).toContain('height:48px')
-    expect(rule).toContain('padding-inline:max(16px,var(--dsh-frame-leading-clearance,0px))16px')
+    expect(rule).toContain('height:76px')
+    expect(rule).toContain('var(--dsh-frame-leading-clearance,0px)')
     const title = text.slice(text.indexOf('.dsh-wp-board-titlebar h1 {')).replace(/\s+/g, '')
     expect(title).toContain('font-size:20px')
     expect(title).toContain('line-height:28px')

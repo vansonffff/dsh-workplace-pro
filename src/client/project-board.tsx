@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Button, IconCompareSplitOutlineRegular, IconEllipsisOutlineRegular, IconFlatListOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconCompareSplitOutlineRegular, IconEllipsisOutlineRegular, IconFlatListOutlineRegular, IconFolderOpenOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ProjectBoardChange, ProjectBoardFolder, ProjectBoardSnapshot, ProjectModelRoute, ProjectTask, ProjectTaskState, ProjectWorkbench } from '../project-board-types.ts'
 import { WORKSPACE_ROOT_FOLDER, projectTaskSyncKey } from '../project-board-types.ts'
 import type { createProjectBoardApi } from './api.ts'
@@ -186,7 +186,7 @@ function ProjectBoard({ services, navigation, sessionId, variant }: {
   useEffect(() => {
     if (currentWorkspaceId) try { localStorage.setItem(panel, currentWorkspaceId) } catch { /* browser storage is optional */ }
   }, [currentWorkspaceId])
-  // 左栏「工作区总览」是全局面板：保留 48px 页标题栏与红绿灯净空；
+  // 左栏「工作区总览」是全局面板：保留 76px 页标题区与红绿灯净空；
   // 会话内「工作区」标签嵌在对话视图里，不再重复页标题。
   const titlebar = variant === 'panel' && <header className="dsh-wp-board-titlebar">
     <h1>工作区总览</h1>
@@ -198,7 +198,7 @@ function ProjectBoard({ services, navigation, sessionId, variant }: {
     </section>
   }
   const workspaceSelect = <Select className="dsh-wp-board-select dsh-wp-board-crumb-ws" listClassName="dsh-wp-board-options"
-    style={{ height: 30, borderRadius: 7, paddingLeft: 8, paddingRight: 6 }}
+    style={{ height: variant === 'panel' ? 32 : 30, borderRadius: 7, paddingLeft: 8, paddingRight: 6 }}
     aria-label="切换工作区" title={workspace.title} value={workspace.workspaceId} onChange={(event: { target: { value: string } }) => {
       if (event.target.value !== workspace.workspaceId) {
         services.cancelPreview?.()
@@ -685,6 +685,22 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
       if (action === 'team') void change({ action: 'enable-team' })
     }} /> : <Button type="button" size="sm" variant="outline" disabled={busy || current.members.length === 0}
       onClick={event => configureLead(lead, event.currentTarget)}>设置主会话</Button>
+  const isPanel = variant === 'panel'
+  const projectActions = settings?.mode !== 'single' && <>
+    {data.folders.length > 0 && <button type="button" className="dsh-wp-board-crumb-icon"
+      aria-label="全部项目进度" title="全部项目进度" aria-pressed={drawerOpen} disabled={busy}
+      onClick={() => {
+        setDrawerOpen(open => {
+          const next = !open
+          if (next) setRegisterOpen(false)
+          return next
+        })
+      }}>
+      <ProjectGridIcon />
+    </button>}
+    {registerButton}
+  </>
+  const projectMeta = <>{current.members.length} 个项目会话{leadMeta ? ` · ${leadMeta}` : ''}</>
   return <>
     <header className="dsh-wp-split-header dsh-wp-board-header" data-merged-header={!current.missing ? 'true' : undefined}>
       <div className="dsh-wp-board-breadcrumb">
@@ -701,7 +717,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
                   return next
                 })
               }}>
-              <ProjectFolderIcon size={16} />
+              {isPanel ? <IconFolderOpenOutlineRegular size={16} /> : <ProjectFolderIcon size={16} />}
               <span className="dsh-wp-board-project-name" title={current.folder === WORKSPACE_ROOT_FOLDER ? current.path : current.folder}>
                 {folderLabel(current.folder)}
               </span>
@@ -731,24 +747,14 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
               </ul>
             </div>}
           </div>
-          {data.folders.length > 0 && <button type="button" className="dsh-wp-board-crumb-icon"
-            aria-label="全部项目进度" title="全部项目进度" aria-pressed={drawerOpen} disabled={busy}
-            onClick={() => {
-              setDrawerOpen(open => {
-                const next = !open
-                if (next) setRegisterOpen(false)
-                return next
-              })
-            }}>
-            <ProjectGridIcon />
-          </button>}
-          {registerButton}
+          {!isPanel && projectActions}
         </>}
       </div>
       <div className="dsh-wp-board-header-actions">
+        {isPanel && projectActions}
         {current.missing ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={event => {
           setMember(''); openForm('reattach', event.currentTarget)
-        }}>重新关联目录</Button> : page === 'command' && <>{splitButton}{newSession}</>}
+        }}>重新关联目录</Button> : !isPanel && page === 'command' && <>{splitButton}{newSession}</>}
         {workspaceMore}
       </div>
     </header>
@@ -779,10 +785,14 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
       {!current.missing && <div className="dsh-wp-board-project-header dsh-wp-board-tabs-bar">
         <div className="dsh-wp-board-inner dsh-wp-board-tabs-inner">
           <ProjectPageTabs page={page} busy={busy} onChange={changePage} />
-          <span className="dsh-wp-board-meta dsh-wp-board-tabs-meta">{current.members.length} 个项目会话{leadMeta ? ` · ${leadMeta}` : ''}</span>
+          {!isPanel && <span className="dsh-wp-board-meta dsh-wp-board-tabs-meta">{projectMeta}</span>}
         </div>
       </div>}
       <div className="dsh-wp-board-inner dsh-wp-board-project-body">
+        {isPanel && !current.missing && page === 'command' && <div className="dsh-wp-board-command-tools">
+          <span className="dsh-wp-board-meta">{projectMeta}</span>
+          <div className="dsh-wp-board-actions">{splitButton}{newSession}</div>
+        </div>}
         {notice && <p role="alert" className="dsh-wp-board-notice">{notice}</p>}
         {statusMessage && <p role="status" className="dsh-wp-board-meta">{statusMessage}</p>}
         {locatingTarget && !requestedProject && <p role="status" className="dsh-wp-board-meta">找不到该文件夹对应的项目，已显示列表中的第一个项目。</p>}
