@@ -11,6 +11,7 @@ type SessionsSnapshot = {
         displayTitle?: string;
         updatedAt?: number;
         running?: boolean;
+        cwd?: string;
         retainedBy?: {
             mainView?: number;
         };

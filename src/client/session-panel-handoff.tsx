@@ -1,7 +1,7 @@
 /**
  * 右上角会话面板「新建与接续」分栏（方案 2A）。
  *
- * 顶部 28px 分段控制选择「空白对话 / 接续当前会话」（默认接续）；下方按
+ * 顶部 28px 分段控制选择「空白对话 / 接续当前会话」（默认空白，接续须显式切换）；下方按
  * 「内置与当前模型」「外部 CLI 运行时」两组列出快捷执行器，行结构复用宿主
  * `[data-session-panel-row]` 的原生行样式；外部 CLI 可点 `›` 原地展开模型子项。
  * 底部是「高级接续选项…」（共享 HandoffModal，渲染到 body Portal）与「双列对照」。
@@ -258,7 +258,8 @@ export function SessionPanelHandoffView({
     () => quotaSource.getSnapshot(),
   )
 
-  const [mode, setMode] = useState<'blank' | 'handoff'>('handoff')
+  // 新会话默认是空白对话；只有用户明确切到「接续当前会话」才走交接（生成「交接 · 原会话标题」）。
+  const [mode, setMode] = useState<'blank' | 'handoff'>('blank')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)

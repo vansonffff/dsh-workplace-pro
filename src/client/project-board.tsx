@@ -24,7 +24,7 @@ const states: { id: ProjectTaskState; label: string }[] = [
 ]
 
 const emptyStore = { subscribe: () => () => {}, getSnapshot: () => undefined }
-type SessionsSnapshot = { byId: Record<string, { displayTitle?: string; updatedAt?: number; running?: boolean; retainedBy?: { mainView?: number } } | undefined> }
+type SessionsSnapshot = { byId: Record<string, { displayTitle?: string; updatedAt?: number; running?: boolean; cwd?: string; retainedBy?: { mainView?: number } } | undefined> }
 interface SessionList { getSnapshot(): SessionsSnapshot; subscribe(listener: () => void): () => void }
 
 interface OverviewTarget { workspaceId: string; path: string; sequence: number }
@@ -276,11 +276,17 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
   const requestedProject = locatingTarget && data ? projectForPath(data.folders, targetPath) : undefined
   const requestedFolder = requestedProject?.folder
   const activeSessionInWorkspace = activeSessionId !== undefined && (workspace.sessionIds ?? []).includes(activeSessionId)
+  const activeSessionCwd = activeSessionId ? sessions?.[activeSessionId]?.cwd : undefined
   const boundProject = targetPath === undefined && activeSessionInWorkspace ? boundProjectFor(data, activeSessionId) : undefined
   // 会话内点击「工作区」时，未绑定项目的会话不进入任意项目：
-  // 唯一项目自动绑定；多个项目显示绑定提示，由用户选择。
+  // 只有会话目录确实位于唯一项目内时才自动绑定；工作区根目录的会话不归入任何项目。
+  // 其余未绑定情况显示绑定提示，由用户明确选择。
   const requiresSessionBinding = variant === 'embedded' && targetPath === undefined && activeSessionInWorkspace
     && data?.settings?.mode === 'multiple' && boundProject === undefined
+  const soleProject = data?.settings?.mode === 'multiple' && data.folders.length === 1 ? data.folders[0] : undefined
+  const autoBindProject = requiresSessionBinding && soleProject && activeSessionCwd !== undefined
+    && (samePath(soleProject.path, activeSessionCwd) || isPathInside(soleProject.path, activeSessionCwd))
+    ? soleProject : undefined
   const autoProject = targetPath === undefined && activeSessionInWorkspace
     && followedSessionRef.current !== activeSessionId ? boundProjectFor(data, activeSessionId) : undefined
   const current = requestedProject ?? autoProject ?? (requiresSessionBinding ? undefined : data?.folders.find(item => item.folder === folder))
@@ -412,15 +418,12 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
     try { localStorage.setItem(folderStorageKey, bound.folder) } catch { /* browser storage is optional */ }
   }, [data, activeSessionId, activeSessionInWorkspace, targetPath, folderStorageKey])
   useEffect(() => {
-    if (variant !== 'embedded' || targetPath !== undefined || !data || !activeSessionId || !activeSessionInWorkspace) return
-    if (data.settings?.mode !== 'multiple' || data.folders.length !== 1) return
-    const [project] = data.folders
-    if (!project || project.members.includes(activeSessionId)) return
-    const attempt = `${workspaceId}:${activeSessionId}:${project.folder}`
+    if (!autoBindProject || !activeSessionId) return
+    const attempt = `${workspaceId}:${activeSessionId}:${autoBindProject.folder}`
     if (bindAttemptRef.current === attempt) return
     bindAttemptRef.current = attempt
-    void bindSessionTo(project)
-  }, [activeSessionId, activeSessionInWorkspace, data, folderStorageKey, targetPath, variant, workspaceId])
+    void bindSessionTo(autoBindProject)
+  }, [activeSessionId, autoBindProject?.folder, autoBindProject?.path, workspaceId])
   useEffect(() => {
     let active = true
     let timer: ReturnType<typeof setTimeout>
@@ -554,10 +557,13 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
         <div className="dsh-wp-board-projects-heading dsh-wp-board-index-heading"><h3>当前会话尚未绑定项目</h3>{registerButton}</div>
         {registerControl}
         <section className="dsh-wp-board-bind-prompt" aria-label="绑定项目" aria-live="polite">
-          <p>{sole
-            ? busy ? `正在将当前会话绑定到「${folderLabel(sole.folder)}」…`
-              : `请将当前会话绑定到该工作区唯一的项目「${folderLabel(sole.folder)}」。`
-            : '该工作区有多个项目，请选择一个项目，将当前会话绑定到该项目。'}</p>
+          <p>{busy && sole
+            ? `正在将当前会话绑定到「${folderLabel(sole.folder)}」…`
+            : autoBindProject
+              ? `当前会话位于项目「${folderLabel(autoBindProject.folder)}」的目录内，正在确认绑定。`
+              : data.folders.length > 1
+                ? '该工作区有多个项目，请选择一个项目，将当前会话绑定到该项目。'
+                : '当前会话尚未绑定项目，请选择要绑定的项目。'}</p>
           {data.folders.length > 0 ? <ul className="dsh-wp-board-project-list dsh-wp-board-project-index" aria-label="绑定项目">
             {data.folders.map(project => {
               const name = folderLabel(project.folder)

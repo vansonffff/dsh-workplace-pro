@@ -445,8 +445,8 @@ describe('工作区面板变体与会话绑定', () => {
     } finally { await board.cleanup() }
   })
 
-  it('工作区只有一个项目时，会话内点击「工作区」自动绑定并直接进入该项目', async () => {
-    const board = await renderBoard([makeProject('proj-only')])
+  it('会话目录位于工作区唯一项目内时，点击「工作区」自动绑定并直接进入该项目', async () => {
+    const board = await renderBoard([makeProject('proj-only')], { cwd: `${ROOT_A}\\proj-only` })
     try {
       const host = await board.render('embedded')
       expect(board.change).toHaveBeenCalledTimes(1)
@@ -456,6 +456,18 @@ describe('工作区面板变体与会话绑定', () => {
       expect(host.textContent).not.toContain('当前会话尚未绑定项目')
       await settle()
       expect(board.change).toHaveBeenCalledTimes(1)
+    } finally { await board.cleanup() }
+  })
+
+  it('工作区只有一个项目但会话位于工作区根目录时，不自动绑定，提示由用户选择', async () => {
+    const board = await renderBoard([makeProject('proj-only')], { cwd: ROOT_A })
+    try {
+      const host = await board.render('embedded')
+      expect(board.change).not.toHaveBeenCalled()
+      expect(host.textContent).toContain('当前会话尚未绑定项目')
+      expect(host.textContent).toContain('请选择要绑定的项目')
+      expect(host.querySelector<HTMLButtonElement>('[aria-label="将当前会话绑定到 proj-only"]')).not.toBeNull()
+      expect(host.querySelector('.dsh-wp-work-tabs')).toBeNull()
     } finally { await board.cleanup() }
   })
 })

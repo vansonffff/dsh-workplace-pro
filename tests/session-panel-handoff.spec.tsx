@@ -1,7 +1,7 @@
 /**
  * 会话面板「新建与接续」分栏（方案 2A）回归。
  *
- * 覆盖：槽位注册契约、默认接续 / 空白分段切换、内置与 CLI 模型路由透传、
+ * 覆盖：槽位注册契约、默认空白 / 接续分段切换、内置与 CLI 模型路由透传、
  * overlay 关闭顺序、非工作区会话安全降级、卸载后槽位清理。
  */
 // @vitest-environment jsdom
@@ -141,13 +141,13 @@ describe('会话面板「新建与接续」', () => {
     expect(slotsFake.registerNames).not.toContain('conversation.session.panel.section.actions')
   })
 
-  it('默认选中「接续当前会话」，空白/接续分别命中 new-session 与 handoff-session', async () => {
+  it('默认选中「空白对话」，新会话走 new-session 且不生成交接标题；切到「接续当前会话」才走 handoff-session', async () => {
     const { svc, api, changeFolderSession } = services()
     const { container } = await mount(svc)
     const handoffTab = buttonByText(container, '接续当前会话')!
     const blankTab = buttonByText(container, '空白对话')!
-    expect(handoffTab.getAttribute('aria-pressed')).toBe('true')
-    expect(blankTab.getAttribute('aria-pressed')).toBe('false')
+    expect(handoffTab.getAttribute('aria-pressed')).toBe('false')
+    expect(blankTab.getAttribute('aria-pressed')).toBe('true')
     expect(handoffTab.querySelector('.dsh-wp-sp-info')).not.toBeNull()
     // 行沿用宿主原生行结构，并用 .dsh-wp-sp-trailing-text 包裹省略号文本。
     const firstBody = container.querySelector<HTMLButtonElement>('[data-session-panel-row] button[data-row-part="body"]')!
@@ -158,24 +158,28 @@ describe('会话面板「新建与接续」', () => {
 
     await act(async () => { firstBody.click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(api.change).toHaveBeenCalledWith('w1', '/proj', { action: 'new-session' })
+    expect(changeFolderSession).not.toHaveBeenCalled()
+    expect(svc.fillDraftPrompt).not.toHaveBeenCalled()
+    expect(svc.openSession).toHaveBeenCalledWith('new-blank')
+
+    await act(async () => { handoffTab.click() })
+    expect(blankTab.getAttribute('aria-pressed')).toBe('false')
+    expect(handoffTab.getAttribute('aria-pressed')).toBe('true')
+    changeFolderSession.mockClear()
+    await act(async () => { buttonByText(container, '沿用当前模型')!.click() })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(changeFolderSession).toHaveBeenCalledWith('w1', '/proj', {
       action: 'handoff-session', sourceSessionId: 's1', title: '主会话', saveFile: false, autoSend: false,
     })
     expect(svc.fillDraftPrompt).toHaveBeenCalledWith('new-handoff', '交接草稿')
     expect(svc.openSession).toHaveBeenCalledWith('new-handoff')
-
-    await act(async () => { blankTab.click() })
-    expect(blankTab.getAttribute('aria-pressed')).toBe('true')
-    expect(handoffTab.getAttribute('aria-pressed')).toBe('false')
-    await act(async () => { buttonByText(container, '沿用当前模型')!.click() })
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-    expect(api.change).toHaveBeenCalledWith('w1', '/proj', { action: 'new-session' })
-    expect(svc.openSession).toHaveBeenCalledWith('new-blank')
   })
 
   it('CLI 行点主体用默认模型，点 › 原地展开并精确传出所选 route；未启用行置灰', async () => {
     const { svc, changeFolderSession } = services()
     const { container } = await mount(svc)
+    await act(async () => { buttonByText(container, '接续当前会话')!.click() })
     const codexRow = buttonByLabel(container, 'Codex CLI')!
     expect(codexRow.querySelector('[data-row-part="icon"]')?.innerHTML ?? container.innerHTML).toContain('svg')
     expect(buttonByLabel(container, 'WorkBuddy CLI 未启用')?.disabled).toBe(true)
@@ -307,6 +311,7 @@ describe('会话面板「新建与接续」', () => {
     withCwd.api.read.mockResolvedValue(multi)
     const second = await mount(withCwd.svc)
     expect(second.container.textContent).toContain('接续当前会话')
+    await act(async () => { buttonByText(second.container, '接续当前会话')!.click() })
     await act(async () => { buttonByText(second.container, '沿用当前模型')!.click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(withCwd.changeFolderSession).toHaveBeenCalledWith('w1', '/proj/a', expect.objectContaining({ action: 'handoff-session' }))
