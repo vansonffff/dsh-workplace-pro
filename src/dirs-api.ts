@@ -60,7 +60,7 @@ import { openPathRequest, type PathOpener } from './open-path.ts'
  * @module dsh-workplace-pro/dirs-api
  */
 
-import { explicitlyRegisteredFolders, listFolderSessions, projectFoldersWithRecords, projectMemberIds, registeredProjects, workspaceProjectMode } from './dirs-config.ts'
+import { explicitlyRegisteredFolders, projectFoldersWithRecords, projectMemberIds, registeredProjects, workspaceProjectMode } from './dirs-config.ts'
 import { WORKSPACE_ROOT_FOLDER } from './project-board-types.ts'
 import { open, stat } from 'node:fs/promises'
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
@@ -131,8 +131,6 @@ export interface DirsApiAuthority {
   createFolderSession?: (workspaceId: string, path: string) => Promise<string>
   /** 把源会话核心内容交接给同项目的新会话。 */
   handoffSession?: (input: SessionHandoffRequest) => Promise<SessionHandoffResult>
-  /** 绑定/解绑后同步宿主会话的原生工作目录（右上角「环境」读取该路径）。 */
-  setSessionDirectory?: (sessionId: string, path: string) => Promise<void>
   /** 仅供宿主/测试注入，绝不读取 HTTP JSON 内的 opener。 */
   openPath?: PathOpener
 }
@@ -325,17 +323,7 @@ export async function dirsApi(
       const action = requireString(fields, 'action')
       if (action === 'unbind') {
         if (mode === 'single') throw new DirsStoreError('invalid', '会话按原生工作区自动归入根项目')
-        const sessionId = requireString(fields, 'sessionId')
-        const wasBound = listFolderSessions(workspaceId, folder).includes(sessionId)
-        unbindFolderSession(workspaceId, folder, sessionId)
-        if (wasBound && authority.setSessionDirectory) {
-          try {
-            await authority.setSessionDirectory(sessionId, workspace.path)
-          } catch (error) {
-            bindFolderSession(workspaceId, folder, sessionId)
-            throw error
-          }
-        }
+        unbindFolderSession(workspaceId, folder, requireString(fields, 'sessionId'))
         return ok({ ids: sessions() })
       }
       if (action === 'handoff-session') {
@@ -390,17 +378,8 @@ export async function dirsApi(
         }
       } else sessionId = requireString(fields, 'sessionId')
       if (!members().has(sessionId)) throw new DirsStoreError('forbidden', '只能关联这个工作区的原生会话')
-      const alreadyBound = mode === 'single' || listFolderSessions(workspaceId, folder).includes(sessionId)
       if (mode !== 'single' && !bindFolderSession(workspaceId, folder, sessionId)) {
         return json(409, { ok: false, error: '该会话已关联其他目录，请先解除原关联' })
-      }
-      if (action === 'bind' && authority.setSessionDirectory) {
-        try {
-          await authority.setSessionDirectory(sessionId, directory)
-        } catch (error) {
-          if (!alreadyBound) unbindFolderSession(workspaceId, folder, sessionId)
-          throw error
-        }
       }
       return ok({ ids: sessions(), sessionId, ...(handoffFile === undefined ? {} : { handoffFile }) })
     }

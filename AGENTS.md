@@ -15,6 +15,7 @@
 - **侧边栏走产品自己的**：注册**标签类型**（`ctx.sidebarRightTabs.register`）+ 该类型派发的 body（keyed `sidebar.right.pane.tab` 槽），导航走 `ctx.sidebarRight`；每个 slot body 必须套 `guarded()` 错误边界。
 - **fence 只改一处**：所有项目文件操作路由共用 `dirs-api.ts` 的 `fenceFor`；不要另写一份 roots 推导。
 - **两个半边互不越界**：profile 半边不得直接读 multiProject 的存储，只经 `ctx.workspaceDirs` 服务；multiProject 半边不得读工作区策略文档。
+- **项目绑定不改原生 cwd**：`bind` / `unbind` 只维护插件自己的项目归属，不得调用 `workingDirectory.set` 或改写会话原生工作目录；会话 `cwd` 与右上角「环境」保持 DSH 原生工作区认定。
 
 ### 1.1 包身份 ≠ 对外契约（改名时）
 

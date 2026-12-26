@@ -110,12 +110,6 @@ export declare class ProjectBoardHost {
         magpieGatewayEnabled?: () => boolean;
     });
     private controller;
-    /**
-     * 把会话的原生工作目录同步到项目目录（或解绑后回到工作区根）。
-     * 右上角「环境」与原生文件工具读取的是会话 cwd，而不是插件绑定表；
-     * 绑定变更若只写 SQLite，环境仍会显示旧项目。
-     */
-    syncSessionDirectory(sessionId: string, path: string): Promise<void>;
     private modelController;
     private refreshRuntimeCatalog;
     private roles;

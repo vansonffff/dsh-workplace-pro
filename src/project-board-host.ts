@@ -8,7 +8,7 @@ import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types
 import { ReasoningEffortId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { WorkspaceRegistryFace } from './dirs-store.ts'
 import { DirsStoreError } from './dirs-store.ts'
-import { bindFolderSession, explicitlyRegisteredFolders, findProjectLead, listFolderSessions, projectMemberIds, projectEntries, projectFoldersWithRecords, projectIdentity, readProjectLead, readProjectRoleKeys, readProjectWork, reattachProject, registeredProjects, registerProjectFolder, saveProjectEntry, saveProjectLead, saveProjectWork, saveWorkspaceProjectMode, unbindFolderSession, workspaceProjectMode } from './dirs-config.ts'
+import { bindFolderSession, explicitlyRegisteredFolders, findProjectLead, listFolderSessions, projectMemberIds, projectEntries, projectFoldersWithRecords, projectIdentity, readProjectLead, readProjectRoleKeys, readProjectWork, reattachProject, registeredProjects, registerProjectFolder, saveProjectEntry, saveProjectLead, saveProjectWork, saveWorkspaceProjectMode, workspaceProjectMode } from './dirs-config.ts'
 import { fencedProjectTarget, resolveWorkspaceFolder } from './project-fence.ts'
 import { projectTaskSyncKey, WORKSPACE_ROOT_FOLDER } from './project-board-types.ts'
 import type { ProjectActivity, ProjectBoardFolder, ProjectBoardSnapshot, ProjectCalendarEvent, ProjectDispatchLog, ProjectFile, ProjectTask, ProjectTaskState, ProjectSyncResult, WorkspaceProjectSettings } from './project-board-types.ts'
@@ -322,26 +322,6 @@ export class ProjectBoardHost {
   }
 
   private controller(): SessionController | undefined { return this.ctx.get('sessionController') as SessionController | undefined }
-
-  /**
-   * 把会话的原生工作目录同步到项目目录（或解绑后回到工作区根）。
-   * 右上角「环境」与原生文件工具读取的是会话 cwd，而不是插件绑定表；
-   * 绑定变更若只写 SQLite，环境仍会显示旧项目。
-   */
-  async syncSessionDirectory(sessionId: string, path: string): Promise<void> {
-    const controller = this.controller()
-    const workingDirectory = this.ctx.get('workingDirectory') as { set(agent: Agent, path: string): Promise<unknown> } | undefined
-    if (typeof controller?.resolveAgent !== 'function' || typeof workingDirectory?.set !== 'function') {
-      throw new DirsStoreError('invalid', '当前宿主无法更新会话工作目录')
-    }
-    const resolved = await controller.resolveAgent(sessionId)
-    if (!resolved || 'error' in resolved) throw new DirsStoreError('not-found', '找不到要更新工作目录的会话')
-    try {
-      await workingDirectory.set(resolved.agent, path)
-    } catch (error) {
-      throw new DirsStoreError('invalid', `更新会话工作目录失败：${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
 
   private modelController(): ModelController | undefined {
     return this.ctx.get('modelController') as ModelController | undefined
@@ -1361,15 +1341,7 @@ export class ProjectBoardHost {
       const id = field(input, 'sessionId')
       if (!workspace.sessionIds?.includes(id)) throw new DirsStoreError('forbidden', '只能选择本工作区的普通会话')
       if (action === 'bind') {
-        const alreadyBound = mode === 'single' || members().includes(id)
         if (mode !== 'single' && !bindFolderSession(workspaceId, folder, id)) throw new DirsStoreError('conflict', '会话已关联其他项目')
-        try {
-          await this.syncSessionDirectory(id, target.path)
-        } catch (error) {
-          // 绑定与原生目录必须一起成立；同步失败时撤销这次新建的绑定。
-          if (!alreadyBound) unbindFolderSession(workspaceId, folder, id)
-          throw error
-        }
       } else {
         if (!members().includes(id)) throw new DirsStoreError('forbidden', '请选择本项目已关联的普通会话')
         if (input.strictRoles === true && typeof (this.ctx.get('tools') as { guard?: unknown } | undefined)?.guard !== 'function') {

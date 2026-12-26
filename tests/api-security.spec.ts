@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { closeDirsDb, projectIdentity, projectMemberIds, registerProjectFolder, saveWorkspaceProjectMode } from '../src/dirs-config.ts'
+import { closeDirsDb, projectIdentity, registerProjectFolder, saveWorkspaceProjectMode } from '../src/dirs-config.ts'
 import { dirsApi } from '../src/dirs-api.ts'
 import { DirsStore } from '../src/dirs-store.ts'
 import { apply } from '../src/index.ts'
@@ -130,42 +130,6 @@ describe('项目文件权限围栏', () => {
 })
 
 describe('文件夹会话绑定', () => {
-  it('绑定/解绑会话时同步原生工作目录，同步失败回滚绑定状态', async () => {
-    const { root, store } = fixture()
-    const child = join(root, 'child')
-    mkdirSync(child)
-    saveWorkspaceProjectMode('workspace', 'multiple')
-    registerProjectFolder('workspace', 'child')
-    const members = ['session-a']
-    const registry = { list: () => [{ id: 'workspace', path: root, sessionIds: members }] }
-    const calls: Array<[string, string]> = []
-    let fail = false
-    const setSessionDirectory = async (sessionId: string, path: string) => {
-      calls.push([sessionId, path])
-      if (fail) throw new Error('directory sync failed')
-    }
-    const endpoint = '/workplace-pro/api/project/folder-sessions'
-    const post = (path: string, action: 'bind' | 'unbind') => dirsApi(store, registry, 'POST', endpoint,
-      { workspaceId: 'workspace', path, action, sessionId: 'session-a' }, { setSessionDirectory })
-
-    expect((await post(child, 'bind')).status).toBe(200)
-    expect(calls.at(-1)).toEqual(['session-a', realpathSync(child)])
-    expect(projectMemberIds('workspace', 'child', members)).toEqual(['session-a'])
-
-    fail = true
-    await expect(post(child, 'unbind')).rejects.toThrow('directory sync failed')
-    expect(projectMemberIds('workspace', 'child', members)).toEqual(['session-a'])
-
-    fail = false
-    expect((await post(child, 'unbind')).status).toBe(200)
-    expect(calls.at(-1)).toEqual(['session-a', realpathSync(root)])
-    expect(projectMemberIds('workspace', 'child', members)).toEqual([])
-
-    fail = true
-    await expect(post(child, 'bind')).rejects.toThrow('directory sync failed')
-    expect(projectMemberIds('workspace', 'child', members)).toEqual([])
-  })
-
   it('根目录复用同一绑定与新建接口，并与子目录互斥', async () => {
     const { root, store } = fixture()
     const child = join(root, 'child')
