@@ -22,6 +22,8 @@ export interface DirsApiAuthority {
     createFolderSession?: (workspaceId: string, path: string) => Promise<string>;
     /** 把源会话核心内容交接给同项目的新会话。 */
     handoffSession?: (input: SessionHandoffRequest) => Promise<SessionHandoffResult>;
+    /** 绑定/解绑后同步宿主会话的原生工作目录（右上角「环境」读取该路径）。 */
+    setSessionDirectory?: (sessionId: string, path: string) => Promise<void>;
     /** 仅供宿主/测试注入，绝不读取 HTTP JSON 内的 opener。 */
     openPath?: PathOpener;
 }

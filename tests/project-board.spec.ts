@@ -53,6 +53,27 @@ describe('project board', () => {
     expect(snapshot.folders.find(folder => folder.folder === 'B')?.tasks).toHaveLength(1)
   })
 
+  it('binding a Session to a project also moves its native working directory, and rolls back the binding if that fails', async () => {
+    await board.change('ws', root, { action: 'configure', mode: 'multiple' })
+    await board.change('ws', path, { action: 'register-project' })
+    const moved: Array<{ id: string; path: string }> = []
+    let fail = true
+    services.sessionController = { async resolveAgent(id: string) { return { agent: agent(id) } } }
+    services.workingDirectory = { async set(agent: Agent, next: string) {
+      moved.push({ id: agent.session.id, path: next })
+      if (fail) throw new Error('directory sync failed')
+    } }
+    await expect(board.change('ws', path, { action: 'bind', sessionId: 'second' }))
+      .rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('更新会话工作目录失败') })
+    expect(moved).toEqual([{ id: 'second', path }])
+    expect((await board.read('ws')).folders.find(folder => folder.folder === 'A')?.members).not.toContain('second')
+
+    fail = false
+    await board.change('ws', path, { action: 'bind', sessionId: 'second' })
+    expect(moved.at(-1)).toEqual({ id: 'second', path })
+    expect((await board.read('ws')).folders.find(folder => folder.folder === 'A')?.members).toContain('second')
+  })
+
   it('requires an explicit mode and assigns native sessions to the root without changing old child bindings', async () => {
     const empty = projectIdentity('ws', 'B')
     const nested = join(path, '深层记录')
