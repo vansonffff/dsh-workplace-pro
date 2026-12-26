@@ -35,7 +35,7 @@ describe('会话交接 · 纪要生成', () => {
     ]
     const packet = await buildSessionHandoffPacket(messages, { projectPath: root, title: '租期核对', sessionId: 'session-abcdef123456' })
     expect(packet.markdown).toContain('租期核对')
-    expect(packet.markdown).toContain('session-') // 短 ID 段落存在
+    expect(packet.markdown).toContain('- 原会话 ID：session-abcdef123456') // 保留完整会话 ID，不被截成 session-
     expect(packet.markdown).toContain('先核对')
     expect(packet.markdown).toContain('已完成核对。')
     expect(packet.markdown).toContain('插件注入的上下文')
@@ -182,6 +182,7 @@ describe('会话交接 · 路由与命令', () => {
       workspaceId: 'workspace', folder: '.', directory: root, sourceSessionId: 'source-session', note: '优先核对押金', autoSend: true,
     })
     expect(created).toHaveLength(1)
+    expect(created[0]).toMatch(/^session-/)
     expect(result.sessionId).toBe(created[0])
     expect(renamed[0]?.title).toBe(result.title)
     expect(result.handoffFile).toMatch(/^Agents\/过程稿\/handoff-\d{8}-\d{4}\.md$/)
@@ -192,7 +193,9 @@ describe('会话交接 · 路由与命令', () => {
     expect(saved).not.toContain('记忆注入内容')
     expect(saved).not.toContain('内部推理')
     expect(saved).toContain('优先核对押金')
+    expect(saved).toContain('- 原会话 ID：source-session')
     expect(result.draftPrompt).toContain('请先阅读当前项目下的交接纪要文件')
+    expect(result.draftPrompt).toContain('原会话 ID：source-session')
     expect(result.draftPrompt).toContain('优先核对押金')
     expect(prompts).toEqual([result.draftPrompt])
 
@@ -201,5 +204,13 @@ describe('会话交接 · 路由与命令', () => {
     })
     expect(draftOnly.handoffFile).toBeUndefined()
     expect(draftOnly.draftPrompt).toContain('# 会话交接纪要')
+    expect(draftOnly.draftPrompt).toContain('- 原会话 ID：source-session')
+
+    const prefixed = await board.handoffSession({
+      workspaceId: 'workspace', folder: '.', directory: root, sourceSessionId: 'source-session',
+      title: '交接 · 租期核对', saveFile: false,
+    })
+    expect(prefixed.title).toBe('交接 · 租期核对')
+    expect(prefixed.title).not.toContain('交接 · 交接 ·')
   })
 })

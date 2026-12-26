@@ -87,5 +87,6 @@ export declare function saveHandoffMarkdown(projectPath: string, markdown: strin
  * @param relPath 落盘返回的相对路径（未落盘时传 undefined）。
  * @param markdown 纪要正文（未落盘时作为提示词本体）。
  * @param note 用户补充要求。
+ * @param sourceSessionId 原会话 ID（落盘模式下附加于引导语中）。
  */
-export declare function handoffDraftPrompt(relPath: string | undefined, markdown: string, note?: string): string;
+export declare function handoffDraftPrompt(relPath: string | undefined, markdown: string, note?: string, sourceSessionId?: string): string;

@@ -9,6 +9,7 @@
 import { type ReactNode } from 'react';
 import type { createProjectBoardApi, createSpacesApi } from './api.ts';
 import type { ClientSlotsService, ClientWorkspaceView } from './context.ts';
+import { type HandoffSessionInput } from './handoff-modal.tsx';
 export declare const SESSION_HANDOFF_SECTION_ID = "dsh-workplace-pro.session-handoff";
 export declare const SESSION_HANDOFF_SECTION_ORDER = 20;
 export declare const SESSION_HANDOFF_SECTION_LABEL = "\u65B0\u5EFA\u4E0E\u63A5\u7EED";
@@ -82,11 +83,29 @@ export declare function formatInlineQuota(snapshot?: RuntimeQuotaSnapshotLite): 
     text: string;
     tone: 'normal' | 'low' | 'critical';
 } | undefined;
+interface HandoffModalRequest {
+    api: ReturnType<typeof createProjectBoardApi>;
+    workspaceId: string;
+    folder: string;
+    path: string;
+    source: {
+        id: string;
+        title: string;
+    };
+    handoff: (workspaceId: string, path: string, input: HandoffSessionInput) => Promise<{
+        sessionId: string;
+        title?: string;
+        draftPrompt?: string;
+        handoffFile?: string;
+    }>;
+}
 /** 分栏组件本体（导出以便单测直接渲染；正常经 `mountSessionPanelHandoff` 挂载）。 */
-export declare function SessionPanelHandoffView({ sessionId, presentation, dismissOverlay, services, }: SessionPanelHandoffSlotProps & {
+export declare function SessionPanelHandoffView({ sessionId, presentation, dismissOverlay, services, openHandoffModal, }: SessionPanelHandoffSlotProps & {
     services: SessionPanelHandoffServices;
+    openHandoffModal?: (req: HandoffModalRequest) => void;
 }): ReactNode;
 /**
  * 注册会话面板分栏；关闭 multiProject 时由上层 disposer 完整卸载。
  */
 export declare function mountSessionPanelHandoff(slots: ClientSlotsService, services: SessionPanelHandoffServices): () => void;
+export {};

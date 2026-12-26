@@ -68,7 +68,9 @@ function agendaKey(item: AgendaItem) {
 function calendarDays(month: string): string[] {
   const first = new Date(`${month}-01T00:00:00Z`)
   const offset = (first.getUTCDay() + 6) % 7
-  return Array.from({ length: 42 }, (_, index) => {
+  const daysInMonth = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
+  const total = Math.ceil((offset + daysInMonth) / 7) * 7
+  return Array.from({ length: total }, (_, index) => {
     const day = new Date(first)
     day.setUTCDate(day.getUTCDate() - offset + index)
     return day.toISOString().slice(0, 10)
@@ -98,12 +100,15 @@ export function Block({ title, button, children }: { title: string; button?: Rea
 
 function Entry({ title, meta, onClick, badge, icon }: { title: string; meta?: string; onClick?(): void; badge?: string; icon?: ReactNode }) {
   const inner = <>
-    {icon}
     <span className="dsh-wp-work-entry-copy">
-      <span className="dsh-wp-work-entry-title">{title}{badge && <Tag tone="neutral" className="dsh-wp-work-entry-badge">{badge}</Tag>}</span>
+      <span className="dsh-wp-work-entry-title">
+        <span className="dsh-wp-work-entry-name">{title}</span>
+        {icon}
+        {badge && <Tag tone="neutral" className="dsh-wp-work-entry-badge">{badge}</Tag>}
+      </span>
       {meta && <small>{meta}</small>}
     </span>
-    {onClick && <IconRightUpOutlineRegular size={14} />}
+    {onClick && <IconRightUpOutlineRegular size={14} className="dsh-wp-work-entry-arrow" />}
   </>
   return onClick ? <button type="button" className="dsh-wp-work-entry" onClick={onClick}>{inner}</button>
     : <div className="dsh-wp-work-entry">{inner}</div>
@@ -213,7 +218,7 @@ export function WorkbenchPages(props: PageProps) {
   </div>
 
   if (page === 'files') return <div className="dsh-wp-work-stack">
-    <Block title="项目文件">{props.files}</Block>
+    <section className="dsh-wp-work-section dsh-wp-work-files-card" aria-label="项目文件">{props.files}</section>
   </div>
 
   if (page === 'schedule-tasks') return <div className="dsh-wp-work-schedule-grid">
@@ -264,7 +269,7 @@ export function WorkbenchPages(props: PageProps) {
         {!lead && <span className="dsh-wp-board-meta">指定一条主会话后，可在此一键切换 /lead 拆解并自动回流产出。</span>}
       </div>
       <div className="dsh-wp-work-lead-control">
-        {lead && <Button type="button" size="sm" variant="primary" onClick={() => props.openSession(lead)}>进入主会话 ↗</Button>}
+        {lead && <Button type="button" size="sm" variant="outline" className="dsh-wp-work-lead-open" onClick={() => props.openSession(lead)}>进入主会话 ↗</Button>}
         {props.leadControl}
       </div>
     </section>
@@ -279,8 +284,8 @@ export function WorkbenchPages(props: PageProps) {
         return <article key={projectTaskSyncKey(task)} className="dsh-wp-work-dispatch">
           <div className="dsh-wp-work-dispatch-row">
             <div className="dsh-wp-work-dispatch-title">
-              <RuntimeIcon provider={task.runtimeProvider} />
               <button type="button" className="dsh-wp-board-task" onClick={() => visitTask(task)}>{title}</button>
+              <RuntimeIcon provider={task.runtimeProvider} />
               {task.runId && <code className="dsh-wp-run-badge" title={`编排批次 ${task.runId}`}>{task.runId}</code>}
             </div>
             <div className="dsh-wp-work-dispatch-meta">
@@ -290,6 +295,7 @@ export function WorkbenchPages(props: PageProps) {
             </div>
             <div className="dsh-wp-board-actions dsh-wp-work-dispatch-actions">
               {props.openTask && (task.sessionId || task.child) && <Button type="button" size="sm" variant="outline"
+                className="dsh-wp-dispatch-op-btn"
                 onClick={() => props.openTask?.(task)}>进入会话</Button>}
               {task.decisionGate?.required && task.decisionGate.status === 'pending' && props.change && <>
                 <Button type="button" size="sm" variant="primary" className="dsh-wp-dispatch-op-btn" disabled={props.busy}
@@ -299,7 +305,7 @@ export function WorkbenchPages(props: PageProps) {
               </>}
               {task.state === 'review' && !(task.decisionGate?.required && task.decisionGate.status === 'pending') && props.acceptTask
                 && (task.source !== 'team' || (task.teamRoot && task.revision !== undefined))
-                && <Button type="button" size="sm" variant="primary" disabled={props.busy}
+                && <Button type="button" size="sm" variant="outline" className="dsh-wp-dispatch-op-btn dsh-wp-dispatch-accept-btn" disabled={props.busy}
                   onClick={() => props.acceptTask?.(task)}>通过</Button>}
               {(task.state === 'active' || task.state === 'waiting') && task.source === 'delegated' && props.change
                 && <Button type="button" size="sm" variant="ghost" className="dsh-wp-dispatch-op-btn" disabled={props.busy}
@@ -367,7 +373,7 @@ function ProjectSessions({ rows, lead, open, configureLead, unlink, busy, action
   const trigger = useRef<HTMLButtonElement | null>(null)
   const needle = query.trim().toLocaleLowerCase()
   const visible = rows.filter(row => (!leadOnly || row.id === lead) && row.title.toLocaleLowerCase().includes(needle))
-  return <Block title="项目会话" button={actions}>
+  return <section className="dsh-wp-work-section dsh-wp-work-sessions-card" aria-label="项目会话">
     <div className="dsh-wp-work-toolbar">
       <label className="dsh-wp-work-search">
         <IconSearchOutlineRegular size={16} />
@@ -377,8 +383,9 @@ function ProjectSessions({ rows, lead, open, configureLead, unlink, busy, action
         <button type="button" aria-pressed={!leadOnly} onClick={() => setLeadOnly(false)}>全部</button>
         <button type="button" aria-pressed={leadOnly} onClick={() => setLeadOnly(true)}>主会话</button>
       </div>
+      {actions}
     </div>
-    {visible.length ? visible.map(row => {
+    {visible.length ? <div className="dsh-wp-work-sessions-list">{visible.map(row => {
       const label = `${row.title}的会话操作`
       const isLead = row.id === lead
       const time = row.updatedAt && row.updatedAt > 0 ? `更新于 ${activityTime(row.updatedAt)}` : undefined
@@ -404,8 +411,8 @@ function ProjectSessions({ rows, lead, open, configureLead, unlink, busy, action
             if (action === 'unlink') unlink?.(row.id)
           }} />
       </div>
-    }) : <Empty>{rows.length ? '没有符合条件的会话' : '暂无项目会话'}</Empty>}
-  </Block>
+    })}</div> : <Empty>{rows.length ? '没有符合条件的会话' : '暂无项目会话'}</Empty>}
+  </section>
 }
 
 function ProjectCalendar({ items, select, date, setDate, sync, results, newEvent }: {
@@ -431,10 +438,10 @@ function ProjectCalendar({ items, select, date, setDate, sync, results, newEvent
     <header className="dsh-wp-work-calendar-head">
       <div className="dsh-wp-work-calendar-nav">
         <h4>{month.slice(0, 4)}年{Number(month.slice(5))}月</h4>
-        <div className="dsh-wp-board-actions">
-          <Button type="button" size="sm" variant="ghost" onClick={() => setDate(`${moveMonth(month, -1)}-01`)}>上月</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setDate(now)}>今天</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setDate(`${moveMonth(month, 1)}-01`)}>下月</Button>
+        <div className="dsh-wp-work-calendar-nav-group" role="group" aria-label="切换月份">
+          <Button type="button" size="sm" variant="ghost" className="dsh-wp-work-calendar-nav-btn" onClick={() => setDate(`${moveMonth(month, -1)}-01`)}>上月</Button>
+          <Button type="button" size="sm" variant="ghost" className="dsh-wp-work-calendar-nav-btn" onClick={() => setDate(now)}>今天</Button>
+          <Button type="button" size="sm" variant="ghost" className="dsh-wp-work-calendar-nav-btn" onClick={() => setDate(`${moveMonth(month, 1)}-01`)}>下月</Button>
         </div>
       </div>
       {newEvent}
@@ -446,7 +453,7 @@ function ProjectCalendar({ items, select, date, setDate, sync, results, newEvent
         return <button type="button" key={day} aria-label={`${day}${entries.length ? `，${entries.length} 项` : ''}`}
           aria-pressed={day === date} aria-current={day === now ? 'date' : undefined}
           data-outside={day.slice(0, 7) !== month || undefined} onClick={() => setDate(day)}>
-          <span>{Number(day.slice(8))}</span>
+          <span className="dsh-wp-work-calendar-daynum">{Number(day.slice(8))}</span>
           {entries.slice(0, 2).map(item => <span key={agendaKey(item)} className="dsh-wp-work-calendar-event"
             title={`${types[item.kind]} · ${item.title}`}>{item.title}</span>)}
           {entries.length > 2 && <span className="dsh-wp-work-calendar-count">+{entries.length - 2}</span>}

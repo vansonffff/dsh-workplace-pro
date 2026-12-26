@@ -24,4 +24,6 @@ export declare const WORKSPACE_VIEW_ORDER = 31;
  * @param render - renders the workspace overview body while this tab is active.
  * @returns the disposer.
  */
-export declare function mountWorkspaceView(slots: ClientSlotsService, render: () => ReactNode): () => void;
+export declare function mountWorkspaceView(slots: ClientSlotsService, render: (props?: {
+    sessionId?: string;
+}) => ReactNode): () => void;

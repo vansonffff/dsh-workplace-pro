@@ -7,7 +7,7 @@
  * 底部是「高级接续选项…」（共享 HandoffModal，渲染到 body Portal）与「双列对照」。
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { createRoot, type Root } from 'react-dom/client'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ProjectBoardFolder, ProjectBoardSnapshot, ProjectModelRoute } from '../project-board-types.ts'
 import type { createProjectBoardApi, createSpacesApi } from './api.ts'
@@ -156,13 +156,86 @@ function routeOf(model: ProjectBoardSnapshot['models'][number]): ProjectModelRou
   }
 }
 
+interface HandoffModalRequest {
+  api: ReturnType<typeof createProjectBoardApi>
+  workspaceId: string
+  folder: string
+  path: string
+  source: { id: string; title: string }
+  handoff: (workspaceId: string, path: string, input: HandoffSessionInput) => Promise<{
+    sessionId: string; title?: string; draftPrompt?: string; handoffFile?: string
+  }>
+}
+
+function createHandoffModalHost(): { open(req: HandoffModalRequest): void; close(): void; dispose(): void } {
+  let host: HTMLDivElement | undefined
+  let root: Root | undefined
+  let onKeyDown: ((event: KeyboardEvent) => void) | undefined
+
+  const close = (): void => {
+    if (onKeyDown !== undefined && typeof document !== 'undefined') {
+      document.removeEventListener('keydown', onKeyDown)
+      onKeyDown = undefined
+    }
+    root?.unmount()
+    root = undefined
+    host?.remove()
+    host = undefined
+  }
+
+  const open = (req: HandoffModalRequest): void => {
+    if (typeof document === 'undefined') return
+    close()
+    const container = document.createElement('div')
+    container.dataset.dshWorkplaceHandoffModal = ''
+    document.body.appendChild(container)
+    host = container
+    const nextRoot = createRoot(container)
+    root = nextRoot
+    onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    nextRoot.render(
+      <div
+        className="dsh-wp-sp-modal-backdrop"
+        onClick={event => { if (event.target === event.currentTarget) close() }}
+      >
+        <HandoffModal
+          key={`${req.folder}:${req.source.id}`}
+          api={req.api}
+          workspaceId={req.workspaceId}
+          folder={req.folder}
+          path={req.path}
+          source={req.source}
+          handoff={req.handoff}
+          close={close}
+          done={close}
+        />
+      </div>,
+    )
+  }
+
+  return { open, close, dispose: close }
+}
+
+let sharedFallbackModalHost: ReturnType<typeof createHandoffModalHost> | undefined
+function fallbackModalHost(): ReturnType<typeof createHandoffModalHost> {
+  if (sharedFallbackModalHost === undefined) sharedFallbackModalHost = createHandoffModalHost()
+  return sharedFallbackModalHost
+}
+
 /** 分栏组件本体（导出以便单测直接渲染；正常经 `mountSessionPanelHandoff` 挂载）。 */
 export function SessionPanelHandoffView({
   sessionId,
   presentation,
   dismissOverlay,
   services,
-}: SessionPanelHandoffSlotProps & { services: SessionPanelHandoffServices }): ReactNode {
+  openHandoffModal,
+}: SessionPanelHandoffSlotProps & {
+  services: SessionPanelHandoffServices
+  openHandoffModal?: (req: HandoffModalRequest) => void
+}): ReactNode {
   const wsSource = services.workspaces
   const wsSnap = useSyncExternalStore(
     useCallback((listener: () => void) => wsSource.subscribe(listener), [wsSource]),
@@ -190,7 +263,6 @@ export function SessionPanelHandoffView({
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
   const [error, setError] = useState<string>()
-  const [modalOpen, setModalOpen] = useState(false)
   const [snapshot, setSnapshot] = useState<ProjectBoardSnapshot>()
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string>()
@@ -268,8 +340,10 @@ export function SessionPanelHandoffView({
     try {
       closeOverlay()
       if (mode === 'handoff') {
+        const sourceTitle = sessionRow?.displayTitle?.trim()
         const created = await services.changeFolderSession(workspace.workspaceId, folder.path, {
           action: 'handoff-session', sourceSessionId: sessionId,
+          ...(sourceTitle ? { title: sourceTitle } : {}),
           ...(route === undefined ? {} : { route }),
           saveFile: false, autoSend: false,
         })
@@ -417,7 +491,19 @@ export function SessionPanelHandoffView({
       {error !== undefined && <p role="alert" className="dsh-wp-sp-error">{error}</p>}
 
       <div className="dsh-wp-sp-footer">
-        <button type="button" disabled={busy || !ready} onClick={() => { closeOverlay(); setModalOpen(true) }}>
+        <button type="button" disabled={busy || !ready} onClick={() => {
+          closeOverlay()
+          const req: HandoffModalRequest = {
+            api: services.api,
+            workspaceId: workspace.workspaceId,
+            folder: folder.folder,
+            path: folder.path,
+            source: { id: sessionId, title: sessionTitle },
+            handoff: handleHandoff,
+          }
+          if (openHandoffModal !== undefined) openHandoffModal(req)
+          else fallbackModalHost().open(req)
+        }}>
           高级接续选项…
         </button>
         <button type="button" disabled={busy || !ready || services.openSplit === undefined} onClick={() => {
@@ -428,15 +514,6 @@ export function SessionPanelHandoffView({
           services.openSplit?.(workspace.workspaceId, folder.path, records, sessionId)
         }}>双列对照</button>
       </div>
-
-      {modalOpen && typeof document !== 'undefined' && createPortal(
-        <div className="dsh-wp-sp-modal-backdrop"
-          onClick={event => { if (event.target === event.currentTarget) setModalOpen(false) }}>
-          <HandoffModal key={`${folder.folder}:${sessionId}`} api={services.api}
-            workspaceId={workspace.workspaceId} folder={folder.folder} path={folder.path}
-            source={{ id: sessionId, title: sessionTitle }} handoff={handleHandoff}
-            close={() => setModalOpen(false)} done={() => setModalOpen(false)} />
-        </div>, document.body)}
     </div>
   )
 }
@@ -448,7 +525,8 @@ export function mountSessionPanelHandoff(
   slots: ClientSlotsService,
   services: SessionPanelHandoffServices,
 ): () => void {
-  return slots.inject('conversation.session.panel.section', () => {
+  const modalHost = createHandoffModalHost()
+  const offSlot = slots.inject('conversation.session.panel.section', () => {
     const options = {
       name: 'conversation.session.panel.section',
       id: SESSION_HANDOFF_SECTION_ID,
@@ -458,6 +536,10 @@ export function mountSessionPanelHandoff(
     } as unknown as ClientSlotRegistration
     return slots.register<SessionPanelHandoffSlotProps>(options,
       props => guarded(SESSION_HANDOFF_SECTION_LABEL,
-        <SessionPanelHandoffView {...props} services={services} />))
+        <SessionPanelHandoffView {...props} services={services} openHandoffModal={modalHost.open} />))
   })
+  return () => {
+    offSlot()
+    modalHost.dispose()
+  }
 }

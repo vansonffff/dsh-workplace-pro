@@ -159,7 +159,7 @@ describe('会话面板「新建与接续」', () => {
     await act(async () => { firstBody.click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(changeFolderSession).toHaveBeenCalledWith('w1', '/proj', {
-      action: 'handoff-session', sourceSessionId: 's1', saveFile: false, autoSend: false,
+      action: 'handoff-session', sourceSessionId: 's1', title: '主会话', saveFile: false, autoSend: false,
     })
     expect(svc.fillDraftPrompt).toHaveBeenCalledWith('new-handoff', '交接草稿')
     expect(svc.openSession).toHaveBeenCalledWith('new-handoff')
@@ -186,7 +186,7 @@ describe('会话面板「新建与接续」', () => {
     await act(async () => { codexRow.click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(changeFolderSession).toHaveBeenCalledWith('w1', '/proj', {
-      action: 'handoff-session', sourceSessionId: 's1', saveFile: false, autoSend: false,
+      action: 'handoff-session', sourceSessionId: 's1', title: '主会话', saveFile: false, autoSend: false,
       route: { provider: 'codex-runtime', model: 'gpt-6.2' },
     })
 
@@ -199,7 +199,7 @@ describe('会话面板「新建与接续」', () => {
     await act(async () => { buttonByText(container, 'gpt-5.4')!.click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(changeFolderSession).toHaveBeenCalledWith('w1', '/proj', {
-      action: 'handoff-session', sourceSessionId: 's1', saveFile: false, autoSend: false,
+      action: 'handoff-session', sourceSessionId: 's1', title: '主会话', saveFile: false, autoSend: false,
       route: { provider: 'codex-runtime', model: 'gpt-5.4', reasoningEffort: 'high' },
     })
     // 内置模型同样可展开选择。
@@ -208,16 +208,16 @@ describe('会话面板「新建与接续」', () => {
     await act(async () => { buttonByText(container, 'k3.1-pro')!.click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(changeFolderSession).toHaveBeenCalledWith('w1', '/proj', {
-      action: 'handoff-session', sourceSessionId: 's1', saveFile: false, autoSend: false,
+      action: 'handoff-session', sourceSessionId: 's1', title: '主会话', saveFile: false, autoSend: false,
       route: { provider: 'deepseek', model: 'chat' },
     })
   })
 
-  it('overlay 态先 dismissOverlay 再切会话或打开高级弹窗', async () => {
+  it('overlay 态先 dismissOverlay 再切会话或打开高级弹窗，且卸载面板时弹窗不闪退并可正常关闭/清理', async () => {
     const order: string[] = []
     const { svc, api } = services()
     api.change.mockImplementation(async () => { order.push('api'); return { sessionId: 'new-blank' } })
-    const { container } = await mount(svc, fakeSlots(), {
+    const { container, dispose } = await mount(svc, fakeSlots(), {
       presentation: 'overlay', dismissOverlay: () => order.push('dismiss'),
     })
     await act(async () => { buttonByText(container, '空白对话')!.click() })
@@ -230,6 +230,39 @@ describe('会话面板「新建与接续」', () => {
     await act(async () => { buttonByText(container, '高级接续选项…')!.click() })
     expect(order).toEqual(['dismiss'])
     expect(document.querySelector('form[aria-label="交接会话"]')).not.toBeNull()
+    await act(async () => { dispose() })
+    expect(document.querySelector('form[aria-label="交接会话"]')).toBeNull()
+
+    // 模拟真实 overlay 宿主行为：dismissOverlay 立即 unmount 面板组件。
+    let panelRoot: Root | undefined
+    const overlaySvc = services()
+    const mounted = await mount(overlaySvc.svc, fakeSlots(), {
+      presentation: 'overlay',
+      dismissOverlay: () => { panelRoot?.unmount() },
+    })
+    panelRoot = mounted.root
+    await act(async () => { buttonByText(mounted.container, '高级接续选项…')!.click() })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(document.querySelector('form[aria-label="交接会话"]')).not.toBeNull()
+
+    // Escape 关闭
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(document.querySelector('form[aria-label="交接会话"]')).toBeNull()
+
+    // 重新打开后点击取消关闭
+    const second = await mount(services().svc)
+    await act(async () => { buttonByText(second.container, '高级接续选项…')!.click() })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(document.querySelector('form[aria-label="交接会话"]')).not.toBeNull()
+    await act(async () => { buttonByText(document, '取消')!.click() })
+    expect(document.querySelector('form[aria-label="交接会话"]')).toBeNull()
+
+    // 再次打开后通过 dispose() 卸载清理
+    await act(async () => { buttonByText(second.container, '高级接续选项…')!.click() })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(document.querySelector('form[aria-label="交接会话"]')).not.toBeNull()
+    await act(async () => { second.dispose() })
+    expect(document.querySelector('form[aria-label="交接会话"]')).toBeNull()
   })
 
   it('非工作区会话安全降级，不发非法 API 请求；卸载清理槽位', async () => {

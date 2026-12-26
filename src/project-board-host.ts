@@ -399,6 +399,38 @@ export class ProjectBoardHost {
     } catch { return [] }
   }
 
+  /** 读取源会话的可见标题；宿主无会话服务或未记录标题时返回 undefined。 */
+  private sessionTitle(sessionId: string): string | undefined {
+    interface SessionFace {
+      title?: unknown
+      events?: Iterable<{ type?: unknown; data?: { title?: unknown } }>
+      log?: Iterable<{ type?: unknown; data?: { title?: unknown } }>
+    }
+    try {
+      const holder = this.ctx as unknown as {
+        sessions?: { get(id: string): SessionFace | undefined }
+        get?(name: string): unknown
+      }
+      const store = holder.sessions ?? (typeof holder.get === 'function'
+        ? holder.get('sessions') as { get(id: string): SessionFace | undefined } | undefined
+        : undefined)
+      const session = store?.get(sessionId)
+      if (!session) return undefined
+      if (typeof session.title === 'string' && session.title.trim()) return session.title.trim()
+      const entries = session.events ?? session.log
+      if (entries !== undefined && typeof entries[Symbol.iterator] === 'function') {
+        let latest: string | undefined
+        for (const event of entries) {
+          if (event?.type === 'session/title' && typeof event.data?.title === 'string' && event.data.title.trim()) {
+            latest = event.data.title.trim()
+          }
+        }
+        return latest
+      }
+      return undefined
+    } catch { return undefined }
+  }
+
   /** 当前会话所在的项目文件夹（single 模式固定为根项目）。 */
   private async handoffTarget(agent: Agent): Promise<{ workspace: Workspace; folder: string; directory: string; project: string }> {
     const sessionId = agent.session.id
@@ -434,17 +466,18 @@ export class ProjectBoardHost {
     if (typeof controller?.create !== 'function' || typeof workingDirectory?.set !== 'function') {
       throw new DirsStoreError('invalid', '宿主未提供创建项目会话的接口')
     }
+    const resolvedTitle = input.title?.trim() || this.sessionTitle(input.sourceSessionId)
     const packet = await buildSessionHandoffPacket(this.sessionMessages(input.sourceSessionId), {
       projectPath: project.path,
       sessionId: input.sourceSessionId,
-      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(resolvedTitle === undefined ? {} : { title: resolvedTitle }),
       ...(input.note === undefined ? {} : { note: input.note }),
     })
     const handoffFile = input.saveFile === false ? undefined : await saveHandoffMarkdown(project.path, packet.markdown)
-    const draftPrompt = handoffDraftPrompt(handoffFile, packet.markdown, input.note)
-    const title = `交接 · ${packet.title}`.slice(0, 120)
+    const draftPrompt = handoffDraftPrompt(handoffFile, packet.markdown, input.note, input.sourceSessionId)
+    const title = (/^交接\s*·/.test(packet.title) ? packet.title : `交接 · ${packet.title}`).slice(0, 120)
     const signal = new AbortController().signal
-    const created = await controller.create({ workspaceId: workspace.id, sessionId: crypto.randomUUID() })
+    const created = await controller.create({ workspaceId: workspace.id, sessionId: `session-${crypto.randomUUID()}` })
     const sessionId = created.sessionId
     const resolved = await controller.resolveAgent(sessionId)
     if ('error' in resolved) throw new DirsStoreError('conflict', '宿主无法打开交接后的新会话')
