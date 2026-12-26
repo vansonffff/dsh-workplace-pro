@@ -122,6 +122,8 @@ export declare class ProjectBoardHost {
     leadPrompt(sessionId: string): string;
     /** 源会话的消息列表；宿主无会话服务或读取失败时安全回退为空列表。 */
     private sessionMessages;
+    /** 读取源会话的可见标题；宿主无会话服务或未记录标题时返回 undefined。 */
+    private sessionTitle;
     /** 当前会话所在的项目文件夹（single 模式固定为根项目）。 */
     private handoffTarget;
     /**

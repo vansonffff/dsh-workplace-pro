@@ -360,7 +360,8 @@ import { LABEL_PRIMARY, HOVER_BG, BRAND, LABEL_TERTIARY, BORDER_L2, WARN, BORDER
       `select.${C.control}{height:36px;padding:0 8px}`,
       `.${C.sectionDialog} .${C.card}:has(.${C.subCard}),.${C.sectionDialog} .${C.card}:has(.${C.skillList}){border:0;background:transparent}`,
       `.${C.sectionDialog} .${C.card}:has(.${C.subCard})>.${C.cardBody},.${C.sectionDialog} .${C.card}:has(.${C.skillList})>.${C.cardBody}{border:0;margin:0;padding:0}`,
-      `.wsp7k_selectOption:hover,.wsp7k_selectOption:focus-visible{background:${HOVER_BG}!important;outline:2px solid ${BRAND};outline-offset:-2px}`,
+      `.wsp7k_selectOption:hover,.wsp7k_selectOption:focus-visible{background:${HOVER_BG}!important;outline:none}`,
+      `.wsp7k_selectOption:focus{outline:none}`,
       `@container (max-width:500px){.wsp7k_field{flex-direction:column;align-items:stretch!important;gap:4px!important}` +
         `.wsp7k_field>div{width:auto!important;flex:auto!important}.wsp7k_field button[aria-haspopup=listbox]{min-width:0!important;width:100%;max-width:100%!important}` +
         `.${C.subTop}{display:grid;grid-template-columns:minmax(0,1fr) auto 32px}` +

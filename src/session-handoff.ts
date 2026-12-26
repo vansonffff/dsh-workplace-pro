@@ -160,10 +160,9 @@ export async function verifyHandoffFiles(projectPath: string, text: string): Pro
   return verified
 }
 
-/** 标题行的短 ID：取会话 ID 的前 8 位，不足时原样返回。 */
-function shortId(sessionId: string | undefined): string {
-  if (!sessionId) return '未知'
-  return sessionId.length > 8 ? sessionId.slice(0, 8) : sessionId
+/** 原会话完整 ID（去除首尾空白），缺失时回落为「未知」。 */
+function formatSessionId(sessionId: string | undefined): string {
+  return sessionId?.trim() || '未知'
 }
 
 /** 生成一个 `HandoffMessageLike` 队列的交接轮次（用户 + 助手成对）。 */
@@ -223,7 +222,7 @@ export async function buildSessionHandoffPacket(
     `# 会话交接纪要 · ${title}`,
     '',
     `- 原会话标题：${title}`,
-    `- 原会话 ID：${shortId(options.sessionId)}`,
+    `- 原会话 ID：${formatSessionId(options.sessionId)}`,
     `- 项目目录：${projectPath}`,
     `- 生成时间：${new Date().toISOString()}`,
     '',
@@ -311,9 +310,16 @@ export async function saveHandoffMarkdown(projectPath: string, markdown: string)
  * @param relPath 落盘返回的相对路径（未落盘时传 undefined）。
  * @param markdown 纪要正文（未落盘时作为提示词本体）。
  * @param note 用户补充要求。
+ * @param sourceSessionId 原会话 ID（落盘模式下附加于引导语中）。
  */
-export function handoffDraftPrompt(relPath: string | undefined, markdown: string, note?: string): string {
+export function handoffDraftPrompt(
+  relPath: string | undefined,
+  markdown: string,
+  note?: string,
+  sourceSessionId?: string,
+): string {
   if (relPath === undefined) return markdown
-  return '请先阅读当前项目下的交接纪要文件 ' + JSON.stringify(relPath) + '，承接前序结论继续工作。'
+  const idSuffix = sourceSessionId?.trim() ? `（原会话 ID：${sourceSessionId.trim()}）` : ''
+  return '请先阅读当前项目下的交接纪要文件 ' + JSON.stringify(relPath) + idSuffix + '，承接前序结论继续工作。'
     + (note ? '\n\n补充要求：' + note : '')
 }

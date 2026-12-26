@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Button, IconCompareSplitOutlineRegular, IconEllipsisOutlineRegular, IconFlatListOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconCompareSplitOutlineRegular, IconEllipsisOutlineRegular, IconFlatListOutlineRegular, IconFolderOpenOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ProjectBoardChange, ProjectBoardFolder, ProjectBoardSnapshot, ProjectModelRoute, ProjectTask, ProjectTaskState, ProjectWorkbench } from '../project-board-types.ts'
 import { WORKSPACE_ROOT_FOLDER, projectTaskSyncKey } from '../project-board-types.ts'
 import type { createProjectBoardApi } from './api.ts'
@@ -17,6 +17,7 @@ import { HandoffModal } from './handoff-modal.tsx'
 import { Block, projectPages, WorkbenchDateField, WorkbenchSync, WorkbenchEditor, WorkbenchPages, taskTitle, today, type AgendaItem, type ProjectEditor, type ProjectPage } from './project-workbench.tsx'
 
 const panel = 'dsh-workplace-pro/project-board'
+export type ProjectBoardVariant = 'panel' | 'embedded'
 export const projectFolderStorageKey = (workspaceId: string) => `${panel}:${workspaceId}:folder`
 const states: { id: ProjectTaskState; label: string }[] = [
   { id: 'todo', label: '待开始' }, { id: 'active', label: '进行中' }, { id: 'review', label: '待验收' }, { id: 'done', label: '已完成' },
@@ -92,6 +93,27 @@ export function projectForPath(folders: ProjectBoardFolder[], path: string): Pro
   return closest
 }
 
+/** 会话与项目的绑定关系：只认项目成员表，不按会话工作目录猜测。 */
+function boundProjectFor(snapshot: ProjectBoardSnapshot | undefined, sessionId: string | undefined): ProjectBoardFolder | undefined {
+  if (!snapshot || !sessionId) return undefined
+  return snapshot.folders.find(project => project.members.includes(sessionId))
+}
+
+function ProjectGridIcon() {
+  return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+    <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+    <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+    <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+  </svg>
+}
+
+function ChevronDownIcon() {
+  return <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+    <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+}
+
 function ProjectPageTabs({ page, busy, onChange }: { page: ProjectPage; busy: boolean; onChange(page: ProjectPage): void }) {
   const navRef = useRef<HTMLElement>(null)
   const [indicator, setIndicator] = useState<{ left: number; width: number; animated: boolean } | undefined>(undefined)
@@ -119,7 +141,7 @@ function ProjectPageTabs({ page, busy, onChange }: { page: ProjectPage; busy: bo
     return () => observer.disconnect()
   }, [page])
 
-  return <nav ref={navRef} aria-label="项目页面" className="dsh-wp-board-inner dsh-wp-work-tabs"
+  return <nav ref={navRef} aria-label="项目页面" className="dsh-wp-work-tabs"
     data-indicator={indicator ? 'ready' : undefined}>
     {projectPages.map(([id, label]) => <button key={id} type="button" aria-current={id === page ? 'page' : undefined}
       disabled={busy} onClick={() => onChange(id)}>{label}</button>)}
@@ -129,7 +151,9 @@ function ProjectPageTabs({ page, busy, onChange }: { page: ProjectPage; busy: bo
   </nav>
 }
 
-function ProjectBoard({ services, navigation }: { services: Services; navigation: OverviewNavigation }): ReactNode {
+function ProjectBoard({ services, navigation, sessionId, variant }: {
+  services: Services; navigation: OverviewNavigation; sessionId?: string; variant: ProjectBoardVariant
+}): ReactNode {
   const { workspaces } = services
   const registry = useSyncExternalStore(useCallback(fn => workspaces.subscribe(fn), [workspaces]), useCallback(() => workspaces.getSnapshot(), [workspaces]))
   const sessionStore = services.sessions ?? emptyStore
@@ -139,7 +163,14 @@ function ProjectBoard({ services, navigation }: { services: Services; navigation
   const [savedWorkspace] = useState(getSavedWorkspace)
   const [menuOpen, setMenuOpen] = useState(false)
   const moreButton = useRef<HTMLButtonElement>(null)
-  const active = Object.entries(sessions ?? {}).find(([, item]) => (item?.retainedBy?.mainView ?? 0) > 0)?.[0]
+  const activeFromStore = Object.entries(sessions ?? {}).find(([, item]) => (item?.retainedBy?.mainView ?? 0) > 0)?.[0]
+  const active = sessionId ?? activeFromStore
+  const prevActiveRef = useRef(active)
+  useEffect(() => {
+    if (active === prevActiveRef.current) return
+    prevActiveRef.current = active
+    if (active) setSelection(undefined)
+  }, [active])
   const selectedWorkspace = registry.items.find(row => row.workspaceId === (request?.workspaceId ?? selection?.workspaceId))
   const workspace = selectedWorkspace ?? (request ? undefined : registry.items.find(row => active && row.sessionIds?.includes(active))
     ?? registry.items.find(row => row.workspaceId === savedWorkspace) ?? registry.items[0])
@@ -155,38 +186,48 @@ function ProjectBoard({ services, navigation }: { services: Services; navigation
   useEffect(() => {
     if (currentWorkspaceId) try { localStorage.setItem(panel, currentWorkspaceId) } catch { /* browser storage is optional */ }
   }, [currentWorkspaceId])
-  return <section className="dsh-wp-board" aria-label="工作区总览">
-    <header className="dsh-wp-split-header dsh-wp-board-header">
-      <h2>工作区总览</h2>
-      {workspace && <div className="dsh-wp-board-header-actions">
-        <Select className="dsh-wp-board-select dsh-wp-board-workspace" listClassName="dsh-wp-board-options"
-          aria-label="切换工作区" title={workspace.title} value={workspace.workspaceId} onChange={(event: { target: { value: string } }) => {
-            if (event.target.value !== workspace.workspaceId) {
-              services.cancelPreview?.()
-              setSelection({ workspaceId: event.target.value })
-            }
-          }}>
-          {registry.items.map(row => <option key={row.workspaceId} value={row.workspaceId} title={row.title}>{row.title}</option>)}
-        </Select>
-        {services.manageWorkspace && <Menu open={menuOpen} onClose={() => setMenuOpen(false)} align="end" portal
-          anchor={<Button ref={moreButton} type="button" size="sm" variant="ghost" className="dsh-wp-board-more"
-            aria-label="工作区更多操作" title="工作区更多操作" aria-haspopup="menu" aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(open => !open)}><IconEllipsisOutlineRegular /></Button>}
-          items={[{ id: 'manage', label: '管理工作区', icon: <IconSettingsOutlineRegular size={16} /> }]}
-          onSelect={() => {
-            setMenuOpen(false)
-            services.manageWorkspace?.(workspace, moreButton.current ?? undefined)
-          }} />}
-      </div>}
-    </header>
-    {workspace ? <WorkspaceBoard key={`${workspace.workspaceId}:${projectTarget?.sequence ?? 0}`}
-      workspace={workspace} sessions={sessions} services={services} targetPath={projectTarget?.path} />
-      : <div className="dsh-wp-board-empty"><IconWorkspaceTreeOutlineRegular size={24} /><p>暂无工作区</p></div>}
+  // 左栏「工作区总览」是全局面板：保留 76px 页标题区与红绿灯净空；
+  // 会话内「工作区」标签嵌在对话视图里，不再重复页标题。
+  const titlebar = variant === 'panel' && <header className="dsh-wp-board-titlebar">
+    <h1>工作区总览</h1>
+  </header>
+  if (!workspace) {
+    return <section className="dsh-wp-board" aria-label="工作区总览" data-variant={variant}>
+      {titlebar}
+      <div className="dsh-wp-board-empty"><IconWorkspaceTreeOutlineRegular size={24} /><p>暂无工作区</p></div>
+    </section>
+  }
+  const workspaceSelect = <Select className="dsh-wp-board-select dsh-wp-board-crumb-ws" listClassName="dsh-wp-board-options"
+    style={{ height: 32, borderRadius: 7, paddingLeft: 8, paddingRight: 6 }}
+    aria-label="切换工作区" title={workspace.title} value={workspace.workspaceId} onChange={(event: { target: { value: string } }) => {
+      if (event.target.value !== workspace.workspaceId) {
+        services.cancelPreview?.()
+        setSelection({ workspaceId: event.target.value })
+      }
+    }}>
+    {registry.items.map(row => <option key={row.workspaceId} value={row.workspaceId} title={row.title}>{row.title}</option>)}
+  </Select>
+  const workspaceMore = services.manageWorkspace && <Menu open={menuOpen} onClose={() => setMenuOpen(false)} align="end" portal
+    anchor={<Button ref={moreButton} type="button" size="sm" variant="ghost" className="dsh-wp-board-more"
+      aria-label="工作区更多操作" title="工作区更多操作" aria-haspopup="menu" aria-expanded={menuOpen}
+      onClick={() => setMenuOpen(open => !open)}><IconEllipsisOutlineRegular /></Button>}
+    items={[{ id: 'manage', label: '管理工作区', icon: <IconSettingsOutlineRegular size={16} /> }]}
+    onSelect={() => {
+      setMenuOpen(false)
+      services.manageWorkspace?.(workspace, moreButton.current ?? undefined)
+    }} />
+  return <section className="dsh-wp-board" aria-label="工作区总览" data-variant={variant}>
+    {titlebar}
+    <WorkspaceBoard key={`${workspace.workspaceId}:${projectTarget?.sequence ?? 0}`}
+      workspace={workspace} sessions={sessions} services={services} targetPath={projectTarget?.path}
+      activeSessionId={active} variant={variant}
+      workspaceSelect={workspaceSelect} workspaceMore={workspaceMore} />
   </section>
 }
 
-function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
+function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessionId, variant, workspaceSelect, workspaceMore }: {
   workspace: ClientWorkspaceView; sessions?: SessionsSnapshot['byId']; services: Services; targetPath?: string
+  activeSessionId?: string; variant: ProjectBoardVariant; workspaceSelect: ReactNode; workspaceMore: ReactNode
 }): ReactNode {
   const { api, openSession, openChild } = services
   const { workspaceId } = workspace
@@ -224,13 +265,26 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   const projectList = useRef<HTMLUListElement>(null)
   const [leadMenuOpen, setLeadMenuOpen] = useState(false)
   const leadMenuAnchor = useRef<HTMLButtonElement>(null)
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const projectMenuRef = useRef<HTMLDivElement>(null)
+  const followedSessionRef = useRef<string | undefined>(undefined)
+  const bindAttemptRef = useRef<string | undefined>(undefined)
   const statusesStore = services.status ?? emptyStore
   const statuses = useSyncExternalStore(useCallback(fn => statusesStore.subscribe(fn), [statusesStore]), useCallback(() => statusesStore.getSnapshot(), [statusesStore]))
   const locatingTarget = folder === undefined && targetPath !== undefined && !samePath(workspace.path, targetPath)
   const requestedProject = locatingTarget && data ? projectForPath(data.folders, targetPath) : undefined
   const requestedFolder = requestedProject?.folder
-  const current = requestedProject ?? data?.folders.find(item => item.folder === folder)
-    ?? (data?.settings?.mode === 'multiple' ? undefined : data?.folders[0])
+  const activeSessionInWorkspace = activeSessionId !== undefined && (workspace.sessionIds ?? []).includes(activeSessionId)
+  const boundProject = targetPath === undefined && activeSessionInWorkspace ? boundProjectFor(data, activeSessionId) : undefined
+  // 会话内点击「工作区」时，未绑定项目的会话不进入任意项目：
+  // 唯一项目自动绑定；多个项目显示绑定提示，由用户选择。
+  const requiresSessionBinding = variant === 'embedded' && targetPath === undefined && activeSessionInWorkspace
+    && data?.settings?.mode === 'multiple' && boundProject === undefined
+  const autoProject = targetPath === undefined && activeSessionInWorkspace
+    && followedSessionRef.current !== activeSessionId ? boundProjectFor(data, activeSessionId) : undefined
+  const current = requestedProject ?? autoProject ?? (requiresSessionBinding ? undefined : data?.folders.find(item => item.folder === folder))
+    ?? (requiresSessionBinding || data?.settings?.mode === 'multiple' ? undefined : data?.folders[0])
   const currentFolder = current?.folder ?? folder ?? ''
   const projectId = current?.projectId
   const page = projectId && pageState?.id === projectId ? pageState.page
@@ -253,6 +307,11 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   const sessionName = (id: string) => sessions?.[id]?.displayTitle?.trim() || id
   // 写入滴答/日历的名称：任务标题优先，其次会话标题；两者都没有时不允许同步，避免把会话 id 写出去。
   const syncTitle = (task: ProjectTask) => task.title?.trim() || (task.sessionId ? sessions?.[task.sessionId]?.displayTitle?.trim() ?? '' : '')
+  const closeRegister = () => {
+    setRegisterOpen(false)
+    setCandidate('')
+    setActionError(undefined)
+  }
   const selectFolder = (name: string) => {
     preview.current?.abort()
     setSyncing(undefined)
@@ -263,6 +322,8 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
     setEditor(undefined)
     setStatusMessage(undefined)
     setActionError(undefined)
+    setProjectMenuOpen(false)
+    setRegisterOpen(false)
     try { localStorage.setItem(folderStorageKey, name) } catch { /* browser storage is optional */ }
   }
   const openForm = (nextMode: NonNullable<typeof mode>, trigger?: HTMLButtonElement) => {
@@ -271,17 +332,95 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
     setMode(nextMode)
     setActionError(undefined)
   }
+  /** 将当前会话绑定到指定项目（仅会话内「工作区」视图会调用）。 */
+  const bindSessionTo = async (project: ProjectBoardFolder) => {
+    if (mutation.current || activeSessionId === undefined || !activeSessionInWorkspace) return
+    mutation.current = true
+    setBusy(true)
+    setActionError(undefined)
+    try {
+      await api.change(workspaceId, project.path, { action: 'bind', sessionId: activeSessionId })
+      if (!mounted.current) return
+      followedSessionRef.current = activeSessionId
+      setFolder(project.folder)
+      setTaskFilter('all')
+      setMode(undefined)
+      setEditor(undefined)
+      setProjectMenuOpen(false)
+      setRegisterOpen(false)
+      try { localStorage.setItem(folderStorageKey, project.folder) } catch { /* browser storage is optional */ }
+      setReload(value => value + 1)
+    } catch (reason) {
+      if (mounted.current) setActionError(errorMessage(reason))
+    } finally {
+      mutation.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
 
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
   useEffect(() => {
+    if (!projectMenuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (target && projectMenuRef.current?.contains(target)) return
+      setProjectMenuOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setProjectMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [projectMenuOpen])
+  useEffect(() => {
+    if (!registerOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        setRegisterOpen(false)
+        setCandidate('')
+        setActionError(undefined)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [registerOpen, busy])
+  useEffect(() => {
     if (requestedFolder === undefined) return
     setFolder(requestedFolder)
     try { localStorage.setItem(folderStorageKey, requestedFolder) } catch { /* browser storage is optional */ }
     projectList.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [folderStorageKey, requestedFolder])
+  useEffect(() => {
+    if (targetPath !== undefined || !data || !activeSessionId || !activeSessionInWorkspace
+        || followedSessionRef.current === activeSessionId) return
+    const bound = boundProjectFor(data, activeSessionId)
+    if (!bound) return
+    followedSessionRef.current = activeSessionId
+    setFolder(bound.folder)
+    setTaskFilter('all')
+    setMode(undefined)
+    setEditor(undefined)
+    setProjectMenuOpen(false)
+    setRegisterOpen(false)
+    try { localStorage.setItem(folderStorageKey, bound.folder) } catch { /* browser storage is optional */ }
+  }, [data, activeSessionId, activeSessionInWorkspace, targetPath, folderStorageKey])
+  useEffect(() => {
+    if (variant !== 'embedded' || targetPath !== undefined || !data || !activeSessionId || !activeSessionInWorkspace) return
+    if (data.settings?.mode !== 'multiple' || data.folders.length !== 1) return
+    const [project] = data.folders
+    if (!project || project.members.includes(activeSessionId)) return
+    const attempt = `${workspaceId}:${activeSessionId}:${project.folder}`
+    if (bindAttemptRef.current === attempt) return
+    bindAttemptRef.current = attempt
+    void bindSessionTo(project)
+  }, [activeSessionId, activeSessionInWorkspace, data, folderStorageKey, targetPath, variant, workspaceId])
   useEffect(() => {
     let active = true
     let timer: ReturnType<typeof setTimeout>
@@ -368,11 +507,22 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
   const settings = data?.settings
   const choosingMode = settings?.mode === null
   const canRegister = settings?.mode === 'multiple'
-  const registerButton = canRegister && <Button type="button" size="sm" variant="ghost" className="dsh-wp-board-more"
+  const registerButton = canRegister && <button type="button" className="dsh-wp-board-crumb-icon"
     aria-label="登记项目" title="登记项目" aria-expanded={registerOpen} disabled={busy}
-    onClick={() => { setRegisterOpen(open => !open); setCandidate(''); setActionError(undefined) }}>
+    onClick={() => {
+      setRegisterOpen(open => {
+        const next = !open
+        if (next) {
+          setProjectMenuOpen(false)
+          setDrawerOpen(false)
+        }
+        return next
+      })
+      setCandidate('')
+      setActionError(undefined)
+    }}>
     <IconPlusOutlineRegular size={16} />
-  </Button>
+  </button>
   const registerControl = canRegister && registerOpen && <form ref={registerForm} className="dsh-wp-board-form"
     aria-label="登记项目" onSubmit={event => { event.preventDefault(); if (candidate) void setup(candidate, { action: 'register-project' }) }}>
     {settings.candidates.length ? <>
@@ -383,31 +533,80 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
           {settings.candidates.map(option => <option value={option.path} key={option.folder}>{option.folder}</option>)}
         </Select>
       </div>
-      <Button type="submit" variant="outline" disabled={busy || !candidate}>设为项目</Button>
-    </> : <span className="dsh-wp-board-meta">暂无可登记的一级子文件夹。</span>}
+      <div className="dsh-wp-board-actions dsh-wp-board-form-actions">
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={closeRegister}>取消</Button>
+        <Button type="submit" size="sm" variant="primary" disabled={busy || !candidate}>设为项目</Button>
+      </div>
+    </> : <div className="dsh-wp-board-register-empty">
+      <span className="dsh-wp-board-meta">暂无可登记的一级子文件夹。</span>
+      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={closeRegister}>关闭</Button>
+    </div>}
   </form>
-  if (choosingMode) return <div className="dsh-wp-board-inner dsh-wp-board-project-body">
-    <h3>选择工作区项目模式</h3>
-    <ProjectModeButtons value={null} busy={busy} select={mode => void setup(workspace.path, { action: 'configure', mode })} />
-    {actionError && <p role="alert">{actionError}</p>}
-  </div>
-  if (data && settings?.mode === 'multiple' && !current) return <div className="dsh-wp-board-inner dsh-wp-board-project-body">
-    <div className="dsh-wp-board-projects-heading dsh-wp-board-index-heading"><h3>项目</h3>{registerButton}</div>
-    {registerControl}
-    {data.folders.length > 0 ? <ul className="dsh-wp-board-project-list dsh-wp-board-project-index" aria-label="项目文件夹">
-      {data.folders.map(project => <li key={project.projectId ?? project.folder}>
-        <button type="button" disabled={busy} onClick={() => selectFolder(project.folder)}>
-          <ProjectFolderIcon /><span className="dsh-wp-board-project-name" title={project.folder}>{project.folder}</span>
-          {project.missing && <span className="dsh-wp-board-meta">目录待关联</span>}
-        </button>
-      </li>)}
-    </ul> : <p className="dsh-wp-board-meta">工作区里暂无项目文件夹</p>}
-    {actionError && <p role="alert">{actionError}</p>}
-  </div>
-  if (!data || !current) return <div className="dsh-wp-board-empty" role={readError ? 'alert' : 'status'}>
-    {data && !readError && <IconWorkspaceTreeOutlineRegular size={24} />}
-    <p>{readError || (data ? '工作区里暂无项目文件夹' : '正在读取项目…')}</p>
-  </div>
+  const renderSimpleHeader = () => <header className="dsh-wp-split-header dsh-wp-board-header">
+    <div className="dsh-wp-board-breadcrumb">{workspaceSelect}</div>
+    <div className="dsh-wp-board-header-actions">{workspaceMore}</div>
+  </header>
+  if (data && requiresSessionBinding) {
+    const sole = data.folders.length === 1 ? data.folders[0] : undefined
+    return <>
+      {renderSimpleHeader()}
+      <div className="dsh-wp-board-inner dsh-wp-board-project-body">
+        <div className="dsh-wp-board-projects-heading dsh-wp-board-index-heading"><h3>当前会话尚未绑定项目</h3>{registerButton}</div>
+        {registerControl}
+        <section className="dsh-wp-board-bind-prompt" aria-label="绑定项目" aria-live="polite">
+          <p>{sole
+            ? busy ? `正在将当前会话绑定到「${folderLabel(sole.folder)}」…`
+              : `请将当前会话绑定到该工作区唯一的项目「${folderLabel(sole.folder)}」。`
+            : '该工作区有多个项目，请选择一个项目，将当前会话绑定到该项目。'}</p>
+          {data.folders.length > 0 ? <ul className="dsh-wp-board-project-list dsh-wp-board-project-index" aria-label="绑定项目">
+            {data.folders.map(project => {
+              const name = folderLabel(project.folder)
+              return <li key={project.projectId ?? project.folder}>
+                <button type="button" disabled={busy} aria-label={`将当前会话绑定到 ${name}`} onClick={() => { void bindSessionTo(project) }}>
+                  <ProjectFolderIcon />
+                  <span className="dsh-wp-board-project-name" title={project.folder === WORKSPACE_ROOT_FOLDER ? project.path : project.folder}>{name}</span>
+                  <span className="dsh-wp-board-meta">绑定</span>
+                  {project.missing && <span className="dsh-wp-board-meta">目录待关联</span>}
+                </button>
+              </li>
+            })}
+          </ul> : <p className="dsh-wp-board-meta">工作区里暂时没有项目，请先登记项目文件夹。</p>}
+          {actionError && <p role="alert">{actionError}</p>}
+        </section>
+      </div>
+    </>
+  }
+  if (choosingMode) return <>
+    {renderSimpleHeader()}
+    <div className="dsh-wp-board-inner dsh-wp-board-project-body">
+      <h3>选择工作区项目模式</h3>
+      <ProjectModeButtons value={null} busy={busy} select={mode => void setup(workspace.path, { action: 'configure', mode })} />
+      {actionError && <p role="alert">{actionError}</p>}
+    </div>
+  </>
+  if (data && settings?.mode === 'multiple' && !current) return <>
+    {renderSimpleHeader()}
+    <div className="dsh-wp-board-inner dsh-wp-board-project-body">
+      <div className="dsh-wp-board-projects-heading dsh-wp-board-index-heading"><h3>项目</h3>{registerButton}</div>
+      {registerControl}
+      {data.folders.length > 0 ? <ul className="dsh-wp-board-project-list dsh-wp-board-project-index" aria-label="项目文件夹">
+        {data.folders.map(project => <li key={project.projectId ?? project.folder}>
+          <button type="button" disabled={busy} onClick={() => selectFolder(project.folder)}>
+            <ProjectFolderIcon /><span className="dsh-wp-board-project-name" title={project.folder}>{project.folder}</span>
+            {project.missing && <span className="dsh-wp-board-meta">目录待关联</span>}
+          </button>
+        </li>)}
+      </ul> : <p className="dsh-wp-board-meta">工作区里暂无项目文件夹</p>}
+      {actionError && <p role="alert">{actionError}</p>}
+    </div>
+  </>
+  if (!data || !current) return <>
+    {renderSimpleHeader()}
+    <div className="dsh-wp-board-empty" role={readError ? 'alert' : 'status'}>
+      {data && !readError && <IconWorkspaceTreeOutlineRegular size={24} />}
+      <p>{readError || (data ? '工作区里暂无项目文件夹' : '正在读取项目…')}</p>
+    </div>
+  </>
   const choices = mode === 'lead' ? current.members : (workspace.sessionIds ?? []).filter(id => !unavailable.has(id))
   const tasks = current.tasks.filter(task => !task.implicit)
   const counts = countTasks(tasks)
@@ -486,69 +685,111 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
       if (action === 'team') void change({ action: 'enable-team' })
     }} /> : <Button type="button" size="sm" variant="outline" disabled={busy || current.members.length === 0}
       onClick={event => configureLead(lead, event.currentTarget)}>设置主会话</Button>
-  return <div className={`dsh-wp-board-layout${settings?.mode === 'single' ? ' dsh-wp-board-single' : ''}`}>
-    {settings?.mode !== 'single' && <nav className="dsh-wp-board-projects" aria-label="项目文件夹">
-      <div className="dsh-wp-board-projects-heading"><h3>项目</h3>{registerButton}</div>
-      <div className="dsh-wp-board-project-picker">
-        <Select className="dsh-wp-board-select" listClassName="dsh-wp-board-options dsh-wp-board-project-options"
-          aria-label="切换项目" title={folderLabel(currentFolder)} value={currentFolder} disabled={busy}
-          onChange={(event: { target: { value: string } }) => selectFolder(event.target.value)}>
-          {data.folders.map(project => <option key={project.folder} value={project.folder} title={folderLabel(project.folder)}>{folderLabel(project.folder)}</option>)}
-        </Select>
-      </div>
-      {registerControl}
-      <ul ref={projectList} className="dsh-wp-board-project-list">
-        {data.folders.map(project => {
-          const projectCounts = project === current ? counts : countTasks(project.tasks)
-          const total = Object.values(projectCounts).reduce((sum, count) => sum + count, 0)
-          return <li key={project.projectId ?? project.folder}><button type="button" disabled={busy} aria-pressed={project.folder === currentFolder}
-            data-subdirectory={project.folder !== WORKSPACE_ROOT_FOLDER || undefined} onClick={() => selectFolder(project.folder)}
-            onMouseEnter={event => {
-              const box = event.currentTarget.querySelector<HTMLElement>('.dsh-wp-board-project-name')
-              const inner = box?.querySelector<HTMLElement>('.dsh-wp-board-project-name-text')
-              if (!box || !inner) return
-              const overflow = Math.ceil(inner.scrollWidth - box.clientWidth)
-              if (overflow > 2) {
-                inner.style.setProperty('--marquee-shift', `-${overflow}px`)
-                inner.style.setProperty('--marquee-duration', `${Math.max(2.4, overflow / 34).toFixed(2)}s`)
-                box.dataset.marquee = 'true'
-              }
-            }}
-            onMouseLeave={event => {
-              const box = event.currentTarget.querySelector<HTMLElement>('.dsh-wp-board-project-name')
-              if (box) delete box.dataset.marquee
-            }}>
-            <ProjectFolderIcon />
-            <span className="dsh-wp-board-project-label">
-              <span className="dsh-wp-board-project-name" title={project.folder === WORKSPACE_ROOT_FOLDER ? project.path : project.folder}>
-                <span className="dsh-wp-board-project-name-text">{folderLabel(project.folder)}</span>
+  const projectActions = settings?.mode !== 'single' && <>
+    {data.folders.length > 0 && <button type="button" className="dsh-wp-board-crumb-icon"
+      aria-label="全部项目进度" title="全部项目进度" aria-pressed={drawerOpen} disabled={busy}
+      onClick={() => {
+        setDrawerOpen(open => {
+          const next = !open
+          if (next) setRegisterOpen(false)
+          return next
+        })
+      }}>
+      <ProjectGridIcon />
+    </button>}
+    {registerButton}
+  </>
+  const projectMeta = <>{current.members.length} 个项目会话{leadMeta ? ` · ${leadMeta}` : ''}</>
+  return <>
+    <header className="dsh-wp-split-header dsh-wp-board-header">
+      <div className="dsh-wp-board-breadcrumb">
+        {workspaceSelect}
+        {settings?.mode !== 'single' && <>
+          <span className="dsh-wp-board-slash" aria-hidden="true">/</span>
+          <div ref={projectMenuRef} className="dsh-wp-board-crumb-project-wrap">
+            <button type="button" className="dsh-wp-board-crumb-project"
+              aria-label="切换项目" aria-haspopup="menu" aria-expanded={projectMenuOpen} disabled={busy}
+              onClick={() => {
+                setProjectMenuOpen(open => {
+                  const next = !open
+                  if (next) setRegisterOpen(false)
+                  return next
+                })
+              }}>
+              <IconFolderOpenOutlineRegular size={16} />
+              <span className="dsh-wp-board-project-name" title={current.folder === WORKSPACE_ROOT_FOLDER ? current.path : current.folder}>
+                {folderLabel(current.folder)}
               </span>
-              {project.missing && <span className="dsh-wp-board-meta">目录待关联</span>}
-              {projectCounts.review > 0 && <span className="dsh-wp-board-project-review dsh-wp-board-meta" data-task-state="review">{projectCounts.review} 项待验收</span>}
-            </span>
-            {total > 0 && <span className="dsh-wp-board-meta dsh-wp-board-ratio" aria-label={`已完成 ${projectCounts.done} 项，共 ${total} 项`}>
-              {projectCounts.done}/{total}
-            </span>}
-          </button></li>
-        })}
-      </ul>
-    </nav>}
-    <div className="dsh-wp-board-content">
-      <div className="dsh-wp-board-project-header">
-        <div className="dsh-wp-board-inner dsh-wp-board-project-intro">
-          <div className="dsh-wp-board-project-identity">
-            <ProjectFolderIcon size={24} />
-            <div><h3>{settings?.mode === 'single' ? workspace.title : folderLabel(current.folder)}</h3><p>{current.members.length} 个项目会话{leadMeta ? ` · ${leadMeta}` : ''}</p></div>
+              {counts.review > 0 && <span className="dsh-wp-board-crumb-dot" data-task-state="review" title={`${counts.review} 项待验收`} />}
+              <ChevronDownIcon />
+            </button>
+            {projectMenuOpen && <div className="dsh-wp-board-project-menu" role="menu" aria-label="项目文件夹">
+              <ul ref={projectList} className="dsh-wp-board-project-list">
+                {data.folders.map(project => {
+                  const projectCounts = project === current ? counts : countTasks(project.tasks)
+                  const total = Object.values(projectCounts).reduce((sum, count) => sum + count, 0)
+                  return <li key={project.projectId ?? project.folder}><button type="button" disabled={busy} aria-pressed={project.folder === currentFolder}
+                    data-subdirectory={project.folder !== WORKSPACE_ROOT_FOLDER || undefined} onClick={() => selectFolder(project.folder)}>
+                    <ProjectFolderIcon size={14} />
+                    <span className="dsh-wp-board-project-label">
+                      <span className="dsh-wp-board-project-name" title={project.folder === WORKSPACE_ROOT_FOLDER ? project.path : project.folder}>
+                        <span className="dsh-wp-board-project-name-text">{folderLabel(project.folder)}</span>
+                      </span>
+                      {project.missing && <span className="dsh-wp-board-meta">目录待关联</span>}
+                      {projectCounts.review > 0 && <span className="dsh-wp-board-project-review dsh-wp-board-meta" data-task-state="review">{projectCounts.review} 项待验收</span>}
+                    </span>
+                    {total > 0 && <span className="dsh-wp-board-meta dsh-wp-board-ratio" aria-label={`已完成 ${projectCounts.done} 项，共 ${total} 项`}>
+                      {projectCounts.done}/{total}
+                    </span>}
+                  </button></li>
+                })}
+              </ul>
+            </div>}
           </div>
-          <div className="dsh-wp-board-actions">
-            {current.missing ? <Button type="button" variant="outline" disabled={busy} onClick={event => {
-              setMember(''); openForm('reattach', event.currentTarget)
-            }}>重新关联目录</Button> : page === 'command' && <>{splitButton}{newSession}</>}
-          </div>
-        </div>
-        {!current.missing && <ProjectPageTabs page={page} busy={busy} onChange={changePage} />}
+        </>}
       </div>
+      <div className="dsh-wp-board-header-actions">
+        {projectActions}
+        {current.missing && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={event => {
+          setMember(''); openForm('reattach', event.currentTarget)
+        }}>重新关联目录</Button>}
+        {workspaceMore}
+      </div>
+    </header>
+    {drawerOpen && settings?.mode !== 'single' && <section className="dsh-wp-board-project-drawer" aria-label="全部项目进度">
+      {data.folders.map(project => {
+        const projectCounts = project === current ? counts : countTasks(project.tasks)
+        const total = Object.values(projectCounts).reduce((sum, count) => sum + count, 0)
+        return <button key={project.projectId ?? project.folder} type="button" className="dsh-wp-board-drawer-card"
+          disabled={busy} aria-pressed={project.folder === currentFolder} onClick={() => selectFolder(project.folder)}>
+          <div className="dsh-wp-board-drawer-head">
+            <span className="dsh-wp-board-drawer-title">
+              <ProjectFolderIcon size={14} />
+              <span className="dsh-wp-board-project-name" title={project.folder === WORKSPACE_ROOT_FOLDER ? project.path : project.folder}>
+                {folderLabel(project.folder)}
+              </span>
+            </span>
+            {total > 0 && <span className="dsh-wp-board-meta dsh-wp-board-ratio">{projectCounts.done}/{total}</span>}
+          </div>
+          <span className={projectCounts.review > 0 ? 'dsh-wp-board-project-review dsh-wp-board-meta' : 'dsh-wp-board-meta'}
+            data-task-state={projectCounts.review > 0 ? 'review' : undefined}>
+            {project.missing ? '目录待关联' : projectCounts.review > 0 ? `${projectCounts.review} 项待验收` : `${project.members.length} 个会话`}
+          </span>
+        </button>
+      })}
+    </section>}
+    {canRegister && registerOpen && <div className="dsh-wp-board-register-bar">{registerControl}</div>}
+    <div className="dsh-wp-board-content">
+      {!current.missing && <div className="dsh-wp-board-project-header dsh-wp-board-tabs-bar">
+        <div className="dsh-wp-board-inner dsh-wp-board-tabs-inner">
+          <ProjectPageTabs page={page} busy={busy} onChange={changePage} />
+        </div>
+      </div>}
       <div className="dsh-wp-board-inner dsh-wp-board-project-body">
+        {!current.missing && page === 'command' && <div className="dsh-wp-board-command-tools">
+          <span className="dsh-wp-board-meta">{projectMeta}</span>
+          <div className="dsh-wp-board-actions">{splitButton}{newSession}</div>
+        </div>}
         {notice && <p role="alert" className="dsh-wp-board-notice">{notice}</p>}
         {statusMessage && <p role="status" className="dsh-wp-board-meta">{statusMessage}</p>}
         {locatingTarget && !requestedProject && <p role="status" className="dsh-wp-board-meta">找不到该文件夹对应的项目，已显示列表中的第一个项目。</p>}
@@ -705,7 +946,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath }: {
         </Block>} />}
       </div>
     </div>
-  </div>
+  </>
 }
 
 export function mountProjectBoard(slots: ClientSlotsService, layout: SplitLayout, services: Services) {
@@ -722,13 +963,13 @@ export function mountProjectBoard(slots: ClientSlotsService, layout: SplitLayout
     consume(target) { if (request === target) publish(undefined) },
   }
   const main = slots.inject('main', () => slots.register({ name: 'main', key: panel },
-    () => guarded('工作区总览', <ProjectBoard services={services} navigation={navigation} />)))
+    () => guarded('工作区总览', <ProjectBoard services={services} navigation={navigation} variant="panel" />)))
   const nav = slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: panel, order: 30, label: () => '工作区总览' } satisfies ClientSlotRegistration,
     OverviewIcon))
   // 「工作区」作为主会话区域的左侧标签页（与对话/轨迹/上下文/编队同一行），
   // 选中时直接在主区域渲染同一块总览，不往右侧会话头部塞图标。
-  const workspaceView = mountWorkspaceView(slots, () =>
-    guarded('工作区', <ProjectBoard services={services} navigation={navigation} />))
+  const workspaceView = mountWorkspaceView(slots, props =>
+    guarded('工作区', <ProjectBoard services={services} navigation={navigation} variant="embedded" sessionId={props?.sessionId} />))
   return {
     show(workspaceId: string, path: string): void {
       services.cancelPreview?.()

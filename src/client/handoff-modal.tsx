@@ -89,8 +89,10 @@ export function HandoffModal({ api, workspaceId, folder, path, source, handoff, 
   }
   return <form className="dsh-wp-handoff-modal" aria-label="交接会话" aria-busy={busy || undefined}
     onSubmit={event => { event.preventDefault(); void submit() }}>
-    <h3 className="dsh-wp-handoff-title">交接会话</h3>
-    <p className="dsh-wp-handoff-note">把「{source.title}」的核心内容整理成交接纪要，交给同项目的新会话继续。</p>
+    <div className="dsh-wp-handoff-head">
+      <h3 className="dsh-wp-handoff-title">交接会话</h3>
+      <p className="dsh-wp-handoff-note">把「{source.title}」的核心内容整理成交接纪要，交给同项目的新会话继续。</p>
+    </div>
     <div className="dsh-wp-handoff-field">新会话标题
       <input ref={titleField} type="text" aria-label="新会话标题" value={title} maxLength={120} disabled={busy}
         placeholder="交接 · 原会话标题" onChange={event => setTitle(event.target.value)} />
@@ -110,10 +112,12 @@ export function HandoffModal({ api, workspaceId, folder, path, source, handoff, 
       <textarea aria-label="补充说明" rows={3} value={note} disabled={busy}
         placeholder="可选：交接重点、下一步要求" onChange={event => setNote(event.target.value)} />
     </div>
-    <label className="dsh-wp-board-check"><input type="checkbox" checked={saveFile} disabled={busy}
-      onChange={event => setSaveFile(event.target.checked)} />同时保存交接纪要到 Agents/过程稿/</label>
-    <label className="dsh-wp-board-check"><input type="checkbox" checked={autoSend} disabled={busy}
-      onChange={event => setAutoSend(event.target.checked)} />创建后立即发送（否则预填草稿）</label>
+    <div className="dsh-wp-handoff-options">
+      <label className="dsh-wp-handoff-check"><input type="checkbox" checked={saveFile} disabled={busy}
+        onChange={event => setSaveFile(event.target.checked)} />同时保存交接纪要到 Agents/过程稿/</label>
+      <label className="dsh-wp-handoff-check"><input type="checkbox" checked={autoSend} disabled={busy}
+        onChange={event => setAutoSend(event.target.checked)} />创建后立即发送（否则预填草稿）</label>
+    </div>
     {error !== undefined && <p role="alert" className="dsh-wp-handoff-error">{error}</p>}
     <div className="dsh-wp-board-actions dsh-wp-handoff-actions">
       <Button type="button" variant="ghost" disabled={busy} onClick={close}>取消</Button>
