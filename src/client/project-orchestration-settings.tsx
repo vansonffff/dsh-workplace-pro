@@ -261,7 +261,7 @@ function PolicyForm({ project, api, workspaceId, models, saving, setSaving }: {
         <div className="dsh-wp-settings-row">
           <div className="dsh-wp-settings-row-copy">
             <span className="dsh-wp-settings-row-label">派发前确认</span>
-            <span className="dsh-wp-settings-row-desc">拆解任务后等待你确认再创建新会话或子代理。</span>
+            <span className="dsh-wp-settings-row-desc">主会话通过工具或协议发起交办、派遣子代理时，由宿主逐次确认。</span>
           </div>
           <SwitchControl checked={confirmBeforeDispatch} disabled={saving} label="派发前确认"
             onChange={next => { setConfirmBeforeDispatch(next); markDirty() }} />

@@ -83,3 +83,10 @@ test('a dispatch error reaches the model unchanged', async () => {
     (error) => error.code === 'boom' && error.message === 'dispatch exploded',
   );
 });
+
+test('external Codex receipts never promise follow-up input', () => {
+  const { definition } = makeTool();
+  const [block] = definition.output.render({}, { name: '检查', backend: 'codex', routeLabel: 'Codex', subagentId: 'external-1' });
+  assert.match(block.text, /一次性/);
+  assert.doesNotMatch(block.text, /send_message/);
+});

@@ -679,6 +679,7 @@ export class SubagentDispatcher {
 
     return {
       childId,
+      ...(run.name ? { activationName: run.name } : {}),
       status: 'started',
       startedAt,
       ...(teamAssignment === undefined ? {} : { teamAssignment }),

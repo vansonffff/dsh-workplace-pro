@@ -20,12 +20,12 @@ type LaunchRequest = {
     runId?: string;
     /** 前置任务键（`task_key` 或 `launch:<task_key>`）：全部 done 且放行后才派发。 */
     dependsOn?: string[];
-    /** 派发时是否设法律决策门（落库为 `decisionGate: { required, status: 'pending' }`）。 */
+    /** 派发时是否设人工批准（落库为 `decisionGate: { required, status: 'pending' }`）。 */
     decisionGate?: boolean;
     /** 验收标准：随完工回执一并送回主会话。 */
     acceptanceCriteria?: string;
 };
-/** 只有项目路径、没有会话身份的调用方（律师在工作台代答）。 */
+/** 只有项目路径、没有会话身份的调用方（用户在工作台代答）。 */
 export interface ProjectScope {
     workspaceId: string;
     folder: string;
@@ -41,7 +41,7 @@ export interface ProjectAskResult {
     woken: boolean;
     message: string;
 }
-/** 主会话（或律师）答复子会话提问的结果。 */
+/** 主会话（或用户）答复子会话提问的结果。 */
 export interface ProjectReplyResult {
     taskId: string;
     taskKey: string;
@@ -253,7 +253,7 @@ export declare class ProjectBoardHost {
     /**
      * 答复子会话的提问：清空待答复、唤醒子会话继续执行。
      *
-     * 调用方可以是主会话（Agent）、某个会话 id，或项目作用域（律师在工作台代答）；
+     * 调用方可以是主会话（Agent）、某个会话 id，或项目作用域（用户在工作台代答）；
      * 只有主会话与项目作用域能答复，独立任务会话不能代自己答复。
      * @param actor - 答复方。
      * @param input - 目标任务、可选 askId（幂等校验）与答复正文。
@@ -279,7 +279,10 @@ export declare class ProjectBoardHost {
         message: string;
         expectedArtifacts?: string[];
         runId?: string;
-    }, signal?: AbortSignal): Promise<ProjectSendResult>;
+    }, signal?: AbortSignal, revisionRequest?: ProjectScope & {
+        revision: number;
+        note: string;
+    }): Promise<ProjectSendResult>;
     /**
      * 读取一条编排状态快照：任务、待答复问题与最近往来日志。
      * @param sessionId - 任意项目会话（主会话看整个项目，子会话看自己所在项目）。
@@ -289,7 +292,7 @@ export declare class ProjectBoardHost {
     /**
      * 答复时定位目标任务。
      *
-     * 项目作用域（律师在工作台代答）按传入的 workspaceId + folder 定位；其余调用方必须是
+     * 项目作用域（用户在工作台代答）按传入的 workspaceId + folder 定位；其余调用方必须是
      * 项目主会话 —— 独立任务会话不能答复自己的提问（它只能向主会话提问）。
      */
     private replyTarget;

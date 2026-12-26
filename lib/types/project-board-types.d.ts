@@ -64,7 +64,7 @@ export interface ProjectTask {
     runId?: string;
     /** 最近一次派发/追问/答复日志的 id（见 `ProjectDispatchLog`）。 */
     lastDispatchId?: string;
-    /** 子会话正在等待主会话（或律师）答复的问题；有值即表示任务处于 `waiting`。 */
+    /** 子会话正在等待主会话（或用户）答复的问题；有值即表示任务处于 `waiting`。 */
     pendingQuestion?: {
         id: string;
         text: string;
@@ -75,7 +75,7 @@ export interface ProjectTask {
     failureCount?: number;
     /** 前置任务键（`task_key` 或 `launch:<task_key>`）：全部 done 且放行后才派发。 */
     dependsOn?: string[];
-    /** 法律决策门：需人工批准后才能放行下游，rejected 时退回修改。 */
+    /** 人工确认：需人工批准后才能放行下游，rejected 时退回修改。 */
     decisionGate?: {
         required: boolean;
         status: 'pending' | 'approved' | 'rejected';
@@ -227,11 +227,13 @@ export type ProjectBoardChange = ({
 } | {
     action: 'approve-gate';
     id: string;
+    revision: number;
     note?: string;
 } | {
     action: 'reject-gate';
     id: string;
-    note?: string;
+    revision: number;
+    note: string;
 } | {
     action: 'cancel-task';
     id: string;

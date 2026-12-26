@@ -286,6 +286,18 @@ describe('双向通信总线（宿主侧）', () => {
     expect(logs().filter(log => log.kind === 'reply')).toHaveLength(1)
   })
 
+  it('CLI 交办只接受一次性授权，拒绝和取消都不建会话', async () => {
+    await designate()
+    const request = vi.fn().mockResolvedValueOnce('rejected').mockResolvedValueOnce('cancelled').mockResolvedValueOnce('allowed-once')
+    services.approval = { request }
+    for (let index = 0; index < 3; index++) {
+      await begin('lead')
+      await end('lead', block({ action: 'delegate', task_key: 'confirm-task', title: '校对', task: '核对说明文档中的链接' }))
+      expect(prompts).toHaveLength(index === 2 ? 1 : 0)
+    }
+    expect(request).toHaveBeenCalledTimes(3)
+  })
+
   it('子会话越权发 delegate / reply 被拒，任务状态不受影响', async () => {
     await designate()
     await dispatch('guard-task')

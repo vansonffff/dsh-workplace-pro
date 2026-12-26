@@ -168,8 +168,8 @@ describe('项目主会话编排', () => {
     expect(await invoke(leadCommand, '', agents.get('child'))).toMatchObject({ kind: 'error', text: expect.stringContaining('项目主会话') })
     expect(await invoke(leadCommand)).toMatchObject({ kind: 'success' })
     expect(send).not.toHaveBeenCalled()
-    expect(board.leadPrompt('lead')).toContain('必须等待用户明确确认')
-    expect(board.leadPrompt('lead')).toContain('直接派发')
+    expect(board.leadPrompt('lead')).toContain('宿主逐次确认')
+    expect(board.leadPrompt('lead')).toContain('不为简单修改另开会话')
     expect(board.leadPrompt('child')).toBe('')
     await board.change('workspace', root, { action: 'configure-orchestration', confirmBeforeDispatch: false,
       defaultRoutes: { quickReview: { provider: 'workbuddy-runtime', model: 'review' } } })

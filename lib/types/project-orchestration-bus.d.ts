@@ -6,7 +6,7 @@
  * 面：Markdown 代码块。任何一端在回复末尾写一个语言标记为 `dsh-orch` 的块，
  * 宿主在 `turn/end` 解析它，把动作交给 `ProjectBoardHost` 执行：
  *
- * - `ask`：子会话向主会话提问（主会话被唤醒，可答复或转请律师确认）；
+ * - `ask`：子会话向主会话提问（主会话被唤醒，可答复或转请用户确认）；
  * - `reply`：主会话答复子会话的提问（子会话被唤醒并继续执行）；
  * - `delegate`：主会话新开一个独立项目会话；
  * - `send`：主会话向已有独立会话原地追加指令。
@@ -73,7 +73,7 @@ export declare function askContext(task: ProjectTask, question: string, options?
 /**
  * 主会话答复后交给子会话的唤醒上下文。
  * @param task - 提问任务。
- * @param answer - 主会话（或律师）的答复。
+ * @param answer - 主会话（或用户）的答复。
  */
 export declare function replyContext(task: ProjectTask, answer: string): string;
 /**

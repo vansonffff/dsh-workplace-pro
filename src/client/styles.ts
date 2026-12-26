@@ -2363,7 +2363,7 @@ button.dsh-wp-work-entry:hover .dsh-wp-work-entry-name { text-decoration: underl
   background: var(--dsw-alias-bg-layer-2, #f2f3f5);
   border-color: transparent;
 }
-/* 编排批次徽标：等宽、低调，只做「这几笔是同一回合」的肉眼锚点。 */
+/* 交付版本沿用原批次徽标，批次号移至任务类型提示。 */
 .dsh-wp-run-badge {
   flex: none;
   font-size: 11px;

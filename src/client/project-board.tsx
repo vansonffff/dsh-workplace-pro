@@ -913,7 +913,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
             const runtime = status?.pendingInteraction !== undefined ? '待处理' : status?.running ? '运行中' : undefined
             const launch = task.child && openChild ? () => openChild(task.child!) : id && current.members.includes(id) ? () => openSession(id) : undefined
             const taskStates = task.source === 'team' ? states.filter(item => item.id === 'review' || item.id === 'done') : states
-            const canChange = task.source !== 'team' || task.state === 'review' || task.state === 'done'
+            const canChange = !task.decisionGate?.required && (task.source !== 'team' || task.state === 'review' || task.state === 'done')
             return <tr key={taskKey(task)}><td>
               {launch ? <button className="dsh-wp-board-task" type="button" onClick={() => { try { launch() } catch (error) { setActionError(errorMessage(error)) } }}>{name}</button>
                 : <span className="dsh-wp-board-task-name">{name}</span>}

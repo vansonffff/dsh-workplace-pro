@@ -93,7 +93,9 @@ export function registerAgentCommand(ctx, { getDispatcher }) {
           kind: 'success',
           text:
             `【${outcome.subagent.name}】(${route}) 已派遣，子代理 id：${outcome.childId}。\n\n`
-            + '它会在有结果时用 send_message 把结果发回来；需要追加要求或继续它，让助理用 send_message 发给这个 id。',
+            + (outcome.subagent.backend === 'codex'
+              ? '本次是一次性外部任务，结果由宿主回传。需要持续办理时请使用独立项目会话。'
+              : `结果由宿主回传。追加要求可用 send_message 发给 ${outcome.activationName ?? outcome.childId}。`),
         };
       } catch (error) {
         // The brief check's message is written for the delegating model, which is

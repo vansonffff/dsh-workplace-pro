@@ -14,6 +14,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
+import { registerProjectBoardTools } from '../src/project-board-tools.ts'
 import { ProjectBoardHost } from '../src/project-board-host.ts'
 import { closeDirsDb, readProjectWork } from '../src/dirs-config.ts'
 import { readDispatchLogs } from '../src/project-orchestration-bus.ts'
@@ -108,7 +109,7 @@ describe('任务 DAG 可靠性（Phase 3）', () => {
   }
 
   /** 主会话交办一笔任务（未指定目标会话时由宿主新建独立会话）。 */
-  function dispatch(key: string, overrides: { dependsOn?: string[]; decisionGate?: boolean } = {}) {
+  function dispatch(key: string, overrides: { dependsOn?: string[]; decisionGate?: boolean; acceptanceCriteria?: string; runId?: string } = {}) {
     return board.delegateWithRoute(lead(), {
       id: key, title: `任务 ${key}`, brief: `完成 ${key} 的核对并写出结论。`, ...overrides,
     }, new AbortController().signal)
@@ -183,7 +184,7 @@ describe('任务 DAG 可靠性（Phase 3）', () => {
     expect(record('dag-gate-down-01')?.state).toBe('blocked')
     expect(prompts).toHaveLength(sent)
 
-    await board.change('workspace', root, { action: 'approve-gate', id: 'launch:dag-gate-up-01', note: '租金口径已确认' })
+    await board.change('workspace', root, { action: 'approve-gate', revision: 1, id: 'launch:dag-gate-up-01', note: '租金口径已确认' })
     expect(record('dag-gate-up-01')).toMatchObject({
       state: 'done', decisionGate: { required: true, status: 'approved', note: '租金口径已确认' },
     })
@@ -197,12 +198,99 @@ describe('任务 DAG 可靠性（Phase 3）', () => {
     await begin(second.sessionId, promptIds.get(second.sessionId)!)
     await end(second.sessionId, '核验完成，等决策门。')
     expect(record('dag-gate-up-02')?.state).toBe('review')
-    await board.change('workspace', root, { action: 'reject-gate', id: 'launch:dag-gate-up-02', note: '口径需重核' })
+    await board.change('workspace', root, { action: 'reject-gate', revision: 1, id: 'launch:dag-gate-up-02', note: '口径需重核' })
     expect(record('dag-gate-up-02')).toMatchObject({
-      state: 'review', decisionGate: { required: true, status: 'rejected', note: '口径需重核' },
+      state: 'active', decisionGate: { required: true, status: 'pending', note: '口径需重核' },
     })
     await settle()
     expect(record('dag-gate-down-02')?.state).toBe('blocked')
+  })
+
+  it('版本确认：不能预批、普通通过或沿用旧批准，退回只投递一次', async () => {
+    await designate()
+    const key = 'review-v-test'
+    const id = 'launch:' + key
+    const up = await dispatch(key, { decisionGate: true })
+    const approve = (revision: number) => board.change('workspace', root, { action: 'approve-gate', id, revision })
+    const reject = () => board.change('workspace', root, { action: 'reject-gate', id, revision: 2, note: '请补充来源' })
+    const deliver = async (text: string) => {
+      await begin(up.sessionId, promptIds.get(up.sessionId)!)
+      await end(up.sessionId, text)
+    }
+    await expect(approve(0)).rejects.toMatchObject({ code: 'conflict' })
+    await deliver('第一版')
+    await expect(board.change('workspace', root, { action: 'state', id, state: 'done' })).rejects.toMatchObject({ code: 'conflict' })
+    await approve(1)
+    await board.sendToTask(lead(), { taskKey: key, message: '核对新材料' })
+    await deliver('第二版')
+    expect(record(key)).toMatchObject({ revision: 2, state: 'review', decisionGate: { status: 'pending' } })
+    await expect(approve(1)).rejects.toMatchObject({ code: 'conflict' })
+    const returned = await Promise.allSettled([reject(), reject()])
+    expect(returned.filter(row => row.status === 'fulfilled')).toHaveLength(1)
+    expect(prompts).toHaveLength(3)
+    expect(prompts.at(-1)).toMatchObject({ sessionId: up.sessionId, text: expect.stringContaining('请补充来源') })
+    await deliver('第三版')
+    await expect(approve(2)).rejects.toMatchObject({ code: 'conflict' })
+    await approve(3)
+    expect(record(key)?.state).toBe('done')
+  })
+
+  it('关闭通知仍可验收，退回投递失败保留原版，之后可重试', async () => {
+    await designate()
+    await board.change('workspace', root, { action: 'configure-orchestration', autoCallback: false })
+    const key = 'review-no-notify'
+    const up = await dispatch(key, { decisionGate: true })
+    await begin(up.sessionId, promptIds.get(up.sessionId)!)
+    await end(up.sessionId, '可验收')
+    expect(lead().steer).not.toHaveBeenCalled()
+    const decision = { action: 'reject-gate', id: 'launch:' + key, revision: 1, note: '补充附件' }
+    vi.spyOn(services.sessionController as { prompt(): Promise<void> }, 'prompt').mockRejectedValueOnce(new Error('不可用'))
+    await expect(board.change('workspace', root, decision)).rejects.toThrow('不可用')
+    expect(record(key)).toMatchObject({ state: 'review', revision: 1, callbackSummary: '可验收' })
+    await board.change('workspace', root, decision)
+    expect(record(key)?.state).toBe('active')
+    expect(prompts).toHaveLength(2)
+  })
+
+  it('交办键相同则复用原批次，改变审批、依赖或验收条件均拒绝', async () => {
+    await designate()
+    const key = 'stable-test-key'
+    await dispatch(key, { runId: 'first' })
+    for (const change of [{ decisionGate: true }, { dependsOn: ['other-key'] }, { acceptanceCriteria: '附来源' }]) {
+      await expect(dispatch(key, change)).rejects.toMatchObject({ code: 'conflict' })
+    }
+    expect((await dispatch(key, { runId: 'second' })).runId).toBe('first')
+    expect(logs().filter(row => row.kind === 'delegate')).toHaveLength(1)
+    expect(prompts).toHaveLength(1)
+  })
+
+  it('主会话派发走原生确认，严格角色同时限制三种外部工具', async () => {
+    await designate()
+    let check!: (exec: any) => string | undefined
+    let before!: (exec: any, next: () => Promise<any>) => Promise<any>
+    const tools = { register: () => () => {}, guard(fn: typeof check) { check = fn; return () => {} } }
+    services.tools = tools
+    const stop = registerProjectBoardTools({
+      tools, workspaceRegistry: registry,
+      on(event: string, fn: typeof before) { expect(event).toBe('tools/pre-execute'); before = fn; return () => {} },
+    } as unknown as Context, board)
+    const allow = async () => ({ kind: 'allow' })
+    for (const name of ['workspace_project_delegate', 'workspace_subagent', 'subagent', 'subagent_fork', 'subagent_codex', 'subagent_workbuddy', 'subagent_agy']) {
+      const exec = { agent: lead(), name, arguments: { description: '核对标题' } }
+      expect(check(exec)).toBeTruthy()
+      expect((await before(exec, allow)).kind).toBe('ask')
+      expect(check(exec)).toBeUndefined()
+      expect((await before(exec, async () => ({ kind: 'deny', reason: 'policy' }))).kind).toBe('deny')
+    }
+    await board.change('workspace', root, { action: 'configure-orchestration', confirmBeforeDispatch: false })
+    expect((await before({ agent: lead(), name: 'subagent' }, allow)).kind).toBe('allow')
+    await board.change('workspace', root, { action: 'lead', sessionId: 'lead', strictRoles: true })
+    for (const name of ['subagent', 'subagent_fork', 'subagent_codex', 'subagent_workbuddy', 'subagent_agy']) {
+      expect(check({ agent: lead(), name })).toBeTruthy()
+    }
+    expect(check({ agent: lead(), name: 'workspace_subagent' })).toBeUndefined()
+    expect(check({ agent: lead(), name: 'read' })).toBeUndefined()
+    stop()
   })
 
   it('maxConcurrency：上限 1 时第 2 个任务排队 blocked，第 1 个完成后自动出队', async () => {

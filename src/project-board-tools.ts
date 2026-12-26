@@ -1,11 +1,21 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { findProjectLead } from './dirs-config.ts'
+import { findProjectLead, readProjectOrchestration } from './dirs-config.ts'
 import type { ProjectBoardHost } from './project-board-host.ts'
 import { assessDelegationBrief } from './profile/delegation-brief.js'
 
-const freeDelegation = new Set(['subagent', 'subagent_fork', 'spawn_teammate', 'workflow'])
+const freeDelegation = new Set(['subagent', 'subagent_fork', 'spawn_teammate', 'workflow',
+  'subagent_agy', 'subagent_codex', 'subagent_workbuddy'])
+const dispatchTools = new Set([...freeDelegation, 'workspace_subagent', 'workspace_project_delegate'])
+
+function dispatchPolicy(ctx: Context, id: string, name: string) {
+  if (!dispatchTools.has(name)) return
+  const lead = findProjectLead(id)
+  if (!lead || !ctx.workspaceRegistry.list().some(w => w.id === lead.workspaceId && w.sessionIds?.includes(id))) return
+  if (lead.strictRoles && freeDelegation.has(name)) return 'restricted'
+  if (readProjectOrchestration(lead.workspaceId, lead.folder).confirmBeforeDispatch) return 'confirm'
+}
 
 /** 双向通信工具都要求调用方是某个项目会话；没有会话身份时直接拒绝。 */
 function callingAgent(exec: { agent?: Agent }, where: string): Agent {
@@ -16,7 +26,7 @@ function callingAgent(exec: { agent?: Agent }, where: string): Agent {
 export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost): () => void {
   const unregister = ctx.tools.register(defineTool({
     name: 'workspace_project_delegate',
-    description: 'Primary task-delegation tool for a designated project lead (especially in /lead mode). Creates an independent persistent DSH conversation in this project (or continues an existing project conversation via session_id), directly switches that conversation to the requested Runtime/provider and model (supports exact provider IDs such as codex-runtime, agy-runtime, workbuddy-runtime or aliases codex, agy, workbuddy; omits model to use that provider\'s default model), sends its task, and automatically reports results and produced files back to this lead session when done. Always pass provider when the user requests a specific runtime/model; never omit provider and tell the new session in prose to call codex/agy CLI or subagents. Reuse task_key verbatim when retrying the same request. Pass depends_on to make this task wait for prerequisite tasks, decision_gate when a lawyer must approve before downstream tasks run, and acceptance_criteria to have the criteria echoed back with the receipt.',
+    description: 'Primary task-delegation tool for a designated project lead (especially in /lead mode). Creates an independent persistent DSH conversation in this project (or continues an existing project conversation via session_id), directly switches that conversation to the requested Runtime/provider and model (supports exact provider IDs such as codex-runtime, agy-runtime, workbuddy-runtime or aliases codex, agy, workbuddy; omits model to use that provider\'s default model), sends its task, and automatically reports results and produced files back to this lead session when done. Always pass provider when the user requests a specific runtime/model; never omit provider and tell the new session in prose to call codex/agy CLI or subagents. Reuse task_key verbatim when retrying the same request. Pass depends_on to make this task wait for prerequisite tasks, decision_gate when the user must approve before downstream tasks run, and acceptance_criteria to have the criteria echoed back with the receipt.',
     parameters: {
       task_key: { type: 'string', required: true, description: 'A stable ASCII request key of 8–100 letters, digits, underscores or hyphens.' },
       title: { type: 'string', required: true, description: 'Title of the new project task and conversation.' },
@@ -28,7 +38,7 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
       session_id: { type: 'string', description: 'Optional Session id of another ordinary conversation already bound to this project. Omit to create a fresh conversation. When no provider is supplied, retain its current model.' },
       run_id: { type: 'string', description: 'Optional orchestration run/batch id.' },
       depends_on: { type: 'array', items: { type: 'string' }, description: 'Optional prerequisite task keys (task_key, launch:<task_key> or session:<id>). The task is queued as blocked until every prerequisite is done and its decision gate (if any) is approved.' },
-      decision_gate: { type: 'boolean', description: 'Mark this task as requiring lawyer approval before downstream tasks are released. The task stays in review after it reports back until the gate is approved.' },
+      decision_gate: { type: 'boolean', description: 'Mark this task as requiring user approval before downstream tasks are released. The task stays in review after it reports back until the gate is approved.' },
       acceptance_criteria: { type: 'string', description: 'Acceptance criteria, echoed back together with the completion receipt so the lead can check the result item by item.' },
     },
     output: {
@@ -277,15 +287,31 @@ export function registerProjectBoardTools(ctx: Context, board: ProjectBoardHost)
     },
   }))
 
-  const unguard = ctx.tools.guard?.(execution => {
-    if (!execution.agent || !freeDelegation.has(execution.name)) return undefined
-    const id = execution.agent.session.id
-    const lead = findProjectLead(id)
-    return lead?.strictRoles === true && ctx.workspaceRegistry.list().some(workspace => workspace.id === lead.workspaceId && workspace.sessionIds?.includes(id))
-      ? '此项目主会话只可通过 workspace_subagent 选择已启用的工作区角色，再使用官方 Team 工具分派任务。'
-      : undefined
+  // 宿主按 pre-execute → 原生确认 → guard 顺序处理；不覆盖其他策略的拒绝。
+  const pendingApproval = new WeakSet<object>()
+  const off = ctx.on('tools/pre-execute', async (exec, next) => {
+    const decision = await next()
+    if (!exec.agent || !dispatchTools.has(exec.name)) return decision
+    const policy = dispatchPolicy(ctx, exec.agent.session.id, exec.name)
+    if (decision.kind === 'deny' || decision.kind === 'cancel') return decision
+    if (policy === 'restricted') return { kind: 'deny' as const, reason: '项目仅允许通过 workspace_subagent 派遣已授权的角色。' }
+    if (policy !== 'confirm') return decision
+    pendingApproval.add(exec)
+    if (decision.kind === 'ask') return decision
+    const args = exec.arguments as { [key: string]: unknown } | undefined
+    const brief = [args?.provider, args?.model, args?.agent, args?.title, args?.description, args?.task ?? args?.prompt]
+      .filter(value => typeof value === 'string').join(' · ').slice(0, 500)
+    return { kind: 'ask' as const, reason: `确认本次派发（${exec.name}）？${brief}` }
+  }, { prepend: true })
+  const unguard = ctx.tools.guard?.(exec => {
+    if (!exec.agent || !dispatchTools.has(exec.name)) return
+    const policy = dispatchPolicy(ctx, exec.agent.session.id, exec.name)
+    if (policy === 'restricted') return '项目仅允许通过 workspace_subagent 派遣已授权的角色。'
+    if (policy === 'confirm' && !pendingApproval.delete(exec)) return '派发未经过确认流程，请重新发起。'
+    return undefined
   })
   return () => {
+    off()
     unguard?.()
     unregister()
     unregisterSend()

@@ -62,13 +62,13 @@ export interface ProjectTask {
   runId?: string
   /** 最近一次派发/追问/答复日志的 id（见 `ProjectDispatchLog`）。 */
   lastDispatchId?: string
-  /** 子会话正在等待主会话（或律师）答复的问题；有值即表示任务处于 `waiting`。 */
+  /** 子会话正在等待主会话（或用户）答复的问题；有值即表示任务处于 `waiting`。 */
   pendingQuestion?: { id: string; text: string; options?: string[]; askedAt: string }
   /** 该任务连续失败（派发失败或独立会话异常结束）的次数。 */
   failureCount?: number
   /** 前置任务键（`task_key` 或 `launch:<task_key>`）：全部 done 且放行后才派发。 */
   dependsOn?: string[]
-  /** 法律决策门：需人工批准后才能放行下游，rejected 时退回修改。 */
+  /** 人工确认：需人工批准后才能放行下游，rejected 时退回修改。 */
   decisionGate?: { required: boolean; status: 'pending' | 'approved' | 'rejected'; note?: string }
   /** 验收标准：随完工回执一并送回主会话，便于逐项验收。 */
   acceptanceCriteria?: string
@@ -181,8 +181,8 @@ export type ProjectBoardChange =
   | { action: 'save-task'; id: string; title: string; dueDate?: string; sessionId?: string }
   | { action: 'set-task-due'; id: string; dueDate?: string }
   | { action: 'start-task'; id: string }
-  | { action: 'approve-gate'; id: string; note?: string }
-  | { action: 'reject-gate'; id: string; note?: string }
+  | { action: 'approve-gate'; id: string; revision: number; note?: string }
+  | { action: 'reject-gate'; id: string; revision: number; note: string }
   | { action: 'cancel-task'; id: string }
   | { action: 'resume-task'; id: string; note?: string }
   | { action: 'save-event'; id: string; title: string; date: string; time?: string; kind: ProjectCalendarEvent['kind']; basis?: string }

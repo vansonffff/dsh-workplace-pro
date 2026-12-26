@@ -384,7 +384,7 @@ export function composeAgentDirectorySection(policy) {
     '输出结论与依据，无法核验的部分明确注明」。任务过短、或依赖「这个／上面／刚才」却没有具体对象时，' +
     '`workspace_subagent` 会在启动前拒绝，并说明缺哪几项。\n\n' +
     '派遣采用宿主原生机制：工具只启动并返回子代理 id，子代理在后台运行，' +
-    '结果会通过 `send_message` 发回来；需要追加要求或继续它，用 `send_message` 发给同一个 id，' +
+    '结果由宿主回传。仅本地可续做的角色可按回执用 `send_message` 追加要求，外部 Codex 任务为一次性执行。' +
     '不要为同一任务重复派遣。'
   );
 }

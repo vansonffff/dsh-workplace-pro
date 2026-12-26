@@ -121,7 +121,7 @@ function Empty({ children }: { children: ReactNode }) {
 /**
  * 「待答复」的子会话提问：正文 + 可选快捷答案 + 行内代答输入。
  *
- * 快捷选项只是把答案**填进输入框**（律师可改口），提交仍须按「直接回复」；答复由
+ * 快捷选项只是把答案**填进输入框**（用户可修改），提交仍须按「直接回复」；答复由
  * 工作台以 `reply-question` 走宿主侧 `replyQuestion`，与主会话用 `project_reply` 答复等价。
  */
 function QuestionReply({ question, busy, reply }: {
@@ -193,6 +193,28 @@ interface PageProps {
   leadControl: ReactNode
 }
 
+function ReviewActions({ task, busy, change }: {
+  task: ProjectTask; busy: boolean; change: NonNullable<PageProps['change']>
+}) {
+  const [note, setNote] = useState<string>()
+  const revision = task.revision ?? 0
+  if (note !== undefined) return <form className="dsh-wp-work-question-reply" onSubmit={event => {
+    event.preventDefault()
+    if (note.trim() && !busy) void change({ action: 'reject-gate', id: task.id, revision, note: note.trim() })
+  }}>
+    <input autoFocus required aria-label="修改意见" placeholder="写明需要修改的内容" maxLength={2000}
+      value={note} disabled={busy} onChange={event => setNote(event.target.value)} />
+    <Button type="submit" size="sm" variant="primary" disabled={busy || !note.trim()}>发回原会话</Button>
+    <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setNote(undefined)}>取消</Button>
+  </form>
+  return <>
+    <Button type="button" size="sm" variant="primary" className="dsh-wp-dispatch-op-btn" disabled={busy}
+      onClick={() => void change({ action: 'approve-gate', id: task.id, revision })}>批准放行</Button>
+    <Button type="button" size="sm" variant="outline" className="dsh-wp-dispatch-op-btn" disabled={busy}
+      onClick={() => setNote('')}>退回修改</Button>
+  </>
+}
+
 export function WorkbenchPages(props: PageProps) {
   const { page, detail, tasks, lead, changePage, editTask, editEvent, openFile } = props
   const agenda = agendaItems(tasks, detail?.events ?? [], props.sessionName)
@@ -239,11 +261,12 @@ export function WorkbenchPages(props: PageProps) {
   const dispatches = [
     ...tasks.filter(task => task.state === 'waiting'),
     ...tasks.filter(task => task.state === 'review'),
-    ...tasks.filter(task => task.state === 'active'),
     ...tasks.filter(task => task.state === 'interrupted'),
+    ...tasks.filter(task => task.state === 'active'),
     ...tasks.filter(task => task.state === 'blocked'),
     ...recent,
   ]
+  const attention = tasks.filter(task => ['waiting', 'review', 'interrupted'].includes(task.state)).length
   const activity = detail?.activity ?? []
   const activityEntry = (item: ProjectWorkbench['activity'][number]) => {
     const task = item.kind === 'task' ? tasks.find(row => row.id === item.target) : undefined
@@ -273,7 +296,7 @@ export function WorkbenchPages(props: PageProps) {
         {props.leadControl}
       </div>
     </section>
-    <Block title="活跃分派流" button={<Button type="button" size="sm" variant="ghost"
+    <Block title={attention ? `项目进展 · ${attention} 项待处理` : '项目进展'} button={<Button type="button" size="sm" variant="ghost"
       onClick={() => changePage('schedule-tasks')}>全部任务</Button>}>
       {dispatches.length ? <div className="dsh-wp-work-dispatches">{dispatches.map(task => {
         const title = taskTitle(task, props.sessionName)
@@ -286,10 +309,11 @@ export function WorkbenchPages(props: PageProps) {
             <div className="dsh-wp-work-dispatch-title">
               <button type="button" className="dsh-wp-board-task" onClick={() => visitTask(task)}>{title}</button>
               <RuntimeIcon provider={task.runtimeProvider} />
-              {task.runId && <code className="dsh-wp-run-badge" title={`编排批次 ${task.runId}`}>{task.runId}</code>}
+              {task.decisionGate?.required && task.state === 'review' && !!task.revision &&
+                <span className="dsh-wp-run-badge">第 {task.revision} 版</span>}
             </div>
             <div className="dsh-wp-work-dispatch-meta">
-              <span className="dsh-wp-work-carrier">{carrier}</span>
+              <span className="dsh-wp-work-carrier" title={task.runId ? `批次 ${task.runId}` : undefined}>{carrier}</span>
               <span className="dsh-wp-state-pill" data-task-state={task.state}>{taskStates[task.state]}</span>
               {task.dueDate && <time className="dsh-wp-board-meta" dateTime={task.dueDate}>{dateLabel(task.dueDate)}到期</time>}
             </div>
@@ -297,13 +321,9 @@ export function WorkbenchPages(props: PageProps) {
               {props.openTask && (task.sessionId || task.child) && <Button type="button" size="sm" variant="outline"
                 className="dsh-wp-dispatch-op-btn"
                 onClick={() => props.openTask?.(task)}>进入会话</Button>}
-              {task.decisionGate?.required && task.decisionGate.status === 'pending' && props.change && <>
-                <Button type="button" size="sm" variant="primary" className="dsh-wp-dispatch-op-btn" disabled={props.busy}
-                  onClick={() => void props.change?.({ action: 'approve-gate', id: task.id })}>批准放行</Button>
-                <Button type="button" size="sm" variant="outline" className="dsh-wp-dispatch-op-btn" disabled={props.busy}
-                  onClick={() => void props.change?.({ action: 'reject-gate', id: task.id })}>退回修改</Button>
-              </>}
-              {task.state === 'review' && !(task.decisionGate?.required && task.decisionGate.status === 'pending') && props.acceptTask
+              {task.state === 'review' && task.decisionGate?.required && props.change &&
+                <ReviewActions key={task.revision ?? 0} task={task} busy={props.busy} change={props.change} />}
+              {task.state === 'review' && !task.decisionGate?.required && props.acceptTask
                 && (task.source !== 'team' || (task.teamRoot && task.revision !== undefined))
                 && <Button type="button" size="sm" variant="outline" className="dsh-wp-dispatch-op-btn dsh-wp-dispatch-accept-btn" disabled={props.busy}
                   onClick={() => props.acceptTask?.(task)}>通过</Button>}
@@ -315,6 +335,8 @@ export function WorkbenchPages(props: PageProps) {
                   onClick={() => void props.change?.({ action: 'resume-task', id: task.id })}>继续执行</Button>}
             </div>
           </div>
+          {task.state === 'review' && task.acceptanceCriteria &&
+            <p className="dsh-wp-work-question-text">验收标准 · {task.acceptanceCriteria}</p>}
           {summary && <p className="dsh-wp-work-callback" title={summary}>{summary}</p>}
           {question && (props.change
             ? <QuestionReply key={question.id} question={question} busy={props.busy}

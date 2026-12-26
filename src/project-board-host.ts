@@ -32,7 +32,7 @@ type LaunchRequest = {
   parentMainSessionId?: string; expectedArtifacts?: string[]; runId?: string
   /** 前置任务键（`task_key` 或 `launch:<task_key>`）：全部 done 且放行后才派发。 */
   dependsOn?: string[]
-  /** 派发时是否设法律决策门（落库为 `decisionGate: { required, status: 'pending' }`）。 */
+  /** 派发时是否设人工批准（落库为 `decisionGate: { required, status: 'pending' }`）。 */
   decisionGate?: boolean
   /** 验收标准：随完工回执一并送回主会话。 */
   acceptanceCriteria?: string
@@ -40,10 +40,25 @@ type LaunchRequest = {
 type TaskRecord = ProjectTask & Omit<LaunchRequest, 'id' | 'title' | 'decisionGate'> & {
   delivered?: boolean; callbackRequestId?: string; callbackQueued?: boolean
 }
+
+// 旧版允许退回后仅把状态改为 done。按待审呈现，不批量改写用户旧记录。
+function awaitingApproval(task: TaskRecord): boolean {
+  return task.decisionGate?.required === true && (task.state === 'review'
+    || (task.revision === undefined && task.state === 'done' && task.decisionGate.status !== 'approved' && !!task.callbackSummary))
+}
+
+// 并发请求和落库重试共用同一套比较。批次号属于首次派发，重试不得改写。
+function launchFingerprint(task: LaunchRequest | TaskRecord): string {
+  const gate = typeof task.decisionGate === 'object' ? task.decisionGate.required : task.decisionGate
+  return JSON.stringify([task.title, task.brief, task.source, task.route?.provider, task.route?.model,
+    task.route?.reasoningEffort, task.targetSessionId, task.expectedArtifacts, task.parentMainSessionId,
+    [...new Set(task.dependsOn)].sort(), gate === true, task.acceptanceCriteria])
+}
+
 type Record = TaskRecord | { id: string; kind: 'root'; sessionId: string } | { id: string; kind: 'acceptance'; revision: number } | { id: 'roles'; kind: 'roles'; keys?: string[] }
 interface TeamTask { id: string; subject: string; revision: number; status: 'pending' | 'in_progress' | 'completed'; ownerId?: string }
 interface Selection { provider?: string; model: string }
-/** 只有项目路径、没有会话身份的调用方（律师在工作台代答）。 */
+/** 只有项目路径、没有会话身份的调用方（用户在工作台代答）。 */
 export interface ProjectScope { workspaceId: string; folder: string }
 
 /** 双向通信的调用方：项目会话的 Agent、会话 id、项目作用域，或未传。 */
@@ -59,7 +74,7 @@ export interface ProjectAskResult {
   message: string
 }
 
-/** 主会话（或律师）答复子会话提问的结果。 */
+/** 主会话（或用户）答复子会话提问的结果。 */
 export interface ProjectReplyResult {
   taskId: string
   taskKey: string
@@ -238,8 +253,8 @@ function itemId(input: { [key: string]: unknown }): string {
  * 「按 id 定位已有记录」的窄口操作，新建记录的 `itemId` 仍保持严格字符集。
  */
 function taskRecordId(input: { [key: string]: unknown }): string {
-  const id = field(input, 'id', 95)
-  if (!/^[a-zA-Z0-9_:-]{8,95}$/.test(id)) throw new DirsStoreError('invalid', '无效的任务标识')
+  const id = field(input, 'id', 107)
+  if (!/^[a-zA-Z0-9_:-]{8,107}$/.test(id)) throw new DirsStoreError('invalid', '无效的任务标识')
   return id
 }
 
@@ -617,7 +632,6 @@ export class ProjectBoardHost {
     const lead = this.activeLead(session.id)!
     const agent = await this.agentOf(session.id)
     if (!agent) return false
-    const settings = readProjectOrchestration(lead.workspaceId, lead.folder)
     for (const directive of directives) {
       try {
         if (directive.action === 'reply') {
@@ -634,12 +648,22 @@ export class ProjectBoardHost {
             ...(directive.expectedArtifacts ? { expectedArtifacts: directive.expectedArtifacts } : {}),
           }, new AbortController().signal)
         } else if (directive.action === 'delegate') {
-          if (settings.confirmBeforeDispatch) {
-            // 用户没有当场确认就不派发：留下可见痕迹，等用户在对话里授权。
-            activity(projectIdentity(lead.workspaceId, lead.folder), 'task',
-              `拦截未经确认的派发 · ${directive.title}`, `launch:${directive.task_key}`)
-            continue
+          // CLI 协议块不走工具管线，单独向宿主申请一次授权。
+          if (readProjectOrchestration(lead.workspaceId, lead.folder).confirmBeforeDispatch) {
+            const approval = this.ctx.get('approval')
+            const outcome = await approval?.request({
+              agent, toolName: 'workspace_project_delegate', signal: AbortSignal.timeout(300000),
+              reason: ['确认本次项目派发？', directive.provider, directive.model, directive.title, directive.task]
+                .filter(Boolean).join(' · ').slice(0, 500),
+            })
+            if (outcome !== 'allowed-once') {
+              activity(projectIdentity(lead.workspaceId, lead.folder), 'task',
+                `未确认派发 · ${directive.title}`, `launch:${directive.task_key}`)
+              continue
+            }
           }
+          const current = this.activeLead(session.id)
+          if (this.disposed || current?.workspaceId !== lead.workspaceId || current.folder !== lead.folder) return false
           await this.delegateWithRoute(agent, {
             id: directive.task_key, title: directive.title, brief: directive.task,
             ...(directive.provider ? { route: { provider: directive.provider, model: directive.model ?? '', reasoningEffort: directive.reasoningEffort } } : {}),
@@ -814,6 +838,7 @@ export class ProjectBoardHost {
     return {
       id: taskKeyOf(task), title: task.title, source: 'delegated', brief: task.brief,
       ...(task.route ? { route: task.route } : {}),
+      ...(task.targetSessionId ? { targetSessionId: task.targetSessionId } : {}),
       ...(task.parentMainSessionId ? { parentMainSessionId: task.parentMainSessionId } : {}),
       ...(task.expectedArtifacts ? { expectedArtifacts: task.expectedArtifacts } : {}),
       ...(task.runId ? { runId: task.runId } : {}),
@@ -914,15 +939,18 @@ export class ProjectBoardHost {
       task.failureCount = 0
       task.error = diagnostic
       if (task.state === 'active') task.state = 'review'
-      // 决策门未放行：任务停在待验收，等 approve-gate 再转 done。
-      if (task.decisionGate?.required === true && task.decisionGate.status !== 'approved') task.state = 'review'
+      // 只在本次交付成功后推进版本，旧版本的批准不得自动继承。
+      if (task.decisionGate?.required && task.state === 'review') {
+        task.revision = (task.revision ?? 0) + 1
+        task.decisionGate = { required: true, status: 'pending' }
+      }
     } else {
       task.failureCount = (task.failureCount ?? 0) + 1
       const base = diagnostic ?? '独立会话未正常完成'
       task.error = task.failureCount >= failureBreakerLimit
         ? `${base}（连续失败已熔断，请人工核查后手动重试）`
         : base
-      if (task.state === 'active') task.state = 'todo'
+      if (task.state === 'active') task.state = task.decisionGate?.required ? 'interrupted' : 'todo'
     }
     task.artifactsJson = current.folder === claimed.folder ? files : []
     task.callbackSummary = summary
@@ -1010,7 +1038,7 @@ export class ProjectBoardHost {
       } else {
         const { route: _route, brief: _brief, targetSessionId: _target, expectedArtifacts: _expected, delivered: _delivered,
           callbackRequestId: _request, callbackQueued: _queued, parentMainSessionId, sessionId, childSessionId, ...task } = record
-        tasks.push({ ...task, ...(sessionId && members.includes(sessionId) ? { sessionId, childSessionId } : {}),
+        tasks.push({ ...task, ...(awaitingApproval(record) ? { state: 'review' as const } : {}), ...(sessionId && members.includes(sessionId) ? { sessionId, childSessionId } : {}),
           ...(parentMainSessionId && members.includes(parentMainSessionId) ? { parentMainSessionId } : {}) })
       }
     }
@@ -1210,7 +1238,7 @@ export class ProjectBoardHost {
       return { orchestration: saveProjectOrchestration(workspaceId, folder, orchestrationChange(input)) }
     }
     if (action === 'reply-question') {
-      // 律师在工作台代答子会话提问：没有会话身份，完全按项目路径定位任务。
+      // 用户在工作台代答子会话提问：没有会话身份，完全按项目路径定位任务。
       const askId = optionalText(input, 'askId')
       await this.replyQuestion({ workspaceId, folder: target.folder }, {
         taskId: field(input, 'id'), answer: field(input, 'answer', replyAnswerLimit),
@@ -1383,21 +1411,27 @@ export class ProjectBoardHost {
       const id = taskRecordId(input)
       const stored = readProjectWork<Record>(workspaceId, folder).find(row => row.id === id)
       if (!stored || 'kind' in stored) throw new DirsStoreError('not-found', '找不到项目任务')
-      const approved = action === 'approve-gate'
-      const note = optionalText(input, 'note', 2000)
-      saveProjectWork(workspaceId, folder, {
-        ...stored,
-        decisionGate: {
-          required: stored.decisionGate?.required ?? true,
-          status: approved ? 'approved' : 'rejected',
-          ...(note ? { note } : {}),
-        },
-        // 待验收 + 已放行 = 验收完成；其余状态保持原样，只改门。
-        ...(approved && stored.state === 'review' ? { state: 'done' as ProjectTaskState } : {}),
-      } satisfies TaskRecord)
-      activity(projectId, 'review',
-        `${approved ? '批准决策门' : '驳回决策门'} · ${stored.title || taskKeyOf(stored)}`, id)
-      if (approved) void this.releaseReadyTasks(workspaceId, folder).catch(() => {})
+      const revision = stored.revision ?? 0
+      if (!awaitingApproval(stored) || revision !== input.revision) {
+        throw new DirsStoreError('conflict', '交付版本已变化或尚未提交，请刷新后再处理')
+      }
+      if (action === 'reject-gate') {
+        const note = field(input, 'note', 2000)
+        const lead = readProjectLead(workspaceId, folder)
+        const agent = lead && await this.agentOf(lead.sessionId)
+        if (!agent || lead?.sessionId !== stored.parentMainSessionId || !stored.sessionId) {
+          throw new DirsStoreError('conflict', '原主会话或任务会话不可用，请核对项目归属')
+        }
+        await this.sendToTask(agent, { taskKey: id, message: '请按以下意见修改后重新提交：' + note },
+          new AbortController().signal, { revision, note, workspaceId, folder })
+      } else {
+        const note = optionalText(input, 'note', 2000)
+        saveProjectWork(workspaceId, folder, {
+          ...stored, state: 'done', decisionGate: { required: true, status: 'approved', ...(note ? { note } : {}) },
+        } satisfies TaskRecord)
+        void this.releaseReadyTasks(workspaceId, folder).catch(() => {})
+      }
+      activity(projectId, 'review', `${action === 'approve-gate' ? '批准放行' : '退回修改'}${revision ? ' · 第 ' + revision + ' 版' : ''} · ${stored.title || taskKeyOf(stored)}`, id)
       return {}
     }
     if (action === 'cancel-task') {
@@ -1411,6 +1445,7 @@ export class ProjectBoardHost {
       const id = taskRecordId(input)
       const stored = readProjectWork<Record>(workspaceId, folder).find(row => row.id === id)
       if (!stored || 'kind' in stored) throw new DirsStoreError('not-found', '找不到项目任务')
+      if (stored.decisionGate?.required && stored.state !== 'interrupted') throw new DirsStoreError('conflict', '只能恢复已中断的审批任务')
       const note = optionalText(input, 'note', 4000)
       const reset: TaskRecord = {
         ...stored, state: 'active', failureCount: 0, error: undefined, callbackPending: 1,
@@ -1460,6 +1495,7 @@ export class ProjectBoardHost {
       saveProjectWork(workspaceId, folder, { id: acceptanceKey(current.teamRoot, id), kind: 'acceptance', revision: state === 'done' ? current.revision : -1 } satisfies Record)
     } else {
       const stored = readProjectWork<TaskRecord>(workspaceId, folder).find(record => record.id === id)
+      if (stored?.decisionGate?.required) throw new DirsStoreError('conflict', '请在指挥台按交付版本批准或退回')
       const { implicit: _implicit, ...task } = current
       // 会话完成事件可能在查询 Team 投影期间更新了这条任务，只覆盖用户明确选择的状态。
       saveProjectWork(workspaceId, folder, { ...task, ...stored, source: current.source, state } satisfies TaskRecord)
@@ -1527,7 +1563,7 @@ export class ProjectBoardHost {
   /**
    * 答复子会话的提问：清空待答复、唤醒子会话继续执行。
    *
-   * 调用方可以是主会话（Agent）、某个会话 id，或项目作用域（律师在工作台代答）；
+   * 调用方可以是主会话（Agent）、某个会话 id，或项目作用域（用户在工作台代答）；
    * 只有主会话与项目作用域能答复，独立任务会话不能代自己答复。
    * @param actor - 答复方。
    * @param input - 目标任务、可选 askId（幂等校验）与答复正文。
@@ -1581,7 +1617,8 @@ export class ProjectBoardHost {
    */
   async sendToTask(leadAgent: Agent, input: {
     taskKey?: string; sessionId?: string; message: string; expectedArtifacts?: string[]; runId?: string
-  }, signal: AbortSignal = new AbortController().signal): Promise<ProjectSendResult> {
+  }, signal: AbortSignal = new AbortController().signal,
+  revisionRequest?: ProjectScope & { revision: number; note: string }): Promise<ProjectSendResult> {
     const lead = this.activeLead(leadAgent.session.id)
     if (!lead) throw new DirsStoreError('forbidden', '请从已设置的项目主会话发起任务追问')
     const workspace = lead.workspace
@@ -1592,7 +1629,7 @@ export class ProjectBoardHost {
     const key = input.taskKey ?? input.sessionId
     if (key === undefined) throw new DirsStoreError('invalid', '请指定要追问的任务键或会话')
     const members = projectMemberIds(workspace.id, target.folder, workspace.sessionIds)
-    const stored = this.locateStoredTask(workspace.id, target.folder, key)
+    let stored = this.locateStoredTask(workspace.id, target.folder, key)
     const sessionId = stored?.sessionId ?? (members.includes(key) ? key : undefined)
     if (sessionId === undefined) throw new DirsStoreError('not-found', '找不到可追问的项目任务会话')
     if (!members.includes(sessionId)) throw new DirsStoreError('forbidden', '该任务会话已不在当前项目')
@@ -1601,6 +1638,18 @@ export class ProjectBoardHost {
     const resolved = await controller.resolveAgent(sessionId).catch(() => undefined)
     if (!resolved || 'error' in resolved) throw new DirsStoreError('not-found', '宿主无法打开该任务的会话')
     const expectedArtifacts = await expectedProjectArtifacts(target.path, input.expectedArtifacts)
+    // 目录、会话和文件校验跨越多个 await。落库前重读，避免双击或并发批准重复发出修改请求。
+    if (revisionRequest) {
+      const current = this.locateStoredTask(workspace.id, target.folder, key)
+      const currentLead = this.activeLead(leadAgent.session.id)
+      if (workspace.id !== revisionRequest.workspaceId || target.folder !== revisionRequest.folder
+        || !current || current.id !== key || !awaitingApproval(current)
+        || current.sessionId !== sessionId || current.parentMainSessionId !== leadAgent.session.id
+        || (current.revision ?? 0) !== revisionRequest.revision || currentLead?.workspaceId !== workspace.id || currentLead.folder !== target.folder) {
+        throw new DirsStoreError('conflict', '该版本已处理或归属已改变，请刷新')
+      }
+      stored = current
+    }
     const runId = input.runId ?? stored?.runId ?? newRunId()
     const logId = crypto.randomUUID()
     const requestId = dispatchRequestPrefix + crypto.randomUUID()
@@ -1610,13 +1659,17 @@ export class ProjectBoardHost {
     const task: TaskRecord = {
       ...base, sessionId, childSessionId: sessionId, parentMainSessionId: leadAgent.session.id,
       dispatchKind: 'session', state: 'active', error: undefined, runId, lastDispatchId: logId,
-      callbackRequestId: requestId,
-      callbackPending: readProjectOrchestration(workspace.id, target.folder).autoCallback ? 1 : 0,
+      callbackRequestId: requestId, callbackQueued: undefined,
+      ...(base.decisionGate?.required ? {
+        decisionGate: { required: true, status: 'pending' as const, ...(revisionRequest ? { note: revisionRequest.note } : {}) },
+        callbackSummary: undefined, callbackFullPath: undefined, artifactsJson: undefined,
+      } : {}),
+      callbackPending: base.decisionGate?.required || readProjectOrchestration(workspace.id, target.folder).autoCallback ? 1 : 0,
       delivered: true,
       ...(expectedArtifacts ? { expectedArtifacts } : {}),
     }
-    saveProjectWork(workspace.id, target.folder, task)
     signal.throwIfAborted()
+    saveProjectWork(workspace.id, target.folder, task)
     try {
       await controller.prompt({
         sessionId, requestId, mode: 'steer',
@@ -1624,7 +1677,8 @@ export class ProjectBoardHost {
       }, signal)
     } catch (error) {
       const failed = readProjectWork<TaskRecord>(workspace.id, target.folder).find(row => row.id === task.id) ?? task
-      saveProjectWork(workspace.id, target.folder, {
+      if (failed.callbackRequestId !== requestId || failed.state !== 'active') throw error
+      saveProjectWork(workspace.id, target.folder, revisionRequest && stored ? stored : {
         ...failed, callbackPending: 0,
         ...(failed.state === 'active' ? { state: 'todo' as ProjectTaskState } : {}),
         error: errorText(error),
@@ -1701,7 +1755,7 @@ export class ProjectBoardHost {
   /**
    * 答复时定位目标任务。
    *
-   * 项目作用域（律师在工作台代答）按传入的 workspaceId + folder 定位；其余调用方必须是
+   * 项目作用域（用户在工作台代答）按传入的 workspaceId + folder 定位；其余调用方必须是
    * 项目主会话 —— 独立任务会话不能答复自己的提问（它只能向主会话提问）。
    */
   private async replyTarget(actor: OrchestrationActor, input: { id?: string; taskId?: string; taskKey?: string; workspaceId?: string; folder?: string }):
@@ -1747,17 +1801,20 @@ export class ProjectBoardHost {
         || !projectMemberIds(workspace.id, target.folder, workspace.sessionIds).includes(request.targetSessionId))) {
       throw new DirsStoreError('forbidden', '请选择当前项目内已关联的其他普通会话')
     }
-    const runId = request.runId ?? newRunId()
+    const requestedRun = request.runId ?? newRunId()
     const expectedArtifacts = await expectedProjectArtifacts(target.path, request.expectedArtifacts)
-    const sessionId = await this.launch(workspace, target, { ...request, runId, expectedArtifacts, parentMainSessionId: agent.session.id, source: 'delegated' }, signal)
+    const sessionId = await this.launch(workspace, target, { ...request, runId: requestedRun, expectedArtifacts, parentMainSessionId: agent.session.id, source: 'delegated' }, signal)
     const saved = readProjectWork<TaskRecord>(workspace.id, target.folder).find(task => task.id === `launch:${request.id}`)
-    const logId = crypto.randomUUID()
-    if (saved) saveProjectWork(workspace.id, target.folder, { ...saved, runId, lastDispatchId: logId })
-    appendDispatchLog(workspace.id, target.folder, {
-      id: logId, runId, taskId: `launch:${request.id}`, kind: 'delegate',
-      fromSessionId: agent.session.id, toSessionId: sessionId,
-      summary: request.title, createdAt: new Date().toISOString(),
-    })
+    const runId = saved?.runId ?? requestedRun
+    if (saved && !saved.lastDispatchId) {
+      const logId = crypto.randomUUID()
+      saveProjectWork(workspace.id, target.folder, { ...saved, runId, lastDispatchId: logId })
+      appendDispatchLog(workspace.id, target.folder, {
+        id: logId, runId, taskId: saved.id, kind: 'delegate',
+        fromSessionId: agent.session.id, toSessionId: sessionId,
+        summary: request.title, createdAt: new Date().toISOString(),
+      })
+    }
     return {
       sessionId, runId,
       ...(saved?.runtimeProvider ? { provider: saved.runtimeProvider } : {}),
@@ -1769,7 +1826,7 @@ export class ProjectBoardHost {
   private launch(workspace: Workspace, target: { folder: string; path: string }, input: LaunchRequest, signal = new AbortController().signal, existingTask?: string, resume = false): Promise<string> {
     if (!/^[a-zA-Z0-9_-]{8,100}$/.test(input.id)) throw new DirsStoreError('invalid', '无效的任务请求标识')
     const key = JSON.stringify([workspace.id, target.folder, input.id])
-    const fingerprint = JSON.stringify([input.title, input.brief, input.source, input.route, input.targetSessionId, input.expectedArtifacts, input.parentMainSessionId])
+    const fingerprint = launchFingerprint(input)
     const running = this.launching.get(key)
     if (running) {
       if (running.fingerprint !== fingerprint) throw new DirsStoreError('conflict', '该请求标识已用于另一项任务')
@@ -1851,11 +1908,7 @@ export class ProjectBoardHost {
     if (typeof controller?.create !== 'function' || typeof workingDirectory?.set !== 'function') throw new DirsStoreError('invalid', '宿主未提供创建项目会话的接口')
     const recordId = existingTask ?? `launch:${input.id}`
     const prior = readProjectWork<Record>(workspace.id, target.folder).find(record => record.id === recordId)
-    if (prior && ('kind' in prior || prior.title !== input.title || prior.brief !== input.brief || prior.source !== input.source
-        || prior.route?.provider !== input.route?.provider || prior.route?.model !== input.route?.model
-        || prior.route?.reasoningEffort !== input.route?.reasoningEffort || prior.targetSessionId !== input.targetSessionId
-        || JSON.stringify(prior.expectedArtifacts) !== JSON.stringify(input.expectedArtifacts)
-        || (prior.parentMainSessionId !== undefined && prior.parentMainSessionId !== input.parentMainSessionId))) {
+    if (prior && ('kind' in prior || launchFingerprint(prior) !== launchFingerprint(input))) {
       throw new DirsStoreError('conflict', '该请求标识已用于另一项任务')
     }
     // 熔断：同一任务连续失败到阈值后不再自动派发，必须人工核查后手动恢复。
@@ -1868,9 +1921,7 @@ export class ProjectBoardHost {
       ...launchInput, id: recordId, state: 'todo', model: input.route?.model,
       ...(gateRequired === true ? { decisionGate: { required: true, status: 'pending' as const } } : {}),
     }
-    if (input.dependsOn !== undefined) record.dependsOn = input.dependsOn
-    if (input.acceptanceCriteria !== undefined) record.acceptanceCriteria = input.acceptanceCriteria
-    if (input.decisionGate === true && record.decisionGate === undefined) record.decisionGate = { required: true, status: 'pending' }
+    if (prior?.state === 'blocked' && !existingTask) return prior.sessionId ?? recordId
     if ((record.delivered || record.callbackSummary !== undefined) && record.sessionId && existingTask === undefined) return record.sessionId
     // 依赖与并发检查：未就绪就落库为等待，既不建原生会话也不下派任何指令。
     if (!resume && record.source === 'delegated' && input.brief !== undefined) {
@@ -1888,7 +1939,7 @@ export class ProjectBoardHost {
     const wasReserved = record.sessionId !== undefined
     // Reserve a native id before the first await so a partial create can be recovered.
     record.sessionId ??= input.targetSessionId ?? crypto.randomUUID()
-    if (input.runId !== undefined) record.runId = input.runId
+    if (input.runId !== undefined) record.runId ??= input.runId
     save()
     try {
       if (!this.workspace(workspace.id).sessionIds?.includes(record.sessionId)) {
@@ -1929,7 +1980,7 @@ export class ProjectBoardHost {
         record.childSessionId = record.sessionId
         record.dispatchKind = 'session'
         record.callbackRequestId ??= dispatchRequestPrefix + crypto.randomUUID()
-        record.callbackPending = readProjectOrchestration(workspace.id, target.folder).autoCallback ? 1 : 0
+        record.callbackPending = record.decisionGate?.required || readProjectOrchestration(workspace.id, target.folder).autoCallback ? 1 : 0
         record.state = 'active'
         record.error = undefined
         // 先设待回流，再提交原生请求，覆盖模型在 prompt 返回前结束的情况。

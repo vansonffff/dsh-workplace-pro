@@ -51,7 +51,7 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
         + 'the working stance it should take, the output format you expect, and how it should express what it could '
         + 'not verify.\n\n'
         + 'This tool starts an independently managed subagent and immediately returns its id. The runtime notifies you when '
-        + 'it finishes. The child reports results with `send_message`; use `send_message` to steer it while it runs or to '
+        + 'it finishes. External Codex runs are one-shot. Only for a local spawn, use `send_message` to '
         + 'continue its conversation after it finishes — do not start a second child for a follow-up. It uses the route '
         + '(provider, model, reasoning effort) configured for it in Settings → Workspace Composition; you cannot override it '
         + 'here, and the parent session\'s model is never substituted. For an official Team in the designated project lead Session, '
@@ -83,6 +83,7 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
           additionalProperties: false,
           properties: {
             subagentId: { type: 'string', required: true },
+            activationName: { type: 'string' },
             key: { type: 'string', required: true },
             name: { type: 'string', required: true },
             /**
@@ -109,8 +110,9 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
           type: 'text',
           text:
             `【${value.name}】(${value.routeLabel}) 已派遣，子代理 id：${value.subagentId}。\n\n`
-            + '它会在有结果时用 `send_message` 把结果发回来；需要追加要求或继续它，用 `send_message` 发给这个 id，'
-            + '不要为同一任务再派一个子代理。'
+            + (value.backend === 'codex'
+              ? '本次是一次性外部任务，结果由宿主回传。需要持续办理时请使用独立项目会话。'
+              : `结果由宿主回传。追加要求请用 send_message 发给 ${value.activationName ?? value.subagentId}，不要为同一任务再派一个子代理。`)
             + (value.teamAssignment === undefined ? '' : value.teamAssignment.assigned
               ? `\n已分派官方 Team 任务 ${value.teamAssignment.taskId}。`
               : `\n官方 Team 任务 ${value.teamAssignment.taskId} 尚未确认分派：${value.teamAssignment.error}。用 team_task_get 核对并对已创建的子会话补做分派。`),
@@ -128,6 +130,7 @@ export function registerWorkspaceSubagentTool(ctx, { getDispatcher }) {
           });
           return {
             subagentId: outcome.childId,
+            ...(outcome.activationName ? { activationName: outcome.activationName } : {}),
             status: outcome.status,
             key: outcome.subagent.key,
             name: outcome.subagent.name,
