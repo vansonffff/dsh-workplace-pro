@@ -125,7 +125,7 @@ describe('项目面板设计体系', () => {
     // 限宽只收右边，左基线始终落在 Page Rail（2.0 §18）。
     expect(text).toContain('margin-left: 0')
     expect(text).toContain('margin-right: auto')
-    const centered = '.dsh-wp-board[data-variant="panel"] .dsh-wp-board-inner { margin-inline: auto; }'
+    const centered = '.dsh-wp-board .dsh-wp-board-inner { margin-inline: auto; }'
     expect(text).toContain(centered)
     expect(text.replace(centered, '')).not.toContain('margin-inline: auto')
   })
@@ -192,9 +192,9 @@ describe('项目面板设计体系', () => {
   /** 2.0 §3.3 / §29：普通控件不得一律 44–60px。 */
   it('不再把 44px 当作通用控件高度', () => {
     const text = css()
-    const panelTabs = '.dsh-wp-board[data-variant="panel"] .dsh-wp-work-tabs > button { min-height: 44px; font-size: 14px; }'
-    expect(text).toContain(panelTabs)
-    expect(text.replace(panelTabs, '')).not.toContain('min-height: 44px')
+    const boardTabs = '.dsh-wp-board .dsh-wp-work-tabs > button { min-height: 44px; font-size: 14px; }'
+    expect(text).toContain(boardTabs)
+    expect(text.replace(boardTabs, '')).not.toContain('min-height: 44px')
     // 注入宿主菜单的行必须与宿主 Menu.item 同高（34px / 6px 8px / 13px 20px）。
     expect(text).toContain('min-height: 34px')
     expect(text).toContain('padding: 6px 8px')
@@ -286,7 +286,7 @@ describe('工作区总览视觉层级与紧致度', () => {
     const boardHeaderIdx = text.indexOf('.dsh-wp-split-header.dsh-wp-board-header {')
     expect(splitHeaderIdx).toBeGreaterThanOrEqual(0)
     expect(boardHeaderIdx).toBeGreaterThan(splitHeaderIdx)
-    expect(text).toMatch(/\.dsh-wp-split-header\.dsh-wp-board-header\[data-merged-header="true"\] \{[^}]*min-height: 42px[^}]*border-bottom: 0/)
+    expect(text).toMatch(/\.dsh-wp-split-header\.dsh-wp-board-header \{[^}]*min-height: 40px[^}]*border-bottom: 0/)
     expect(text).toMatch(/\.dsh-wp-work-lead \{[^}]*background: color-mix\(in srgb, var\(--dsw-alias-label-primary, #18181b\) 4%[^}]*border: 1px solid transparent/)
     expect(text).toMatch(/\.dsh-wp-split-header \{[^}]*min-height: 60px/)
   })

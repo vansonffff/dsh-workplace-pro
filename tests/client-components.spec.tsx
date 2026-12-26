@@ -401,7 +401,7 @@ describe('工作区面板变体与会话绑定', () => {
     return { render, change, cleanup, sessionId }
   }
 
-  it('左栏面板分离项目操作与纯文字导航，会话内嵌的「工作区」保持无页标题', async () => {
+  it('两种视图共享操作区和纯文字导航，仅左栏面板显示标题', async () => {
     const board = await renderBoard([makeProject('proj-a', ['s1']), makeProject('proj-b')])
     try {
       const panel = await board.render('panel')
@@ -414,8 +414,11 @@ describe('工作区面板变体与会话绑定', () => {
         .toEqual(['指挥台', '会话', '文件', '日程与任务'])
 
       const embedded = await board.render('embedded')
-      expect(embedded.querySelector('.dsh-wp-board-breadcrumb [aria-label="全部项目进度"]')).not.toBeNull()
-      expect(embedded.querySelector('.dsh-wp-board-tabs-meta')).not.toBeNull()
+      expect(embedded.querySelector('.dsh-wp-board-header-actions [aria-label="全部项目进度"]')).not.toBeNull()
+      expect(embedded.querySelector('.dsh-wp-board-tabs-meta')).toBeNull()
+      expect(Array.from(embedded.querySelectorAll('.dsh-wp-work-tabs button'), b => b.textContent))
+        .toEqual(['指挥台', '会话', '文件', '日程与任务'])
+      expect(embedded.querySelector('[data-variant="embedded"]')?.firstElementChild?.classList.contains('dsh-wp-board-header')).toBe(true)
       expect(embedded.querySelector('[data-variant="embedded"]')).not.toBeNull()
       expect(embedded.querySelector('.dsh-wp-board-titlebar')).toBeNull()
       expect(embedded.querySelector('.dsh-wp-board-header')).not.toBeNull()

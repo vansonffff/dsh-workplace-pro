@@ -198,7 +198,7 @@ function ProjectBoard({ services, navigation, sessionId, variant }: {
     </section>
   }
   const workspaceSelect = <Select className="dsh-wp-board-select dsh-wp-board-crumb-ws" listClassName="dsh-wp-board-options"
-    style={{ height: variant === 'panel' ? 32 : 30, borderRadius: 7, paddingLeft: 8, paddingRight: 6 }}
+    style={{ height: 32, borderRadius: 7, paddingLeft: 8, paddingRight: 6 }}
     aria-label="切换工作区" title={workspace.title} value={workspace.workspaceId} onChange={(event: { target: { value: string } }) => {
       if (event.target.value !== workspace.workspaceId) {
         services.cancelPreview?.()
@@ -685,7 +685,6 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
       if (action === 'team') void change({ action: 'enable-team' })
     }} /> : <Button type="button" size="sm" variant="outline" disabled={busy || current.members.length === 0}
       onClick={event => configureLead(lead, event.currentTarget)}>设置主会话</Button>
-  const isPanel = variant === 'panel'
   const projectActions = settings?.mode !== 'single' && <>
     {data.folders.length > 0 && <button type="button" className="dsh-wp-board-crumb-icon"
       aria-label="全部项目进度" title="全部项目进度" aria-pressed={drawerOpen} disabled={busy}
@@ -702,7 +701,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
   </>
   const projectMeta = <>{current.members.length} 个项目会话{leadMeta ? ` · ${leadMeta}` : ''}</>
   return <>
-    <header className="dsh-wp-split-header dsh-wp-board-header" data-merged-header={!current.missing ? 'true' : undefined}>
+    <header className="dsh-wp-split-header dsh-wp-board-header">
       <div className="dsh-wp-board-breadcrumb">
         {workspaceSelect}
         {settings?.mode !== 'single' && <>
@@ -717,7 +716,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
                   return next
                 })
               }}>
-              {isPanel ? <IconFolderOpenOutlineRegular size={16} /> : <ProjectFolderIcon size={16} />}
+              <IconFolderOpenOutlineRegular size={16} />
               <span className="dsh-wp-board-project-name" title={current.folder === WORKSPACE_ROOT_FOLDER ? current.path : current.folder}>
                 {folderLabel(current.folder)}
               </span>
@@ -747,14 +746,13 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
               </ul>
             </div>}
           </div>
-          {!isPanel && projectActions}
         </>}
       </div>
       <div className="dsh-wp-board-header-actions">
-        {isPanel && projectActions}
-        {current.missing ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={event => {
+        {projectActions}
+        {current.missing && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={event => {
           setMember(''); openForm('reattach', event.currentTarget)
-        }}>重新关联目录</Button> : !isPanel && page === 'command' && <>{splitButton}{newSession}</>}
+        }}>重新关联目录</Button>}
         {workspaceMore}
       </div>
     </header>
@@ -785,11 +783,10 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
       {!current.missing && <div className="dsh-wp-board-project-header dsh-wp-board-tabs-bar">
         <div className="dsh-wp-board-inner dsh-wp-board-tabs-inner">
           <ProjectPageTabs page={page} busy={busy} onChange={changePage} />
-          {!isPanel && <span className="dsh-wp-board-meta dsh-wp-board-tabs-meta">{projectMeta}</span>}
         </div>
       </div>}
       <div className="dsh-wp-board-inner dsh-wp-board-project-body">
-        {isPanel && !current.missing && page === 'command' && <div className="dsh-wp-board-command-tools">
+        {!current.missing && page === 'command' && <div className="dsh-wp-board-command-tools">
           <span className="dsh-wp-board-meta">{projectMeta}</span>
           <div className="dsh-wp-board-actions">{splitButton}{newSession}</div>
         </div>}

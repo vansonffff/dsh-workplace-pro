@@ -763,6 +763,7 @@ const CSS = `
   --board-hover: var(--dsw-alias-interactive-bg-hover);
   --board-selected: var(--dsw-alias-interactive-bg-active);
   --board-secondary: var(--dsw-alias-label-secondary);
+  --board-gutter: max(20px, (100% - 1000px) / 2);
   container: workplace-overview / inline-size;
   display: flex;
   flex-direction: column;
@@ -775,9 +776,7 @@ const CSS = `
   line-height: 20px;
 }
 .dsh-wp-board *, .dsh-wp-board *::before { box-sizing: border-box; }
-.dsh-wp-board[data-variant="panel"] {
-  --board-gutter: max(20px, (100% - 1000px) / 2);
-}
+.dsh-wp-board[data-variant="embedded"] { padding-block-start: 12px; box-sizing: border-box; }
 .dsh-wp-board-titlebar {
   box-sizing: border-box;
   flex: none;
@@ -985,20 +984,7 @@ const CSS = `
   justify-content: space-between;
   gap: 12px;
 }
-.dsh-wp-board-tabs-bar {
-  border-bottom: 1px solid var(--board-card-border);
-  background: var(--board-canvas);
-}
-.dsh-wp-board-tabs-inner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.dsh-wp-board-tabs-meta {
-  flex: none;
-  white-space: nowrap;
-}
+.dsh-wp-board-tabs-inner { display: flex; align-items: center; }
 .dsh-wp-board :is(button, input):focus-visible {
   outline: 2px solid var(--dsw-alias-focus-ring, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
@@ -1644,64 +1630,53 @@ button.dsh-wp-work-entry:hover .dsh-wp-work-entry-name { text-decoration: underl
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 两个工作区入口共用内容宽度、选择器和页签。 */
+.dsh-wp-board .dsh-wp-board-inner { margin-inline: auto; }
 .dsh-wp-split-header.dsh-wp-board-header {
   justify-content: space-between;
-  min-height: 48px;
-  padding-block: 6px;
-  border-bottom: 1px solid var(--board-card-border);
   background: var(--board-canvas);
-}
-.dsh-wp-split-header.dsh-wp-board-header[data-merged-header="true"] {
-  min-height: 42px;
-  padding-block: 6px 2px;
-  border-bottom: 0;
-}
-/* 左栏全视图。会话内嵌继续使用紧凑布局。 */
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-inner { margin-inline: auto; }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-header {
   min-height: 40px;
   padding: 4px var(--board-gutter);
   border-bottom: 0;
 }
-.dsh-wp-board[data-variant="panel"] :is(.dsh-wp-board-project-drawer, .dsh-wp-board-register-bar) {
+.dsh-wp-board :is(.dsh-wp-board-project-drawer, .dsh-wp-board-register-bar) {
   padding-inline: var(--board-gutter);
 }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-crumb-ws {
+.dsh-wp-board .dsh-wp-board-crumb-ws {
   margin-inline-start: -8px;
   max-width: min(180px, 28cqw);
   font-size: 14px;
   font-weight: 400;
 }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-crumb-project-wrap {
+.dsh-wp-board .dsh-wp-board-crumb-project-wrap {
   flex-shrink: 0;
   max-width: calc(100% - min(180px, 28cqw) - 14px);
 }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-crumb-project {
+.dsh-wp-board .dsh-wp-board-crumb-project {
   height: 32px;
   font-size: 16px;
   line-height: 22px;
 }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-crumb-project > svg:last-child {
+.dsh-wp-board .dsh-wp-board-crumb-project > svg:last-child {
   width: 14px;
   height: 14px;
   color: var(--board-secondary);
 }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-project-menu { width: min(340px, 100cqw - min(180px, 28cqw) - 60px); }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-header-actions { gap: 4px; }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-header-actions .dsh-wp-board-more {
+.dsh-wp-board .dsh-wp-board-project-menu { width: min(340px, 100cqw - min(180px, 28cqw) - 60px); }
+.dsh-wp-board .dsh-wp-board-header-actions { gap: 4px; }
+.dsh-wp-board .dsh-wp-board-header-actions .dsh-wp-board-more {
   width: 28px;
   height: 28px;
   min-width: 0;
   padding: 0;
   color: var(--board-secondary);
 }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-header-actions svg { width: 16px; height: 16px; }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-board-tabs-bar { border-bottom: 0; }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-work-tabs {
+.dsh-wp-board .dsh-wp-board-header-actions svg { width: 16px; height: 16px; }
+.dsh-wp-board .dsh-wp-work-tabs {
   gap: 36px;
   box-shadow: inset 0 -1px var(--board-card-border);
 }
-.dsh-wp-board[data-variant="panel"] .dsh-wp-work-tabs > button { min-height: 44px; font-size: 14px; }
+.dsh-wp-board .dsh-wp-work-tabs > button { min-height: 44px; font-size: 14px; }
 .dsh-wp-board-command-tools {
   display: flex;
   flex-wrap: wrap;
@@ -1710,10 +1685,10 @@ button.dsh-wp-work-entry:hover .dsh-wp-work-entry-name { text-decoration: underl
   gap: 8px;
 }
 @container workplace-overview (max-width: 640px) {
-  .dsh-wp-board[data-variant="panel"] .dsh-wp-work-tabs { gap: 28px; }
+  .dsh-wp-board .dsh-wp-work-tabs { gap: 28px; }
 }
 @container workplace-overview (max-width: 420px) {
-  .dsh-wp-board[data-variant="panel"] .dsh-wp-work-tabs { gap: 20px; }
+  .dsh-wp-board .dsh-wp-work-tabs { gap: 20px; }
 }
 .dsh-wp-split-header.dsh-wp-board-header h2 {
   flex: 1;
