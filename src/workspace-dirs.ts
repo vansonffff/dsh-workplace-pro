@@ -73,14 +73,14 @@ export function provideWorkspaceDirs(ctx: Context): void {
     projectLeadFor: findProjectLead,
     dirsFor(workspaceId: string): AdditionalDirs | undefined {
       if (typeof workspaceId !== 'string' || workspaceId === '') return undefined
-      // A read must not bring a store into existence: with no data file there
-      // are no records by definition. (`loadWorkspaceDirs` would create the file
-      // and its parent rather than answer "none", which is correct for the write
-      // paths and wrong for a lookup.)
-      if (!existsSync(dirsConfigPath())) return undefined
-      const record = loadWorkspaceDirs()[workspaceId]
-      if (record === undefined) return undefined
-      return additionalDirsOf(record)
+      const registry = ctx.workspaceRegistry
+      const row = registry.list().find(item => item.id === workspaceId)
+      if (!row) return undefined
+      const id = row.defaultEnvironmentId
+      return additionalDirsOf({
+        path: registry.environments.mainDirectory(id),
+        dirs: registry.environments.require(id).resources.slice(1).map(item => item.path),
+      })
     },
   })
 }

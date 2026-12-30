@@ -8,6 +8,7 @@ import { projectTaskSyncKey } from '../project-board-types.ts'
 import type { ProjectSyncResult, ProjectBoardChange, ProjectCalendarEvent, ProjectLeadMode, ProjectTask, ProjectTaskState, ProjectWorkbench } from '../project-board-types.ts'
 import { formatIcsCalendar } from '../project-ics.ts'
 import type { createProjectBoardApi } from './api.ts'
+import type { CaseDashboardData } from './project-cases.ts'
 import { basename } from './paths.ts'
 import { RuntimeIcon } from './runtime-icon.tsx'
 import { Select } from './profile/index.js'
@@ -15,7 +16,7 @@ import { Select } from './profile/index.js'
 export const projectPages = [
   ['command', '指挥台'], ['sessions', '会话'], ['files', '文件'], ['schedule-tasks', '日程与任务'],
 ] as const
-export type ProjectPage = typeof projectPages[number][0]
+export type ProjectPage = typeof projectPages[number][0] | 'workpaper'
 
 function stripMarkdown(value: string): string {
   return value
@@ -91,9 +92,9 @@ function agendaItems(tasks: ProjectTask[], events: ProjectCalendarEvent[], sessi
     a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '') || a.title.localeCompare(b.title))
 }
 
-export function Block({ title, button, children }: { title: string; button?: ReactNode; children: ReactNode }) {
+export function Block({ title, header, button, children }: { title?: string; header?: ReactNode; button?: ReactNode; children: ReactNode }) {
   return <section className="dsh-wp-work-section">
-    <header><h4>{title}</h4>{button}</header>
+    <header>{header ?? <h4>{title}</h4>}{button}</header>
     {children}
   </section>
 }
@@ -191,6 +192,11 @@ interface PageProps {
   taskList: ReactNode
   sessionActions: ReactNode
   leadControl: ReactNode
+  projectMeta?: ReactNode
+  splitButton?: ReactNode
+  newSession?: ReactNode
+  caseDashboard?: CaseDashboardData
+  openCasePending?(): void
 }
 
 function ReviewActions({ task, busy, change }: {
@@ -256,7 +262,7 @@ export function WorkbenchPages(props: PageProps) {
       completions.set(item.target, item.at)
     }
   }
-  const recent = tasks.filter(task => task.state === 'done').reverse().sort((a, b) =>
+  const recent = tasks.filter(task => task.state === 'done' && !task.hearingId).reverse().sort((a, b) =>
     (completions.get(b.id) ?? '').localeCompare(completions.get(a.id) ?? '')).slice(0, 3)
   const dispatches = [
     ...tasks.filter(task => task.state === 'waiting'),
@@ -275,6 +281,18 @@ export function WorkbenchPages(props: PageProps) {
       onClick={task ? () => visitTask(task) : event ? () => visitAgenda(event) : undefined} />
   }
   const inLeadMode = props.leadMode === 'lead'
+  const caseDash = props.caseDashboard
+  const pendingItems = (caseDash?.pendingItems ?? []).filter(item => !item.done)
+  const pendingCount = caseDash ? caseDash.pendingOpenCount : 0
+  const recentArtifacts = caseDash?.recentArtifacts ?? []
+  const nextEvent = caseDash?.nextEvent?.at ? caseDash.nextEvent : undefined
+  const showLeadingSlot = pendingItems.length > 0 && dispatches.length > 0
+  const openPendingView = props.openCasePending ?? caseDash?.openPending
+  const progressParts = [
+    attention ? `${attention} 项待处理` : '',
+    pendingCount > 0 ? `${pendingCount} 项待核` : '',
+  ].filter(Boolean)
+  const progressTitle = progressParts.length ? `项目进展 · ${progressParts.join(' · ')}` : '项目进展'
   return <div className="dsh-wp-work-stack">
     <section className="dsh-wp-work-lead" aria-label="主会话编排">
       <div className="dsh-wp-work-lead-copy">
@@ -289,25 +307,35 @@ export function WorkbenchPages(props: PageProps) {
           </button>}
           {lead && props.leadStatus && <span className="dsh-wp-board-meta">{props.leadStatus}</span>}
         </div>
-        {!lead && <span className="dsh-wp-board-meta">指定一条主会话后，可在此一键切换 /lead 拆解并自动回流产出。</span>}
+        {lead
+          ? props.projectMeta && <span className="dsh-wp-work-lead-sub">{props.projectMeta}</span>
+          : <span className="dsh-wp-board-meta">指定一条主会话后，可在此一键切换 /lead 拆解并自动回流产出。{props.projectMeta ? <> · {props.projectMeta}</> : null}</span>}
       </div>
       <div className="dsh-wp-work-lead-control">
         {lead && <Button type="button" size="sm" variant="outline" className="dsh-wp-work-lead-open" onClick={() => props.openSession(lead)}>进入主会话 ↗</Button>}
+        {props.splitButton}
+        {props.newSession}
         {props.leadControl}
       </div>
     </section>
-    <Block title={attention ? `项目进展 · ${attention} 项待处理` : '项目进展'} button={<Button type="button" size="sm" variant="ghost"
-      onClick={() => changePage('schedule-tasks')}>全部任务</Button>}>
-      {dispatches.length ? <div className="dsh-wp-work-dispatches">{dispatches.map(task => {
+    <Block title={progressTitle} button={<div className="dsh-wp-work-section-head-actions">
+      {openPendingView && pendingItems.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={openPendingView}>全部待核 ↗</Button>}
+      <Button type="button" size="sm" variant="ghost" onClick={() => changePage('schedule-tasks')}>全部任务</Button>
+    </div>}>
+      {(dispatches.length || pendingItems.length) ? <div className="dsh-wp-work-dispatches">{dispatches.map(task => {
         const title = taskTitle(task, props.sessionName)
-        const carrier = task.dispatchKind === 'subagent' || task.child ? '子代理'
+        const carrier = !!task.hearingId ? '庭审准备' : task.dispatchKind === 'subagent' || task.child ? '子代理'
           : task.dispatchKind === 'session' || task.source === 'delegated' ? '独立会话' : '手动任务'
         const summary = task.callbackSummary ? stripMarkdown(task.callbackSummary) : undefined
         const question = task.state === 'waiting' ? task.pendingQuestion : undefined
         return <article key={projectTaskSyncKey(task)} className="dsh-wp-work-dispatch">
           <div className="dsh-wp-work-dispatch-row">
             <div className="dsh-wp-work-dispatch-title">
-              <button type="button" className="dsh-wp-board-task" onClick={() => visitTask(task)}>{title}</button>
+              {showLeadingSlot && <span className="dsh-wp-work-lead-slot" data-task-state={task.state} aria-hidden="true">
+                <span className="dsh-wp-work-lead-dot" />
+              </span>}
+              <button type="button" className={task.hearingId ? 'dsh-wp-work-pending-title' : 'dsh-wp-board-task'}
+                title={task.hearingId ? title : undefined} onClick={() => visitTask(task)}>{title}</button>
               <RuntimeIcon provider={task.runtimeProvider} />
               {task.decisionGate?.required && task.state === 'review' && !!task.revision &&
                 <span className="dsh-wp-run-badge">第 {task.revision} 版</span>}
@@ -363,17 +391,44 @@ export function WorkbenchPages(props: PageProps) {
                 </span>)}
           </div>}
         </article>
+      })}{pendingItems.slice(0, 3).map(item => {
+        const meta = item.due ? `${item.due.length >= 10 ? dateLabel(item.due.slice(0, 10)) : item.due}到期` : ''
+        return <article key={`pending:${item.id}`} className="dsh-wp-work-dispatch dsh-wp-work-pending-row">
+          <div className="dsh-wp-work-dispatch-row">
+            <div className="dsh-wp-work-dispatch-title">
+              {caseDash?.togglePending && <span className="dsh-wp-work-lead-slot">
+                <input type="checkbox" className="dsh-wp-work-pending-check"
+                  disabled={props.busy} aria-label={`完成待核：${item.title}`}
+                  onChange={event => void caseDash.togglePending?.(item.id, event.target.checked)} />
+              </span>}
+              {openPendingView
+                ? <button type="button" className="dsh-wp-work-pending-title" title={item.title} onClick={openPendingView}>{item.title}</button>
+                : <span className="dsh-wp-work-pending-title" title={item.title}>{item.title}</span>}
+            </div>
+            <div className="dsh-wp-work-dispatch-meta">
+              <span className="dsh-wp-state-pill" data-task-state="review">待核</span>
+              {item.issueRef && <span className="dsh-wp-run-badge">{item.issueRef}</span>}
+              {meta && <span className="dsh-wp-board-meta">{meta}</span>}
+            </div>
+          </div>
+        </article>
       })}</div> : <Empty>暂无进行中、待验收或最近完成的任务。</Empty>}
     </Block>
     <div className="dsh-wp-work-columns dsh-wp-work-summaries">
       <Block title="近期截止与日程" button={<Button type="button" size="sm" variant="ghost"
         onClick={() => changePage('schedule-tasks')}>日程与任务 ↗</Button>}>
-        {upcoming.length === 0 ? <Empty>{props.detailError ? '日程暂时无法读取' : detail ? '近期暂无日程' : '正在读取日程…'}</Empty>
+        {nextEvent && <Entry title={nextEvent.title || '开庭 / 程序节点'} badge="程序节点"
+          meta={[nextEvent.at.length >= 10 ? activityTime(nextEvent.at) : nextEvent.at, nextEvent.location].filter(Boolean).join(' · ')}
+          onClick={() => changePage('schedule-tasks')} />}
+        {!nextEvent && upcoming.length === 0 ? <Empty>{props.detailError ? '日程暂时无法读取' : detail ? '近期暂无日程' : '正在读取日程…'}</Empty>
           : upcoming.map(item => <Entry key={agendaKey(item)} title={item.title}
             meta={`${dateLabel(item.date)}${item.time ? ` ${item.time}` : ''} · ${types[item.kind]}`} onClick={() => visitAgenda(item)} />)}
       </Block>
       <Block title="项目动态与回顾" button={<Button type="button" variant="ghost" size="sm" onClick={props.editReview}>记录审阅</Button>}>
-        {activity.length ? activity.slice(0, 5).map(activityEntry)
+        {recentArtifacts.slice(0, 5).map(item => <Entry key={`art:${item.id}`} title={item.title}
+          meta={[item.kind || '案件成果', item.at ? String(item.at).slice(0, 10) : ''].filter(Boolean).join(' · ')}
+          onClick={item.path && caseDash?.openArtifact ? () => caseDash.openArtifact?.(item.path!) : undefined} />)}
+        {(activity.length || recentArtifacts.length) ? activity.slice(0, 5).map(activityEntry)
           : <Empty>{props.detailError || (detail ? '暂无项目记录' : '正在读取项目记录…')}</Empty>}
         {activity.length > 5 && <details className="dsh-wp-work-history">
           <summary>查看较早动态</summary>

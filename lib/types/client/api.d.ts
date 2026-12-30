@@ -106,8 +106,6 @@ export interface SpacesApi {
     }>;
     /** One workspace's additional dirs. */
     getDirs(workspaceId: string): Promise<string[]>;
-    /** Replace one workspace's additional dirs. */
-    setDirs(workspaceId: string, dirs: string[]): Promise<string[]>;
     /**
      * Hand one local path to the OS (plugin-owned route — bypasses any openPath
      * interception by other plugins): a directory opens in the file manager, a

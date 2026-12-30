@@ -747,7 +747,7 @@ export function PluginSettingsPage({
       <Group title="配置入口">
         <div className="dsh-wp-ps-card">
           <SettingRow title="工作区管理">
-            在左栏工作区「… → 管理工作区」配置项目模式、附加目录、规则与编排。
+            在左栏工作区「… → 管理工作区」配置项目模式、规则与编排。附加目录由 DSH 的“编辑工作区”管理。
           </SettingRow>
           <SettingRow title="项目工作台">
             从左栏「工作区总览」打开指挥台、会话、文件与日程任务。停用模块会保留已保存数据。

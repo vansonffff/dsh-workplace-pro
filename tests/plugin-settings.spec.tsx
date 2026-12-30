@@ -168,7 +168,7 @@ describe('插件设置页', () => {
     expect(container.textContent).toContain('插件已安装')
     expect(container.textContent).toContain('桥接未启动 · 首次同步或点击「测试连接」时自动启动')
     expect(container.textContent).not.toContain('stopped')
-    await toggle('项目工作台与多目录编排')
+    await toggle('项目工作台与编排')
     expect(overview().className).toContain('dsh-wp-ps-banner')
     await toggle('工作区规则与角色')
     expect(overview().textContent).toContain('全部功能模块已停用')
@@ -237,8 +237,8 @@ describe('插件设置页', () => {
     const { container, overview, toggle } = await mount(async () => { throw new Error('404') })
     expect(overview().className).toContain('dsh-wp-ps-banner-blocked')
     expect(container.textContent).toContain('v0.')
-    await toggle('项目工作台与多目录编排')
-    expect(container.querySelector('[aria-label="启用项目工作台与多目录编排"]')?.getAttribute('aria-checked')).toBe('false')
+    await toggle('项目工作台与编排')
+    expect(container.querySelector('[aria-label="启用项目工作台与编排"]')?.getAttribute('aria-checked')).toBe('false')
   })
 
   it('环境请求使用独立前缀，手动提交通知宿主绕过缓存', async () => {

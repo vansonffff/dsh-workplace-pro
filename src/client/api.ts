@@ -117,8 +117,6 @@ export interface SpacesApi {
 
   /** One workspace's additional dirs. */
   getDirs(workspaceId: string): Promise<string[]>
-  /** Replace one workspace's additional dirs. */
-  setDirs(workspaceId: string, dirs: string[]): Promise<string[]>
   /**
    * Hand one local path to the OS (plugin-owned route — bypasses any openPath
    * interception by other plugins): a directory opens in the file manager, a
@@ -241,10 +239,6 @@ export function createSpacesApi(base = DIRS_API_BASE, scope?: ProjectFileScope):
       request(base, 'POST', '/folder-sessions', { workspaceId, path, ...change }, folderRouteMissing),
     getDirs: async (workspaceId) => {
       const parsed = await request<{ dirs: string[] }>(base, 'GET', `/dirs?workspaceId=${enc(workspaceId)}`)
-      return parsed.dirs
-    },
-    setDirs: async (workspaceId, dirs) => {
-      const parsed = await request<{ dirs: string[] }>(base, 'PUT', '/dirs', { workspaceId, dirs })
       return parsed.dirs
     },
     openPath: async (path, cwd = path, action) => { await request<{ ok: boolean }>(base, 'POST', '/open-directory', { ...scope, path, cwd, action }) },

@@ -148,10 +148,6 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
     return () => { active = false }
   }, [menuWorkspaceFolder, projectDirectoryAction, rowMenu])
   const projectMenuAction = projectMenu?.target === rowMenu ? projectMenu?.action : undefined
-  /** The in-page folder picker is replacing the tree body (添加目录). */
-  const [picking, setPicking] = useState(false)
-  /** A failed 添加目录, shown like a failed fetch. */
-  const [pickError, setPickError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
     if (cwd === undefined || cwd === '') {
@@ -169,30 +165,6 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
 
   useEffect(() => { void refresh() }, [refresh, reloadKey])
 
-  /**
-   * Add the picked directory to this Session's workspace.
-   *
-   * The record's own id is used when there is one; on a first-time add there is
-   * no record yet, so the id comes from the client workspace registry — the same
-   * resolution the host performs for `/adddir`. The tree is then re-read rather
-   * than patched locally, because the server canonicalizes the path it stores
-   * (the picker may have walked through a symlink) and the row must show that.
-   */
-  const addPickedDirectory = useCallback(async (picked: string) => {
-    setPicking(false)
-    setPickError(null)
-    const workspaceId = project?.workspaceId ?? (cwd === undefined ? undefined : resolveWorkspaceId(cwd))
-    if (workspaceId === undefined) {
-      setPickError('找不到这个会话所属的工作区，无法添加目录')
-      return
-    }
-    try {
-      await api.setDirs(workspaceId, [...(project?.dirs ?? []), picked])
-      setReloadKey(key => key + 1)
-    } catch (reason) {
-      setPickError(reason instanceof Error ? reason.message : String(reason))
-    }
-  }, [api, cwd, project, resolveWorkspaceId])
   // Clear a pending refresh-blink timer on unmount.
   useEffect(() => () => { window.clearTimeout(refreshTimer.current) }, [])
 
@@ -394,17 +366,6 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
         >
           <IconRefreshOutlineRegular size={16} />
         </button>
-        {!mainArea && <button
-          type="button"
-          className="dsh-wp-tab-icon-btn"
-          title="添加附加目录"
-          aria-label="添加附加目录"
-          data-dsh-workplace-add-dir
-          disabled={uploading || picking || cwd === undefined || cwd === ''}
-          onClick={() => { setPickError(null); setPicking(true) }}
-        >
-          <IconPlusOutlineRegular size={16} />
-        </button>}
       </div>
       <input
         ref={fileInputRef}
@@ -442,15 +403,6 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
       navigation={sessionNavigation}
       onBack={() => { selectSessionFolder(null) }}
     />
-  } else if (picking) {
-    body = (
-      <FolderPicker
-        api={api}
-        initialPath={project?.path ?? cwd ?? ''}
-        onPick={(picked) => { void addPickedDirectory(picked) }}
-        onCancel={() => { setPicking(false) }}
-      />
-    )
   } else if (error !== null) {
     body = <div className="dsh-wp-tab-note dsh-wp-tab-error">{error}</div>
   } else if (project === undefined) {
@@ -528,11 +480,6 @@ export function ProjectTab(props: ProjectTabProps): ReactNode {
   return (
     <div className={`dsh-wp-tab${mainArea ? " dsh-wp-main-files" : ""}`} data-dsh-workplace-tab>
       {sessionFolder === null && toolbar}
-      {pickError !== null && (
-        <div role="alert" className="dsh-wp-files-status dsh-wp-files-status-fail" title={pickError}>目录添加失败：
-          {pickError}
-        </div>
-      )}
       {uploadStatus !== null && (
         <div role={uploadStatus.failed ? 'alert' : 'status'} className={uploadStatus.failed ? 'dsh-wp-files-status dsh-wp-files-status-fail' : 'dsh-wp-files-status'} title={uploadStatus.text}>
           {uploadStatus.text}

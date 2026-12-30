@@ -1,11 +1,11 @@
-import { Children, useState, useRef, useEffect } from 'react';
+import { createElement, Children, useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { jsxs, Fragment, jsx } from 'react/jsx-runtime';
 import { FONT_SECONDARY, BORDER_L2, BG_LAYER_2, LABEL_PRIMARY } from './tokens.js';
 import { createPortal } from 'react-dom';
 
 
     // 4.0：下拉选项使用宿主浮层语义；键盘选择与焦点返回均由组件管理。
-    function Select({ children, value, onChange, disabled, style, className, listClassName, ...props }) {
+    function Select({ children, triggerLabel, wrapOptions, value, onChange, disabled, style, className, listClassName, ...props }) {
       const options = Children.toArray(children).filter(Boolean);
       const [open, setOpen] = useState(false);
       const trigger = useRef(null);
@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
       const close = () => { setOpen(false); trigger.current?.focus({ preventScroll: true }); };
       const toggle = () => { setRect(trigger.current.getBoundingClientRect()); setOpen(!open); };
       useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
-      useEffect(() => {
+      useLayoutEffect(() => {
         if (!open) return;
         const outside = event => {
           if (!trigger.current?.contains(event.target) && !menu.current?.contains(event.target)) setOpen(false);
@@ -26,8 +26,16 @@ import { createPortal } from 'react-dom';
         window.addEventListener('scroll', reposition, true);
         const active = menu.current?.querySelector('[aria-selected="true"]') || menu.current?.querySelector('[role="option"]');
         active?.focus({ preventScroll: true });
+        if (wrapOptions && active && menu.current) menu.current.scrollTop = Math.max(0,active.offsetTop - 8);
         if (menu.current) {
           const menuRect = menu.current.getBoundingClientRect();
+          if (wrapOptions) {
+            const bottom = window.innerHeight - 8;
+            const top = rect.bottom + 4 + menuRect.height <= bottom
+              ? rect.bottom + 4 : Math.max(8, rect.top - menuRect.height - 4);
+            menu.current.style.top = top+'px';
+            menu.current.style.maxHeight = Math.max(48,Math.min(240,bottom-top))+'px';
+          }
           if (menuRect.right > window.innerWidth - 8) {
             menu.current.style.left = `${Math.max(8, window.innerWidth - menuRect.width - 8)}px`;
           }
@@ -49,7 +57,7 @@ import { createPortal } from 'react-dom';
             if (!event.repeat) toggle();
           },
           children: [
-            jsx('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, children: selected?.props.children ?? value }),
+            jsx('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, children: triggerLabel ?? selected?.props.children ?? value }),
             jsx('span', {
               'aria-hidden': true,
               style: { width: 16, height: 16, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', opacity: 0.72 },
@@ -72,10 +80,10 @@ import { createPortal } from 'react-dom';
               rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : (at + (event.key === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length]?.focus();
             }
           },
-          children: options.map(option => jsx('button', { key: option.key, type: 'button', role: 'option', className: 'wsp7k_selectOption', disabled: option.props.disabled,
+          children: options.map(option => createElement('button', { key: option.key, type: 'button', role: 'option', className: 'wsp7k_selectOption', disabled: option.props.disabled,
             title: option.props.title,
             'aria-selected': String(option.props.value) === String(value),
-            style: { display: 'block', width: '100%', minHeight: 32, border: 0, borderRadius: 12, padding: '4px 10px', textAlign: 'left', font: 'inherit', color: 'inherit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', background: String(option.props.value) === String(value) ? 'var(--dsw-alias-interactive-bg-active, #0000000f)' : 'transparent' },
+            style: { display: 'block', width: '100%', minHeight: 32, border: 0, borderRadius: 12, padding: '4px 10px', textAlign: 'left', font: 'inherit', color: 'inherit', whiteSpace: wrapOptions ? 'normal' : 'nowrap', overflowWrap: 'anywhere', overflow: 'hidden', textOverflow: 'ellipsis', background: String(option.props.value) === String(value) ? 'var(--dsw-alias-interactive-bg-active, #0000000f)' : 'transparent' },
             onClick: () => { onChange?.({ target: { value: String(option.props.value) } }); close(); }, children: option.props.children,
           })),
         }), document.body) : null,

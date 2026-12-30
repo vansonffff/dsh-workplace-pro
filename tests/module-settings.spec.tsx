@@ -29,9 +29,9 @@ describe('插件详情页模块设置', () => {
   }
   it('使用宿主表单和读取到的 revision 保存开关，状态由表单回读更新', async () => {
     const { container, root, writes } = await mount(true)
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="启用项目工作台与多目录编排"]')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="启用项目工作台与编排"]')!.click())
     expect(writes).toEqual([{ ops: [{ op: 'set', path: ['features', 'multiProject'], value: false }], revision: 7 }])
-    expect(container.querySelector('[aria-label="启用项目工作台与多目录编排"]')!.getAttribute('aria-checked')).toBe('false')
+    expect(container.querySelector('[aria-label="启用项目工作台与编排"]')!.getAttribute('aria-checked')).toBe('false')
     await act(async () => root.unmount());container.remove()
   })
   it('宿主拒绝保存时显示错误并保持原开关状态', async () => {

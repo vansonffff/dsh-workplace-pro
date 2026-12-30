@@ -35,6 +35,8 @@ export interface ProjectTask {
     id: string;
     title: string;
     source: 'manual' | 'team' | 'delegated';
+    /** 仅在客户端展示的庭审准备行，不进入项目持久化或交办通道。 */
+    hearingId?: string;
     state: ProjectTaskState;
     sessionId?: string;
     child?: {

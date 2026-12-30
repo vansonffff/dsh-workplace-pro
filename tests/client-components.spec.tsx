@@ -7,7 +7,8 @@
 
 // @vitest-environment jsdom
 
-import { createElement, type ReactNode } from 'react'
+import { caseViews } from '../src/client/project-cases.ts'
+import { createElement, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -82,11 +83,6 @@ function fakeApi(
       folderSessions: async () => ({ ids: [], canCreate: false }),
       changeFolderSession: async () => ({ ids: [] }),
       getDirs: async (workspaceId) => [...(dirsByWorkspaceCopy[workspaceId] ?? [])],
-      setDirs: async (workspaceId, dirs) => {
-        calls.push({ op: 'setDirs', workspaceId, dirs })
-        dirsByWorkspaceCopy[workspaceId] = [...dirs]
-        return [...dirs]
-      },
       openPath: async (path) => { openedDirs.push(path) },
       pickList: async (rawPath): Promise<PickLevel> => {
         listed.push(rawPath)
@@ -493,7 +489,7 @@ describe('项目工作台', () => {
     container: HTMLElement; change: ReturnType<typeof vi.fn>; unlinkSession: ReturnType<typeof vi.fn>
     openFile: ReturnType<typeof vi.fn>; openSession: ReturnType<typeof vi.fn>; openSplit?: ReturnType<typeof vi.fn>
     click(label: string, area?: ParentNode): Promise<void>
-  }) => Promise<void>, extra: { openSplit?: ReturnType<typeof vi.fn> } = {}) {
+  }) => Promise<void>, extra: { cases?: ReturnType<typeof caseViews>; openSplit?: ReturnType<typeof vi.fn> } = {}) {
     const { service } = fakeWorkspaces()
     let renderPanel: (() => ReactNode) | undefined
     const slots: ClientSlotsService = {
@@ -521,6 +517,7 @@ describe('项目工作台', () => {
       second: { displayTitle: '流水核验', updatedAt: Date.UTC(2026, 11, 4) },
     } }
     const overview = mountProjectBoard(slots, { selectPanel() {}, panelInfo: { getSnapshot: () => ({ activePanelId: null }) } }, {
+      cases: extra.cases,
       workspaces: service.list,
       api: {
         read: async () => ({
@@ -561,6 +558,83 @@ describe('项目工作台', () => {
       }
     }
   }
+
+  it('仅在确认关联后插入底稿，服务卸载回到普通四页', async () => {
+    const cases = caseViews()
+    const detach = cases.attach(function View({ onLinked, onDashboard, page, children, unlinkRequest, onHearing }) {
+      useEffect(() => {
+        onLinked?.(true, { binding: 'a', name: '示例租赁案', role: '原告', stage: '一审' })
+        onHearing?.({ binding: 'a', items: [{ id: 'TASK-1', title: '核对庭审材料', done: false }], update: async () => {} })
+        onDashboard?.({
+          binding: 'a',
+          pendingOpenCount: 2,
+          pendingItems: [{ id: 'P-1', title: '核实款项备注', issueRef: 'ISS-0001', done: false }],
+          nextEvent: { at: '2027-01-08T09:30:00', location: '示例法庭', title: '二审开庭' },
+          recentArtifacts: [{ id: 'A-1', title: '辩论提纲初稿', kind: '分析成果', at: '2026-12-29', path: 'draft.md' }],
+          togglePending: async () => {},
+          openPending: () => {},
+          openIssues: () => {},
+          openSwitchCase: () => {},
+        })
+      }, [])
+      if (unlinkRequest) return <div>确认解除</div>
+      return page === 'workpaper' ? <div>虚构案件底稿</div> : children
+    })
+    await withBoard(async ({container, click}) => {
+      const labels = () => [...container.querySelectorAll('[aria-label="项目页面"] button')].map(b=>b.textContent)
+      expect(labels()).toEqual(['指挥台','底稿','会话','文件','日程与任务'])
+      expect(container.querySelector('.dsh-wp-work-pending-title')?.textContent).toBe('核实款项备注')
+      expect(container.querySelector('.dsh-wp-work-pending-row .dsh-wp-state-pill')?.textContent).toBe('待核')
+      expect(container.querySelector('.dsh-wp-work-pending-row')?.textContent).not.toContain('案件待核')
+      expect(container.textContent).toContain('ISS-0001')
+      expect(container.textContent).toContain('二审开庭')
+      expect(container.textContent).toContain('程序节点')
+      expect(container.textContent).toContain('辩论提纲初稿')
+      expect(container.textContent).not.toContain('案件资料 ↗')
+      expect(container.querySelector('.dsh-wp-board-command-tools')).toBeNull()
+      await click('底稿')
+      expect(container.textContent).toContain('虚构案件底稿')
+      expect(container.querySelector('.dsh-wp-paper-identity')?.textContent).toContain('示例租赁案')
+      expect(container.querySelector('.dsh-wp-paper-toggle')).toBeNull()
+      expect(container.querySelector('.dsh-wp-board-breadcrumb')!.compareDocumentPosition(container.querySelector('.dsh-wp-paper-identity')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      await click('日程与任务')
+      expect(container.textContent).toContain('核对庭审材料')
+      expect(container.textContent).toContain('庭审准备 · TASK-1')
+      const scopeGroup = container.querySelector('[aria-label="任务范围"]')!
+      expect(scopeGroup.textContent).toContain('案件待核 (2)')
+      expect(scopeGroup.closest('header')).not.toBeNull()
+      expect(container.querySelector('.dsh-wp-work-scope-bar')).toBeNull()
+      await click('案件待核 (2)', scopeGroup)
+      expect(container.querySelector('[aria-label="案件待核清单"]')?.textContent).toContain('核实款项备注')
+      await click('会话')
+      expect(container.textContent).toContain('引用当前争点')
+      await click('文件')
+      expect(container.querySelector('[aria-label="文件范围"]')).toBeNull()
+      await click('案件管理', container.querySelector('.dsh-wp-paper-identity')!)
+      expect(document.body.textContent).not.toContain('案件资料')
+      expect(document.body.textContent).not.toContain('查看案件概况')
+      await click('解除关联', document.body)
+      expect(container.textContent).toContain('确认解除')
+      await act(async () => detach())
+      expect(container.querySelector('.dsh-wp-paper-identity')).toBeNull()
+      expect(labels()).toEqual(['指挥台','会话','文件','日程与任务'])
+      expect(container.textContent).not.toContain('虚构案件底稿')
+    }, { cases })
+  })
+
+  it('项目名与案名相同时，顶栏身份胶囊只展示角色与阶段不重复案名', async () => {
+    const cases = caseViews()
+    const detach = cases.attach(function View({ onLinked, children }) {
+      useEffect(() => { onLinked?.(true, { binding: 'b', name: folder, role: '原告', stage: '重审二审' }) }, [])
+      return children
+    })
+    await withBoard(async ({ container }) => {
+      const btn = container.querySelector('.dsh-wp-paper-identity-btn')
+      expect(btn?.textContent?.trim()).toBe('原告 · 重审二审')
+      expect(btn?.getAttribute('title')).toBe(folder)
+      await act(async () => detach())
+    }, { cases })
+  })
 
   it('指挥台显示四页入口、主会话和活跃任务，并保留项目登记及新建会话', async () => {
     await withBoard(async ({ container, change, click }) => {
@@ -967,7 +1041,7 @@ describe('WorkspaceDialog', () => {
 
   const workspace = (): ClientWorkspaceView => WORKSPACES[0]!
 
-  it('shows the workspace path and every additional dir, and removes one', async () => {
+  it('shows the main directory and uses native folder management only', async () => {
     const fake = fakeApi({ w1: [ROOT_B, ROOT_C] })
     const html = await renderWithEffects(createElement(WorkspaceDialog, {
       workspace: workspace(),
@@ -979,185 +1053,9 @@ describe('WorkspaceDialog', () => {
     expect(html).toContain('管理工作区')
     expect(html).toContain('主目录')
     expect(html).toContain(ROOT_A)
-    expect(html).toContain('附加可写目录')
-    expect(html).toContain('proj-b')
-    expect(html).toContain(ROOT_B)
-
-    // Remove one additional dir via its row's 移除 button.
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    await act(async () => {
-      root.render(createElement(WorkspaceDialog, {
-        workspace: workspace(),
-        api: fake.api,
-        workspaces: fakeWorkspaces().service,
-        profile: fakeProfile(),
-        onClose: () => {},
-      }))
-    })
-    await act(async () => {})
-    const removeButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('button[title="移除附加目录"]'))
-    expect(removeButtons).toHaveLength(2)
-    await act(async () => {
-      removeButtons[0]!.click()
-    })
-    await act(async () => {})
-    expect(fake.dirsByWorkspace.w1).toEqual([ROOT_C])
-    expect(fake.calls).toEqual([{ op: 'setDirs', workspaceId: 'w1', dirs: [ROOT_C] }])
-    root.unmount()
-    container.remove()
-  })
-
-  it('adds the current (workspace) dir through the in-page picker', async () => {
-    const fake = fakeApi({ w1: [] }, { [ROOT_A]: ['shared'] })
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    await act(async () => {
-      root.render(createElement(WorkspaceDialog, {
-        workspace: workspace(),
-        api: fake.api,
-        workspaces: fakeWorkspaces().service,
-        profile: fakeProfile(),
-        onClose: () => {},
-      }))
-    })
-    await act(async () => {})
-    expect(container.querySelectorAll('.dsh-wp-dialog-row').length).toBe(0)
-    clickButton(container, '添加附加目录')
-    await act(async () => {})
-    // The in-page picker opened (no OS dialog), listing ROOT_A's subdirs.
-    expect(container.textContent).toContain('选择当前目录')
-    expect(container.textContent).toContain('shared')
-    expect(fake.listed).toContain(ROOT_A)
-    clickButton(container, '选择当前目录')
-    await act(async () => {})
-    expect(fake.dirsByWorkspace.w1).toEqual([ROOT_A])
-    expect(fake.calls).toEqual([{ op: 'setDirs', workspaceId: 'w1', dirs: [ROOT_A] }])
-    root.unmount()
-    container.remove()
-  })
-
-  it('descends into a subdirectory and adds that folder', async () => {
-    const fake = fakeApi({ w1: [] }, { [ROOT_A]: ['shared'], [`${ROOT_A}\\shared`]: [] })
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    await act(async () => {
-      root.render(createElement(WorkspaceDialog, {
-        workspace: workspace(),
-        api: fake.api,
-        workspaces: fakeWorkspaces().service,
-        profile: fakeProfile(),
-        onClose: () => {},
-      }))
-    })
-    await act(async () => {})
-    clickButton(container, '添加附加目录')
-    await act(async () => {})
-    const target = `${ROOT_A}\\shared`
-    clickButton(container, 'shared')
-    await act(async () => {})
-    expect(container.textContent).toContain(target)
-    clickButton(container, '选择当前目录')
-    await act(async () => {})
-    expect(fake.dirsByWorkspace.w1).toEqual([target])
-    expect(fake.calls).toEqual([{ op: 'setDirs', workspaceId: 'w1', dirs: [target] }])
-    root.unmount()
-    container.remove()
-  })
-
-  it('jumps to a Git-Bash style drive root typed in the path input', async () => {
-    const fake = fakeApi({ w1: [] }, { 'D:\\': ['data'] })
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    await act(async () => {
-      root.render(createElement(WorkspaceDialog, {
-        workspace: workspace(),
-        api: fake.api,
-        workspaces: fakeWorkspaces().service,
-        profile: fakeProfile(),
-        onClose: () => {},
-      }))
-    })
-    await act(async () => {})
-    clickButton(container, '添加附加目录')
-    await act(async () => {})
-    // Type a Git-Bash root and press Enter → the picker asks pickList('/d').
-    const input = container.querySelector<HTMLInputElement>('.dsh-wp-folder-picker-input')!
-    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
-    await act(async () => {
-      setValue.call(input, '/d')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    await act(async () => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    })
-    await act(async () => {})
-    expect(fake.listed).toContain('/d')
-    // The host-normalized drive root (D:\) is now displayed and browsable.
-    expect(container.textContent).toContain('D:\\')
-    clickButton(container, 'data')
-    await act(async () => {})
-    expect(container.textContent).toContain('D:\\data')
-    clickButton(container, '选择当前目录')
-    await act(async () => {})
-    expect(fake.dirsByWorkspace.w1).toEqual(['D:\\data'])
-    expect(fake.calls).toEqual([{ op: 'setDirs', workspaceId: 'w1', dirs: ['D:\\data'] }])
-    root.unmount()
-    container.remove()
-  })
-
-  it('does not add when the picker is cancelled', async () => {
-    const fake = fakeApi({ w1: [] }, { [ROOT_A]: ['shared'] })
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    await act(async () => {
-      root.render(createElement(WorkspaceDialog, {
-        workspace: workspace(),
-        api: fake.api,
-        workspaces: fakeWorkspaces().service,
-        profile: fakeProfile(),
-        onClose: () => {},
-      }))
-    })
-    await act(async () => {})
-    clickButton(container, '添加附加目录')
-    await act(async () => {})
-    clickButton(container, '取消')
-    await act(async () => {})
-    expect(fake.calls).toHaveLength(0)
-    expect(fake.dirsByWorkspace.w1).toEqual([])
-    root.unmount()
-    container.remove()
-  })
-
-  it('ignores adding a directory already in the list', async () => {
-    const fake = fakeApi({ w1: [ROOT_A] }, { [ROOT_A]: [] })
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    await act(async () => {
-      root.render(createElement(WorkspaceDialog, {
-        workspace: workspace(),
-        api: fake.api,
-        workspaces: fakeWorkspaces().service,
-        profile: fakeProfile(),
-        onClose: () => {},
-      }))
-    })
-    await act(async () => {})
-    clickButton(container, '添加附加目录')
-    await act(async () => {})
-    clickButton(container, '选择当前目录')
-    await act(async () => {})
-    expect(fake.calls).toHaveLength(0)
-    expect(fake.dirsByWorkspace.w1).toEqual([ROOT_A])
-    root.unmount()
-    container.remove()
+    expect(html).toContain('编辑工作区')
+    expect(html).not.toContain('添加附加目录')
+    expect(fake.calls).toEqual([])
   })
 
   it('closes on Escape', async () => {

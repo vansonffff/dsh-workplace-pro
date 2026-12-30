@@ -3,7 +3,7 @@ import type { CommandDefinition } from '@deepseek-ai/dsh-commands';
 import { type FileBlock, type ImageBlock } from '@deepseek-ai/dsh-llm';
 import type { ProjectBoardHost } from './project-board-host.ts';
 import type { ProjectOrchestration, ProjectTask } from './project-board-types.ts';
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
     interface MessageSourceMap {
         'plugin:dsh-workplace-pro': {
             kind: 'plugin:dsh-workplace-pro';

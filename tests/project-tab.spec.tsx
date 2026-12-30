@@ -58,7 +58,6 @@ function fakeApi(project: ProjectView | null, listings: Record<string, ProjectLi
       folderSessions: async () => ({ ids: [], canCreate: false }),
       changeFolderSession: async () => ({ ids: [] }),
       getDirs: async () => [],
-      setDirs: async (workspaceId, dirs) => { dirCalls.push({ workspaceId, dirs: [...dirs] }); return [...dirs] },
       openPath: async (path) => { openedDirs.push(path) },
       pickList: async (path) => ({ path, parent: null, home: 'C:\\Users\\me', dirs: [] }),
       project: async () => { projectReads += 1; return project },
@@ -366,44 +365,6 @@ describe('ProjectTab', () => {
     expect(rowByText(tab, 'readme.md').getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('adds a directory to this workspace from the toolbar', async () => {
-    // The tree is where the user is when they want another root, so the
-    // affordance lives here rather than only in the workspace 「…」 dialog.
-    const fake = fakeApi(PROJECT)
-    const { tab } = await renderTab(fake.api, fakeCtx().ctx, ROOT_A, 's-add', () => 'w1')
-    await act(async () => { toolbarButton(tab, '添加附加目录').click() })
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-
-    const picker = tab.querySelector('[data-dsh-workplace-folder-picker]')
-    expect(picker, 'the in-page picker replaces the tree').not.toBeNull()
-    const choose = Array.from(picker!.querySelectorAll('button'))
-      .find(button => button.textContent?.trim() === '选择当前目录')
-    expect(choose, '选择当前目录').toBeDefined()
-
-    const readsBefore = fake.projectReads
-    await act(async () => { choose!.click() })
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-
-    // The RECORD's id, and the picked directory appended to the existing ones.
-    expect(fake.dirCalls).toEqual([{ workspaceId: PROJECT.workspaceId, dirs: [...PROJECT.dirs, ROOT_A] }])
-    // Re-read, not patched locally: the server canonicalizes what it stores.
-    expect(fake.projectReads).toBeGreaterThan(readsBefore)
-    expect(tab.querySelector('[data-dsh-workplace-folder-picker]')).toBeNull()
-  })
-
-  it('falls back to the registry id on a first-time add, and reports a failure', async () => {
-    const fake = fakeApi(null)
-    const { tab } = await renderTab(fake.api, fakeCtx().ctx, ROOT_A, 's-add2', () => 'w-registry')
-    await act(async () => { toolbarButton(tab, '添加附加目录').click() })
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-    const choose = Array.from(tab.querySelectorAll('button'))
-      .find(button => button.textContent?.trim() === '选择当前目录')!
-    await act(async () => { choose.click() })
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-    // No record exists yet, so the id comes from the workspace registry.
-    expect(fake.dirCalls).toEqual([{ workspaceId: 'w-registry', dirs: [ROOT_A] }])
-  })
-
   it('remembers which directories were open across a remount', async () => {
     // The product UNMOUNTS a tab's body while its tab is not the active one, so
     // a component-held expansion set would forget the tree on every tab switch.
@@ -432,7 +393,7 @@ describe('ProjectTab', () => {
     expect(other.tab.textContent).not.toContain('sub')
   })
 
-  it('工具栏只留面板级操作：搜索 + 刷新 + 添加附加目录（上传改到行右键菜单）', async () => {
+  it('工具栏不再提供附加目录写入入口', async () => {
     const fake = fakeApi(PROJECT)
     const { tab } = await renderTab(fake.api, fakeCtx().ctx)
     // No literal title in the tab content anymore.
@@ -442,8 +403,8 @@ describe('ProjectTab', () => {
     const toolbar = tab.querySelector('.dsh-wp-files-toolbar')!
     const buttons = Array.from(toolbar.querySelectorAll('button')).map(b => b.title)
     // 用户 2026-10-03 决定：后三个入口本质都是"往工作区里加东西"，工具栏只留一个。
-    expect(buttons).toEqual(['刷新', '添加附加目录'])
-    expect(toolbar.querySelector('[data-dsh-workplace-add-dir]')).not.toBeNull()
+    expect(buttons).toEqual(['刷新'])
+    expect(toolbar.querySelector('[data-dsh-workplace-add-dir]')).toBeNull()
     // 上传能力仍在，只是移到了目录行的右键菜单（同一条上传路由，未删能力）。
     expect(toolbar.textContent).not.toContain('上传')
   })

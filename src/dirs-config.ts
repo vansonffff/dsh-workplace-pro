@@ -115,6 +115,9 @@ const SCHEMA = `
     path         TEXT NOT NULL,
     dirs_json    TEXT NOT NULL
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS project_main_roots (
+    workspace_id TEXT PRIMARY KEY, path TEXT NOT NULL
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS folder_sessions (
     workspace_id TEXT NOT NULL,
     folder       TEXT NOT NULL,
@@ -133,6 +136,12 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS project_identities (
     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, folder TEXT NOT NULL,
     UNIQUE (workspace_id, folder)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS project_cases (
+    project_id TEXT PRIMARY KEY REFERENCES project_identities(id),
+    binding_id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL,
+    folder TEXT NOT NULL, matter_id TEXT NOT NULL, location TEXT NOT NULL,
+    source TEXT NOT NULL, confirmed_at TEXT NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS workspace_project_modes (
     workspace_id TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK (mode IN ('single', 'multiple'))
@@ -382,6 +391,33 @@ export function saveProjectOrchestration(workspaceId: string, folder: string, in
   return readProjectOrchestration(workspaceId, folder)
 }
 
+/** Project folders are relative. Never silently move them to a reordered root. */
+export function projectRootGuard(): (id: string, path: string) => boolean {
+  return (id, path) => {
+    const db = getConnection()
+    let row = db.prepare('SELECT path FROM project_main_roots WHERE workspace_id=?').get(id)
+    if (!row) {
+      if (!db.prepare('SELECT 1 FROM workspace_project_modes WHERE workspace_id=? UNION ALL SELECT 1 FROM project_identities WHERE workspace_id=? LIMIT 1').get(id,id)) return true
+      const legacy = db.prepare('SELECT path FROM workspaces WHERE workspace_id=?').get(id)
+      db.prepare('INSERT OR IGNORE INTO project_main_roots(workspace_id,path) VALUES (?,?)').run(id, String(legacy?.path ?? path))
+      row = db.prepare('SELECT path FROM project_main_roots WHERE workspace_id=?').get(id)!
+    }
+    if (row.path === path) return true
+    // 原生主目录可能已从旧父目录的符号链接切换到实体路径。仅在两者均可核实且指向同一目录时更新锚点。
+    const previous = String(row.path)
+    try {
+      const actual = realpathSync.native(path)
+      if (actual !== realpathSync.native(previous)) return false
+      const a = statSync(previous,{ bigint:true })
+      const b = statSync(path,{ bigint:true })
+      if (!a.isDirectory() || !b.isDirectory() || a.dev !== b.dev || a.ino !== b.ino) return false
+      if (previous === actual) return true
+      return db.prepare('UPDATE project_main_roots SET path=? WHERE workspace_id=? AND path=?')
+        .run(actual,id,previous).changes === 1
+    } catch { return false }
+  }
+}
+
 export function registeredProjects(workspaceId: string): { id: string; folder: string }[] {
   return getConnection().prepare('SELECT id, folder FROM project_identities WHERE workspace_id = ?')
     .all(workspaceId) as { id: string; folder: string }[]
@@ -429,6 +465,7 @@ export function reattachProject(workspaceId: string, projectId: string, source: 
       db.exec('ROLLBACK')
       return false
     }
+    if (occupied && projectCase(occupied.id)) { db.exec('ROLLBACK'); return false }
     if (occupied) db.prepare('DELETE FROM project_identities WHERE id = ?').run(occupied.id)
     db.prepare('UPDATE folder_sessions SET folder = ? WHERE workspace_id = ? AND folder = ?').run(destination, workspaceId, source)
     db.prepare('UPDATE project_leads SET folder = ? WHERE workspace_id = ? AND folder = ?').run(destination, workspaceId, source)
@@ -669,4 +706,29 @@ export function matchingWorkspace(
  */
 export function dirsConfigDirectory(): string {
   return requireCanonicalDirectory('dirs config directory', dirname(resolve(dirsConfigPath())))
+}
+
+export interface CaseLocator { matterId: string; path: string; source: string }
+export interface CaseBinding extends CaseLocator { id: string; revision: number; folder: string }
+
+export function projectCase(id: string): CaseBinding | undefined {
+  return getConnection().prepare('SELECT binding_id AS id, revision, folder, matter_id AS matterId, location AS path, source FROM project_cases WHERE project_id=?')
+    .get(id) as CaseBinding | undefined
+}
+
+/** 每次确认都轮换关联标识，解除后重建也不会复用旧页面的版本。 */
+export function replaceProjectCase(workspace: string, id: string, folder: string, expected: string | null, target: CaseLocator | null) {
+  const db = getConnection()
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const current = projectCase(id)
+    if ((current?.id ?? null) !== expected || !db.prepare('SELECT 1 FROM project_identities WHERE workspace_id=? AND id=? AND folder=?').get(workspace,id,folder))
+      throw new Error('项目或案件关联已变化，请刷新')
+    db.prepare('DELETE FROM project_cases WHERE project_id=?').run(id)
+    if (target) db.prepare('INSERT INTO project_cases (project_id,binding_id,revision,folder,matter_id,location,source,confirmed_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(id,crypto.randomUUID(),(current?.revision ?? 0)+1,folder,target.matterId,target.path,target.source,new Date().toISOString())
+    const result = projectCase(id)
+    db.exec('COMMIT')
+    return result
+  } catch (error) { db.exec('ROLLBACK'); throw error }
 }

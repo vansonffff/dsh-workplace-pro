@@ -1,3 +1,4 @@
+import { caseViews } from './project-cases.ts'
 import type { FolderSessionNavigation } from './folder-sessions.tsx'
 import { mountFolderSplit, type SplitLayout, type SplitPanelActions, type SplitSessionService } from './folder-session-split.tsx'
 import { mountProjectBoard, projectForPath } from './project-board.tsx'
@@ -250,9 +251,17 @@ export function apply(ctx: Context): void {
        * 所以先 `retain` 这个会话、写入后再释放。宿主缺任一能力时安全跳过。
        * @returns 草稿是否真的写进去了（缺失能力或宿主拒绝时为 false）。
        */
+      let conversationInput: DraftInput | undefined
+      mount('会话草稿服务', () => {
+        const binding = scoped.inject(['conversation'], (owner: {conversation: {input?: DraftInput}}) => {
+          conversationInput = owner.conversation.input
+          return () => { conversationInput = undefined }
+        })
+        return () => { void binding.dispose() }
+      })
       const fillDraftPrompt = (sessionId: string, prompt: string): boolean => {
         const sessionService = probeService(ctx, 'sessions') as SplitSessionService | undefined
-        const input = (probeService(ctx, 'conversation') as { input?: DraftInput } | undefined)?.input
+        const input = conversationInput ?? (probeService(ctx, 'conversation') as { input?: DraftInput } | undefined)?.input
         if (typeof sessionService?.retain !== 'function' || typeof input?.requestDraftInitialization !== 'function') return false
         const reference = sessionService.retain(sessionId, { source: 'workplaceFolderHandoff' })
         try {
@@ -305,7 +314,9 @@ export function apply(ctx: Context): void {
         if (typeof layout?.selectPanel !== 'function' || typeof uiWorkspace?.openSession !== 'function') return
         let pending: AbortController | undefined
         const cancelPreview = () => pending?.abort()
+        const cases = caseViews()
         overview = mountProjectBoard(slots, layout, {
+          cases, insertCaseDraft: fillDraftPrompt,
           api: projectApi, workspaces: ctx.workspaces.list, sessions: sessions?.list, status: uiSession?.sessionStatus,
           openSession: id => { cancelPreview(); uiWorkspace.openSession(id) },
           openChild: child => { cancelPreview(); uiWorkspace.openSession(child) },
@@ -371,7 +382,8 @@ export function apply(ctx: Context): void {
           openSplit: split === undefined ? undefined : (workspaceId, path, records, currentId, options) =>
             split?.show(workspaceId, path, records, currentId, options),
         })
-        return () => { overview?.dispose(); overview = undefined }
+        const publisher = scoped.inject([], (owner: { provide(name: string, value: typeof cases): void }) => { owner.provide('workplaceCaseViews', cases) })
+        return () => { void publisher.dispose(); overview?.dispose(); overview = undefined }
       })
       if (overview && slots !== undefined) mount('工作区总览右键图标', () =>
         (slots as any).inject?.('contextMenu.icon', () =>

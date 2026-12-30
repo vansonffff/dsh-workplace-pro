@@ -111,6 +111,8 @@ export declare function listAllProjectLeads(): {
     leadMode: ProjectOrchestration['leadMode'];
 }[];
 export declare function saveProjectOrchestration(workspaceId: string, folder: string, input: ProjectOrchestrationChange): ProjectOrchestration;
+/** Project folders are relative. Never silently move them to a reordered root. */
+export declare function projectRootGuard(): (id: string, path: string) => boolean;
 export declare function registeredProjects(workspaceId: string): {
     id: string;
     folder: string;
@@ -211,3 +213,16 @@ export declare function matchingWorkspace(records: Record<string, WorkspaceDirs>
  * the runner derives the workspace SID from it — see `space-sid.ts`.
  */
 export declare function dirsConfigDirectory(): string;
+export interface CaseLocator {
+    matterId: string;
+    path: string;
+    source: string;
+}
+export interface CaseBinding extends CaseLocator {
+    id: string;
+    revision: number;
+    folder: string;
+}
+export declare function projectCase(id: string): CaseBinding | undefined;
+/** 每次确认都轮换关联标识，解除后重建也不会复用旧页面的版本。 */
+export declare function replaceProjectCase(workspace: string, id: string, folder: string, expected: string | null, target: CaseLocator | null): CaseBinding | undefined;

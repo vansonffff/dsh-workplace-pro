@@ -106,8 +106,8 @@ describe('the volatile feature gate', () => {
     apply(ctx, configWith(true, true))
     expect(routes).toContain('/workplace-pro/api/project/ping')
     expect(provided.has('workspaceDirs')).toBe(true)
-    // The profile half's ensureReady hook and the multi half's reminder fold.
-    expect(listeners('agent/pre-step')).toHaveLength(2)
+    // Only the profile hook remains. DSH supplies the environment context.
+    expect(listeners('agent/pre-step')).toHaveLength(1)
     expect(listeners('agent/created')).toHaveLength(2)
     expect(listeners('session/event')).toHaveLength(1)
   })
@@ -147,8 +147,8 @@ describe('the volatile feature gate', () => {
     const { ctx, routes, listeners } = fakeCtx()
     apply(ctx, configWith(false, true))
     expect(routes).toContain('/workplace-pro/api/project/ping')
-    // 多目录独立挂载编排回流与工作区提示。
-    expect(listeners('agent/pre-step')).toHaveLength(1)
+    // Project events still run, without a second context hook.
+    expect(listeners('agent/pre-step')).toHaveLength(0)
     expect(listeners('agent/created')).toHaveLength(1)
   })
 

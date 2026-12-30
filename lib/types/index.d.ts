@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
-import type { WorkspaceRegistryFace } from './dirs-store.ts';
+import type { NativeRegistry } from './dirs-store.ts';
 /** Plugin identity for cordis.yml rows. */
 export declare const name = "dsh-workplace-pro";
 /**
@@ -34,14 +34,12 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
     features: Schema<Schemastery.ObjectS<NoInfer<{
         /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
         profile: Schema<boolean, boolean, "volatile-defined">;
-        /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
         /** Magpie MCP gateway channel for Dida sync (volatile, default on). */
         magpieGateway: Schema<boolean, boolean, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
         /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
         profile: Schema<boolean, boolean, "volatile-defined">;
-        /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
         /** Magpie MCP gateway channel for Dida sync (volatile, default on). */
         magpieGateway: Schema<boolean, boolean, "volatile-defined">;
@@ -55,14 +53,12 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
     features: Schema<Schemastery.ObjectS<NoInfer<{
         /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
         profile: Schema<boolean, boolean, "volatile-defined">;
-        /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
         /** Magpie MCP gateway channel for Dida sync (volatile, default on). */
         magpieGateway: Schema<boolean, boolean, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
         /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
         profile: Schema<boolean, boolean, "volatile-defined">;
-        /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
         multiProject: Schema<boolean, boolean, "volatile-defined">;
         /** Magpie MCP gateway channel for Dida sync (volatile, default on). */
         magpieGateway: Schema<boolean, boolean, "volatile-defined">;
@@ -73,7 +69,7 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
 /** Structural mirror of the workspace registry (see dirs-store.ts). */
 declare module '@deepseek-ai/cordis' {
     interface Context {
-        workspaceRegistry: WorkspaceRegistryFace;
+        workspaceRegistry: NativeRegistry;
     }
 }
 /**

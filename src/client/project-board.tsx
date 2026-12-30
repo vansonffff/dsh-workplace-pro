@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom'
+import { useCaseView, type CaseDashboardData, type HearingList, type caseViews } from './project-cases.ts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button, IconCompareSplitOutlineRegular, IconEllipsisOutlineRegular, IconFlatListOutlineRegular, IconFolderOpenOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ProjectBoardChange, ProjectBoardFolder, ProjectBoardSnapshot, ProjectModelRoute, ProjectTask, ProjectTaskState, ProjectWorkbench } from '../project-board-types.ts'
@@ -35,6 +37,8 @@ interface OverviewNavigation {
 }
 
 interface Services {
+  cases?: ReturnType<typeof caseViews>
+  insertCaseDraft?(sessionId: string, prompt: string): boolean
   api: ReturnType<typeof createProjectBoardApi>
   workspaces: ClientWorkspacesService['list']
   sessions?: SessionList
@@ -69,11 +73,12 @@ function savedProjectPage(id: string): ProjectPage {
     const saved = localStorage.getItem(`${panel}:${id}:page`)
     if (saved === 'sessions-files') return 'sessions'
     if (saved === 'calendar' || saved === 'tasks') return 'schedule-tasks'
+    if (saved === 'workpaper') return saved
     return projectPages.find(row => row[0] === saved)?.[0] ?? 'command'
   } catch { return 'command' }
 }
 function canUpdateTask(task: ProjectTask) {
-  return task.source === 'manual' && !task.implicit && /^[a-zA-Z0-9_-]{8,95}$/.test(task.id)
+  return !task.hearingId && task.source === 'manual' && !task.implicit && /^[a-zA-Z0-9_-]{8,95}$/.test(task.id)
 }
 function countTasks(tasks: ProjectTask[]): Record<ProjectTaskState, number> {
   const counts: Record<ProjectTaskState, number> = {
@@ -114,7 +119,7 @@ function ChevronDownIcon() {
   </svg>
 }
 
-function ProjectPageTabs({ page, busy, onChange }: { page: ProjectPage; busy: boolean; onChange(page: ProjectPage): void }) {
+function ProjectPageTabs({ page, busy, onChange, linked }: { linked: boolean; page: ProjectPage; busy: boolean; onChange(page: ProjectPage): void }) {
   const navRef = useRef<HTMLElement>(null)
   const [indicator, setIndicator] = useState<{ left: number; width: number; animated: boolean } | undefined>(undefined)
 
@@ -135,15 +140,16 @@ function ProjectPageTabs({ page, busy, onChange }: { page: ProjectPage; busy: bo
       })
     }
     measure(true)
+    nav.querySelector<HTMLButtonElement>('button[aria-current="page"]')?.scrollIntoView?.({ block:'nearest', inline:'nearest' })
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => measure(false))
     observer.observe(nav)
     return () => observer.disconnect()
-  }, [page])
+  }, [page, linked])
 
   return <nav ref={navRef} aria-label="项目页面" className="dsh-wp-work-tabs"
     data-indicator={indicator ? 'ready' : undefined}>
-    {projectPages.map(([id, label]) => <button key={id} type="button" aria-current={id === page ? 'page' : undefined}
+    {(linked ? [projectPages[0], ['workpaper','底稿'] as const, ...projectPages.slice(1)] : projectPages).map(([id, label]) => <button key={id} type="button" aria-current={id === page ? 'page' : undefined}
       disabled={busy} onClick={() => onChange(id)}>{label}</button>)}
     {indicator && <span aria-hidden="true" className="dsh-wp-work-tab-indicator"
       data-animated={indicator.animated ? 'true' : undefined}
@@ -155,6 +161,7 @@ function ProjectBoard({ services, navigation, sessionId, variant }: {
   services: Services; navigation: OverviewNavigation; sessionId?: string; variant: ProjectBoardVariant
 }): ReactNode {
   const { workspaces } = services
+  const Library = useCaseView(services.cases)
   const registry = useSyncExternalStore(useCallback(fn => workspaces.subscribe(fn), [workspaces]), useCallback(() => workspaces.getSnapshot(), [workspaces]))
   const sessionStore = services.sessions ?? emptyStore
   const sessions = useSyncExternalStore(useCallback(fn => sessionStore.subscribe(fn), [sessionStore]), useCallback(() => sessionStore.getSnapshot(), [sessionStore]))?.byId
@@ -194,7 +201,7 @@ function ProjectBoard({ services, navigation, sessionId, variant }: {
   if (!workspace) {
     return <section className="dsh-wp-board" aria-label="工作区总览" data-variant={variant}>
       {titlebar}
-      <div className="dsh-wp-board-empty"><IconWorkspaceTreeOutlineRegular size={24} /><p>暂无工作区</p></div>
+      <div className="dsh-wp-board-empty"><IconWorkspaceTreeOutlineRegular size={24} /><p>暂无工作区</p>{Library && <Library />}</div>
     </section>
   }
   const workspaceSelect = <Select className="dsh-wp-board-select dsh-wp-board-crumb-ws" listClassName="dsh-wp-board-options"
@@ -253,6 +260,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
   const [registerOpen, setRegisterOpen] = useState(false)
   const registerForm = useRef<HTMLFormElement>(null)
   const [taskFilter, setTaskFilter] = useState<ProjectTaskState | 'all'>('all')
+  const [taskScope, setTaskScope] = useState<'tasks' | 'pending'>('tasks')
   const [calendarDate, setCalendarDate] = useState(today)
   const preview = useRef<AbortController>(undefined)
   const [pageState, setPage] = useState<{ id: string; page: ProjectPage }>()
@@ -293,8 +301,28 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
     ?? (requiresSessionBinding || data?.settings?.mode === 'multiple' ? undefined : data?.folders[0])
   const currentFolder = current?.folder ?? folder ?? ''
   const projectId = current?.projectId
-  const page = projectId && pageState?.id === projectId ? pageState.page
+  const CaseView = useCaseView(services.cases)
+  const [associationHost, setAssociationHost] = useState<HTMLSpanElement | null>(null)
+  const [caseHeader, setCaseHeader] = useState<{ key:string; binding?:string; name?:string; role?:string; stage?:string }>()
+  const [caseDash, setCaseDash] = useState<{ key: string; data: CaseDashboardData }>()
+  const [caseMenuOpen, setCaseMenuOpen] = useState(false)
+  const caseMenuAnchor = useRef<HTMLButtonElement>(null)
+  const [unlink, setUnlink] = useState<{key:string; count:number}>()
+  const [hearing, setHearing] = useState<{key:string; list:HearingList}>()
+  const [savingHearing, setSavingHearing] = useState(false)
+  const scopeKey = JSON.stringify([workspaceId,projectId,activeSessionId,variant])
+  const linked = !!CaseView && !current?.missing && caseHeader?.key === scopeKey
+  const activeDash = linked && caseDash?.key === scopeKey && caseDash.data.binding === caseHeader?.binding ? caseDash.data : undefined
+  const activeTaskScope = activeDash ? taskScope : 'tasks'
+  const handleCaseDashboard = useCallback((data?: CaseDashboardData) => {
+    setCaseDash(previous => {
+      if (!data) return previous?.key === scopeKey ? undefined : previous
+      return { key: scopeKey, data }
+    })
+  }, [scopeKey])
+  const savedPage = projectId && pageState?.id === projectId ? pageState.page
     : projectId && targetPath === undefined && data?.settings?.mode !== 'single' ? savedProjectPage(projectId) : 'command'
+  const page = savedPage === 'workpaper' && !linked ? 'command' : savedPage
   const detail = projectId === loaded?.id ? loaded?.value : undefined
   const detailError = projectId === loaded?.id ? loaded?.error : undefined
   const changePage = (next: ProjectPage) => {
@@ -323,6 +351,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
     setSyncing(undefined)
     setFolder(name)
     setTaskFilter('all')
+    setTaskScope('tasks')
     setCalendarDate(today())
     setMode(undefined)
     setEditor(undefined)
@@ -432,7 +461,7 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
         const snapshot = await api.read(workspaceId, currentFolder, false)
         if (active && !mutation.current) { setData(snapshot); setReadError(undefined) }
       } catch (error) {
-        if (active) setReadError(errorMessage(error))
+        if (active) { setReadError(errorMessage(error)); setData(undefined) }
       } finally {
         if (active) timer = setTimeout(read, 3000)
       }
@@ -545,10 +574,12 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
       <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={closeRegister}>关闭</Button>
     </div>}
   </form>
-  const renderSimpleHeader = () => <header className="dsh-wp-split-header dsh-wp-board-header">
+  const renderSimpleHeader = () => <><header className="dsh-wp-split-header dsh-wp-board-header">
     <div className="dsh-wp-board-breadcrumb">{workspaceSelect}</div>
     <div className="dsh-wp-board-header-actions">{workspaceMore}</div>
   </header>
+    {CaseView && !readError && <div className="dsh-wp-board-inner"><CaseView workspaceId={workspaceId} /></div>}
+  </>
   if (data && requiresSessionBinding) {
     const sole = data.folders.length === 1 ? data.folders[0] : undefined
     return <>
@@ -614,7 +645,22 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
     </div>
   </>
   const choices = mode === 'lead' ? current.members : (workspace.sessionIds ?? []).filter(id => !unavailable.has(id))
-  const tasks = current.tasks.filter(task => !task.implicit)
+  const liveList = linked && hearing?.key===scopeKey && hearing.list.binding===caseHeader.binding ? hearing.list : undefined
+  // 仅供工作台展示，不落入项目任务库或第三方同步队列。
+  const hearingRows: ProjectTask[] = (liveList?.items ?? []).map(item=>({
+    id:'casebench:'+liveList!.binding+':'+item.id, hearingId:item.id, title:item.title,
+    state:item.done?'done':'todo', source:'manual',
+    dueDate:typeof item.due==='string' && /^\d{4}-\d{2}-\d{2}$/.test(item.due) ? item.due : undefined,
+  }))
+  const tasks = [...current.tasks.filter(task => !task.implicit), ...hearingRows]
+  const toggleHearing = async (task: ProjectTask, done:boolean) => {
+    if (!liveList || !task.hearingId || savingHearing) return
+    setSavingHearing(true)
+    setActionError(undefined)
+    try { await liveList.update(task.hearingId, done) }
+    catch (error) { setActionError(errorMessage(error)) }
+    finally { setSavingHearing(false) }
+  }
   const counts = countTasks(tasks)
   const visibleTasks = taskFilter === 'all' ? tasks : tasks.filter(task => task.state === taskFilter)
   const taskSyncResults = new Map<string, { targets: Set<string>; latestError?: string }>()
@@ -691,6 +737,140 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
       if (action === 'team') void change({ action: 'enable-team' })
     }} /> : <Button type="button" size="sm" variant="outline" disabled={busy || current.members.length === 0}
       onClick={event => configureLead(lead, event.currentTarget)}>设置主会话</Button>
+  const projectMeta = <>{current.members.length} 个项目会话{leadMeta ? ` · ${leadMeta}` : ''}</>
+  const ordinaryPage = page === 'workpaper' ? null : (<WorkbenchPages key={projectId ?? currentFolder} page={page} detail={detail} detailError={detailError}
+          tasks={tasks} lead={lead} leadStatus={leadStatus} busy={busy}
+          leadMode={current.leadMode ?? 'work'}
+          toggleLeadMode={() => void change({ action: 'configure-orchestration', leadMode: current.leadMode === 'lead' ? 'work' : 'lead' })}
+          calendarDate={calendarDate} onCalendarDate={setCalendarDate}
+          sessions={current.members.map(id => ({
+            id, title: sessionName(id), updatedAt: sessions?.[id]?.updatedAt, runtimeProvider: sessionRuntimes.get(id),
+          }))}
+          configureLead={configureLead} unlinkSession={services.unlinkSession && settings?.mode === 'multiple'
+            ? id => void change({ action: 'unlink', sessionId: id }) : undefined}
+          sessionName={sessionName} openSession={openSession} openTask={openTask} change={change}
+          compareSession={services.openSplit !== undefined ? compareSession : undefined}
+          handoffSession={startHandoff}
+          acceptTask={task => void change({ action: 'state', id: task.id, state: 'done', revision: task.revision, teamRoot: task.teamRoot })}
+          changePage={changePage} editTask={editTask} canUpdateTask={canUpdateTask} editEvent={editEvent}
+          editReview={() => { setMode(undefined); setSyncing(undefined); setEditor({ kind: 'review', id: crypto.randomUUID() }) }}
+          leadControl={leadControl}
+          projectMeta={projectMeta}
+          splitButton={splitButton}
+          newSession={newSession}
+          caseDashboard={activeDash}
+          openCasePending={activeDash ? () => { setTaskScope('pending'); changePage('schedule-tasks') } : undefined}
+          syncEvent={item => { setEditor(undefined); setSyncing({ ...item, item: 'event' }) }}
+          openFile={services.openFile ? path => openProjectFile(resolvePath(current.path, path)) : undefined}
+          files={page === 'files' ? services.renderFiles?.(workspace, current, openProjectFile) : undefined}
+          sessionActions={<div className="dsh-wp-board-actions">
+            {activeDash?.openIssues && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={activeDash.openIssues}>引用当前争点</Button>}
+            {settings?.mode !== 'single' && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={event => {
+              setMember(''); openForm('bind', event.currentTarget)
+            }}>关联会话</Button>}
+            {newSession}
+          </div>}
+          newEvent={<Button type="button" size="sm" variant="primary" disabled={busy} icon={<IconPlusOutlineRegular />}
+            onClick={() => editEvent(undefined, calendarDate)}>新建日程</Button>}
+          taskList={page === 'schedule-tasks' && <Block
+            title={activeDash ? undefined : '项目任务'}
+            header={activeDash ? <div className="dsh-wp-work-scope" role="group" aria-label="任务范围">
+              <button type="button" aria-pressed={activeTaskScope === 'tasks'} onClick={() => setTaskScope('tasks')}>项目任务</button>
+              <button type="button" aria-pressed={activeTaskScope === 'pending'} onClick={() => setTaskScope('pending')}>
+                案件待核{activeDash.pendingOpenCount > 0 ? ` (${activeDash.pendingOpenCount})` : ''}
+              </button>
+            </div> : undefined}
+            button={activeTaskScope === 'tasks' ? <Button type="button" size="sm" variant="primary"
+              disabled={busy || !projectId || editor?.kind === 'task'} icon={<IconPlusOutlineRegular />}
+              onClick={() => editTask()}>新建任务</Button> : undefined}>
+        {activeTaskScope === 'pending' && activeDash ? (
+          activeDash.pendingItems.length === 0 ? <p className="dsh-wp-work-empty">暂无待核事项。</p> :
+          <div className="dsh-wp-work-pending-list" aria-label="案件待核清单">
+            {activeDash.pendingItems.map(item => {
+              const done = Boolean(item.done)
+              return <div key={`pend:${item.id}`} className="dsh-wp-work-pending-item">
+                {activeDash.togglePending && <input type="checkbox" className="dsh-wp-work-pending-check"
+                  checked={done} disabled={busy} aria-label={done ? `恢复待核：${item.title}` : `完成待核：${item.title}`}
+                  onChange={event => void activeDash.togglePending?.(item.id, event.target.checked)} />}
+                <div className="dsh-wp-work-pending-copy">
+                  <span className="dsh-wp-work-pending-full" data-done={done || undefined}>{item.title}</span>
+                  <div className="dsh-wp-work-dispatch-meta">
+                    <span className="dsh-wp-state-pill" data-task-state={done ? 'done' : 'review'}>{done ? '已完成' : '待核'}</span>
+                    {item.issueRef && <span className="dsh-wp-run-badge">{item.issueRef}</span>}
+                    {item.due && <span className="dsh-wp-board-meta">{item.due.slice(0, 10)} 到期</span>}
+                  </div>
+                </div>
+              </div>
+            })}
+          </div>
+        ) : <>
+        {tasks.length > 0 && <section className="dsh-wp-board-progress">
+          <div className="dsh-wp-board-progress-heading"><h4>完成进度</h4><span><strong>{counts.done}</strong> / {tasks.length}</span></div>
+          <progress aria-label="任务完成进度" value={counts.done} max={tasks.length} />
+          {(counts.active > 0 || counts.review > 0) && <div className="dsh-wp-board-progress-meta dsh-wp-board-meta">
+            {counts.active > 0 && <span data-task-state="active">{counts.active} 项进行中</span>}
+            {counts.review > 0 && <span data-task-state="review">{counts.review} 项待验收</span>}
+          </div>}
+        </section>}
+        {tasks.length > 0 && <div className="dsh-wp-work-scope" role="group" aria-label="任务状态筛选">
+          <button type="button" aria-pressed={taskFilter === 'all'} onClick={() => setTaskFilter('all')}>全部</button>
+          {states.map(state => <button type="button" key={state.id} aria-pressed={taskFilter === state.id}
+            onClick={() => setTaskFilter(state.id)}>{state.label}</button>)}
+        </div>}
+        {tasks.length === 0 ? <div className="dsh-wp-board-empty">
+          <IconFlatListOutlineRegular size={24} /><p>暂无项目任务。可新建任务来跟进项目事项。</p>
+        </div> : !visibleTasks.length ? <p className="dsh-wp-work-empty">当前状态下暂无任务</p> : <div className="dsh-wp-board-table-scroll"><table className="dsh-wp-board-table">
+          <thead><tr><th scope="col">任务</th><th className="dsh-wp-board-model-column" scope="col">模型</th>
+            <th className="dsh-wp-board-due-column" scope="col">到期日</th><th className="dsh-wp-board-state-column" scope="col">状态</th>
+            <th className="dsh-wp-board-sync-column" scope="col">同步</th></tr></thead>
+          <tbody>{visibleTasks.map(task => {
+            const id = task.sessionId
+            const status = id ? statuses?.get(id) : undefined
+            const name = taskTitle(task, sessionName)
+            const sync = taskSyncResults.get(projectTaskSyncKey(task))
+            const source = !!task.hearingId ? '庭审准备 · '+task.hearingId : task.source === 'team' ? '官方 Team' : task.source === 'delegated' ? '主会话交办' : '手动任务'
+            const runtime = status?.pendingInteraction !== undefined ? '待处理' : status?.running ? '运行中' : undefined
+            const launch = task.hearingId ? liveList?.visit : task.child && openChild ? () => openChild(task.child!) : id && current.members.includes(id) ? () => openSession(id) : undefined
+            const taskStates = !!task.hearingId ? states.filter(item=>item.id==='todo'||item.id==='done') : task.source === 'team' ? states.filter(item => item.id === 'review' || item.id === 'done') : states
+            const canChange = !task.decisionGate?.required && (task.source !== 'team' || task.state === 'review' || task.state === 'done')
+            return <tr key={taskKey(task)}><td>
+              {launch ? <button className="dsh-wp-board-task" type="button" onClick={() => { try { launch() } catch (error) { setActionError(errorMessage(error)) } }}>{name}</button>
+                : <span className="dsh-wp-board-task-name">{name}</span>}
+              <div className="dsh-wp-board-meta dsh-wp-board-task-meta">
+                {[source, runtime ?? (task.source === 'team' && !id ? '待分派' : undefined)].filter(Boolean).join(' · ')}
+                {task.model && <span className="dsh-wp-board-model-inline"> · {task.model}</span>}
+                {task.dueDate && <time className="dsh-wp-board-due-inline" dateTime={task.dueDate}>到期 {task.dueDate}</time>}
+              </div>
+              {task.error && <div className="dsh-wp-board-task-error">{task.error}</div>}
+              {canUpdateTask(task) && <div className="dsh-wp-board-actions dsh-wp-work-task-actions">
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => editTask(task)}>编辑</Button>
+                {(!launch || task.error) && <Button type="button" size="sm" variant="ghost" disabled={busy || !data.canCreate}
+                  onClick={() => void change({ action: 'start-task', id: task.id })}>{task.error ? '恢复会话' : '创建会话'}</Button>}
+              </div>}
+            </td><td className="dsh-wp-board-model-column">{task.model || '—'}</td>
+            <td className="dsh-wp-board-due-column">{task.implicit || !!task.hearingId || task.source === 'team'
+              ? task.dueDate ? <time dateTime={task.dueDate}>{task.dueDate}</time> : '—'
+              : <WorkbenchDateField compact label={`到期日 ${name}`} value={task.dueDate ?? ''} required={false} disabled={busy}
+                change={dueDate => void change({ action: 'set-task-due', id: task.id, dueDate })} />}</td>
+            <td className="dsh-wp-board-state-column">
+              <div className="dsh-wp-board-state" data-task-state={task.state}>{canChange ? <Select className="dsh-wp-board-select dsh-wp-board-state-select"
+                listClassName="dsh-wp-board-options" aria-label={`${name}的任务状态`} value={task.state} disabled={busy || (!!task.hearingId && savingHearing)}
+                onChange={(event: { target: { value: ProjectTaskState } }) => !!task.hearingId ? void toggleHearing(task,event.target.value==='done') : void change({ action: 'state', id: task.id, state: event.target.value, revision: task.revision, teamRoot: task.teamRoot })}>
+                {taskStates.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </Select> : <span className="dsh-wp-board-state-label">{states.find(item => item.id === task.state)?.label}</span>}</div>
+            </td><td className="dsh-wp-board-sync-column">
+              {!!task.hearingId ? <span className="dsh-wp-board-meta">随底稿</span> :
+              <button type="button" className="dsh-wp-work-quiet" disabled={busy || !syncTitle(task)}
+                aria-label={`同步任务 ${name}`} onClick={() => {
+                  setEditor(undefined); setSyncing({ ...task, title: syncTitle(task), date: task.dueDate, item: 'task' })
+                }}>同步…</button>}
+              {sync && sync.targets.size > 0 && <span className="dsh-wp-board-meta dsh-wp-work-sync-target">{[...sync.targets].join('、')}</span>}
+              {sync?.latestError && <span className="dsh-wp-board-meta dsh-wp-work-sync-target" title={sync.latestError}>上次同步失败</span>}
+            </td></tr>
+          })}</tbody>
+        </table></div>}
+        </>}
+        </Block>} />)
   const projectActions = settings?.mode !== 'single' && <>
     {data.folders.length > 0 && <button type="button" className="dsh-wp-board-crumb-icon"
       aria-label="全部项目进度" title="全部项目进度" aria-pressed={drawerOpen} disabled={busy}
@@ -705,7 +885,11 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
     </button>}
     {registerButton}
   </>
-  const projectMeta = <>{current.members.length} 个项目会话{leadMeta ? ` · ${leadMeta}` : ''}</>
+  const paper = linked && page === 'workpaper'
+  const sameCaseName = Boolean(linked && caseHeader?.name && caseHeader.name.trim() === folderLabel(current.folder).trim())
+  const caseIdentityLabel = linked && caseHeader?.name
+    ? (sameCaseName ? `${caseHeader.role} · ${caseHeader.stage}` : `${caseHeader.name} · ${caseHeader.role} · ${caseHeader.stage}`)
+    : ''
   return <>
     <header className="dsh-wp-split-header dsh-wp-board-header">
       <div className="dsh-wp-board-breadcrumb">
@@ -754,7 +938,26 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
           </div>
         </>}
       </div>
+      {linked && caseHeader.name && <div className="dsh-wp-paper-identity">
+        <Menu open={caseMenuOpen} onClose={() => setCaseMenuOpen(false)} align="end" portal dense
+          anchor={<button ref={caseMenuAnchor} type="button" className="dsh-wp-paper-identity-btn"
+            aria-label="案件管理" title={caseHeader.name} aria-haspopup="menu" aria-expanded={caseMenuOpen}
+            disabled={savingHearing || busy} onClick={() => setCaseMenuOpen(open => !open)}>
+            <span className="dsh-wp-paper-identity-text">{caseIdentityLabel}</span>
+            <ChevronDownIcon />
+          </button>}
+          items={[
+            ...(activeDash?.openSwitchCase ? [{ id: 'switch', label: '更换案件' }] : []),
+            { id: 'unlink', label: '解除关联' },
+          ]}
+          onSelect={action => {
+            setCaseMenuOpen(false)
+            if (action === 'switch') activeDash?.openSwitchCase?.()
+            if (action === 'unlink') setUnlink(last => ({ key: scopeKey, count: (last?.count ?? 0) + 1 }))
+          }} />
+      </div>}
       <div className="dsh-wp-board-header-actions">
+        {CaseView && projectId && !current.missing && <span className="dsh-wp-association-host" ref={setAssociationHost} />}
         {projectActions}
         {current.missing && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={event => {
           setMember(''); openForm('reattach', event.currentTarget)
@@ -785,17 +988,13 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
       })}
     </section>}
     {canRegister && registerOpen && <div className="dsh-wp-board-register-bar">{registerControl}</div>}
-    <div className="dsh-wp-board-content">
+    <div className="dsh-wp-board-content" data-paper={paper || undefined}>
       {!current.missing && <div className="dsh-wp-board-project-header dsh-wp-board-tabs-bar">
         <div className="dsh-wp-board-inner dsh-wp-board-tabs-inner">
-          <ProjectPageTabs page={page} busy={busy} onChange={changePage} />
+          <ProjectPageTabs linked={linked} page={page} busy={busy} onChange={changePage} />
         </div>
       </div>}
       <div className="dsh-wp-board-inner dsh-wp-board-project-body">
-        {!current.missing && page === 'command' && <div className="dsh-wp-board-command-tools">
-          <span className="dsh-wp-board-meta">{projectMeta}</span>
-          <div className="dsh-wp-board-actions">{splitButton}{newSession}</div>
-        </div>}
         {notice && <p role="alert" className="dsh-wp-board-notice">{notice}</p>}
         {statusMessage && <p role="status" className="dsh-wp-board-meta">{statusMessage}</p>}
         {locatingTarget && !requestedProject && <p role="status" className="dsh-wp-board-meta">找不到该文件夹对应的项目，已显示列表中的第一个项目。</p>}
@@ -854,102 +1053,24 @@ function WorkspaceBoard({ workspace, sessions, services, targetPath, activeSessi
             api={api} scope={{ workspaceId, projectId }} busy={busy} close={() => setSyncing(undefined)} change={change}
             results={detail?.syncResults} />
         </div>}
-        {!current.missing && <WorkbenchPages key={projectId ?? currentFolder} page={page} detail={detail} detailError={detailError}
-          tasks={tasks} lead={lead} leadStatus={leadStatus} busy={busy}
-          leadMode={current.leadMode ?? 'work'}
-          toggleLeadMode={() => void change({ action: 'configure-orchestration', leadMode: current.leadMode === 'lead' ? 'work' : 'lead' })}
-          calendarDate={calendarDate} onCalendarDate={setCalendarDate}
-          sessions={current.members.map(id => ({
-            id, title: sessionName(id), updatedAt: sessions?.[id]?.updatedAt, runtimeProvider: sessionRuntimes.get(id),
-          }))}
-          configureLead={configureLead} unlinkSession={services.unlinkSession && settings?.mode === 'multiple'
-            ? id => void change({ action: 'unlink', sessionId: id }) : undefined}
-          sessionName={sessionName} openSession={openSession} openTask={openTask} change={change}
-          compareSession={services.openSplit !== undefined ? compareSession : undefined}
-          handoffSession={startHandoff}
-          acceptTask={task => void change({ action: 'state', id: task.id, state: 'done', revision: task.revision, teamRoot: task.teamRoot })}
-          changePage={changePage} editTask={editTask} canUpdateTask={canUpdateTask} editEvent={editEvent}
-          editReview={() => { setMode(undefined); setSyncing(undefined); setEditor({ kind: 'review', id: crypto.randomUUID() }) }}
-          leadControl={leadControl}
-          syncEvent={item => { setEditor(undefined); setSyncing({ ...item, item: 'event' }) }}
-          openFile={services.openFile ? path => openProjectFile(resolvePath(current.path, path)) : undefined}
-          files={page === 'files' ? services.renderFiles?.(workspace, current, openProjectFile) : undefined}
-          sessionActions={<div className="dsh-wp-board-actions">
-            {settings?.mode !== 'single' && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={event => {
-              setMember(''); openForm('bind', event.currentTarget)
-            }}>关联会话</Button>}
-            {newSession}
-          </div>}
-          newEvent={<Button type="button" size="sm" variant="primary" disabled={busy} icon={<IconPlusOutlineRegular />}
-            onClick={() => editEvent(undefined, calendarDate)}>新建日程</Button>}
-          taskList={page === 'schedule-tasks' && <Block title="项目任务" button={<Button type="button" size="sm" variant="primary"
-            disabled={busy || !projectId || editor?.kind === 'task'} icon={<IconPlusOutlineRegular />}
-            onClick={() => editTask()}>新建任务</Button>}>
-        {tasks.length > 0 && <section className="dsh-wp-board-progress">
-          <div className="dsh-wp-board-progress-heading"><h4>完成进度</h4><span><strong>{counts.done}</strong> / {tasks.length}</span></div>
-          <progress aria-label="任务完成进度" value={counts.done} max={tasks.length} />
-          {(counts.active > 0 || counts.review > 0) && <div className="dsh-wp-board-progress-meta dsh-wp-board-meta">
-            {counts.active > 0 && <span data-task-state="active">{counts.active} 项进行中</span>}
-            {counts.review > 0 && <span data-task-state="review">{counts.review} 项待验收</span>}
-          </div>}
-        </section>}
-        {tasks.length > 0 && <div className="dsh-wp-work-scope" role="group" aria-label="任务状态筛选">
-          <button type="button" aria-pressed={taskFilter === 'all'} onClick={() => setTaskFilter('all')}>全部</button>
-          {states.map(state => <button type="button" key={state.id} aria-pressed={taskFilter === state.id}
-            onClick={() => setTaskFilter(state.id)}>{state.label}</button>)}
-        </div>}
-        {tasks.length === 0 ? <div className="dsh-wp-board-empty">
-          <IconFlatListOutlineRegular size={24} /><p>暂无项目任务。可新建任务来跟进项目事项。</p>
-        </div> : !visibleTasks.length ? <p className="dsh-wp-work-empty">当前状态下暂无任务</p> : <div className="dsh-wp-board-table-scroll"><table className="dsh-wp-board-table">
-          <thead><tr><th scope="col">任务</th><th className="dsh-wp-board-model-column" scope="col">模型</th>
-            <th className="dsh-wp-board-due-column" scope="col">到期日</th><th className="dsh-wp-board-state-column" scope="col">状态</th>
-            <th className="dsh-wp-board-sync-column" scope="col">同步</th></tr></thead>
-          <tbody>{visibleTasks.map(task => {
-            const id = task.sessionId
-            const status = id ? statuses?.get(id) : undefined
-            const name = taskTitle(task, sessionName)
-            const sync = taskSyncResults.get(projectTaskSyncKey(task))
-            const source = task.source === 'team' ? '官方 Team' : task.source === 'delegated' ? '主会话交办' : '手动任务'
-            const runtime = status?.pendingInteraction !== undefined ? '待处理' : status?.running ? '运行中' : undefined
-            const launch = task.child && openChild ? () => openChild(task.child!) : id && current.members.includes(id) ? () => openSession(id) : undefined
-            const taskStates = task.source === 'team' ? states.filter(item => item.id === 'review' || item.id === 'done') : states
-            const canChange = !task.decisionGate?.required && (task.source !== 'team' || task.state === 'review' || task.state === 'done')
-            return <tr key={taskKey(task)}><td>
-              {launch ? <button className="dsh-wp-board-task" type="button" onClick={() => { try { launch() } catch (error) { setActionError(errorMessage(error)) } }}>{name}</button>
-                : <span className="dsh-wp-board-task-name">{name}</span>}
-              <div className="dsh-wp-board-meta dsh-wp-board-task-meta">
-                {[source, runtime ?? (task.source === 'team' && !id ? '待分派' : undefined)].filter(Boolean).join(' · ')}
-                {task.model && <span className="dsh-wp-board-model-inline"> · {task.model}</span>}
-                {task.dueDate && <time className="dsh-wp-board-due-inline" dateTime={task.dueDate}>到期 {task.dueDate}</time>}
-              </div>
-              {task.error && <div className="dsh-wp-board-task-error">{task.error}</div>}
-              {canUpdateTask(task) && <div className="dsh-wp-board-actions dsh-wp-work-task-actions">
-                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => editTask(task)}>编辑</Button>
-                {(!launch || task.error) && <Button type="button" size="sm" variant="ghost" disabled={busy || !data.canCreate}
-                  onClick={() => void change({ action: 'start-task', id: task.id })}>{task.error ? '恢复会话' : '创建会话'}</Button>}
-              </div>}
-            </td><td className="dsh-wp-board-model-column">{task.model || '—'}</td>
-            <td className="dsh-wp-board-due-column">{task.implicit || task.source === 'team'
-              ? task.dueDate ? <time dateTime={task.dueDate}>{task.dueDate}</time> : '—'
-              : <WorkbenchDateField compact label={`到期日 ${name}`} value={task.dueDate ?? ''} required={false} disabled={busy}
-                change={dueDate => void change({ action: 'set-task-due', id: task.id, dueDate })} />}</td>
-            <td className="dsh-wp-board-state-column">
-              <div className="dsh-wp-board-state" data-task-state={task.state}>{canChange ? <Select className="dsh-wp-board-select dsh-wp-board-state-select"
-                listClassName="dsh-wp-board-options" aria-label={`${name}的任务状态`} value={task.state} disabled={busy}
-                onChange={(event: { target: { value: ProjectTaskState } }) => void change({ action: 'state', id: task.id, state: event.target.value, revision: task.revision, teamRoot: task.teamRoot })}>
-                {taskStates.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </Select> : <span className="dsh-wp-board-state-label">{states.find(item => item.id === task.state)?.label}</span>}</div>
-            </td><td className="dsh-wp-board-sync-column">
-              <button type="button" className="dsh-wp-work-quiet" disabled={busy || !syncTitle(task)}
-                aria-label={`同步任务 ${name}`} onClick={() => {
-                  setEditor(undefined); setSyncing({ ...task, title: syncTitle(task), date: task.dueDate, item: 'task' })
-                }}>同步…</button>
-              {sync && sync.targets.size > 0 && <span className="dsh-wp-board-meta dsh-wp-work-sync-target">{[...sync.targets].join('、')}</span>}
-              {sync?.latestError && <span className="dsh-wp-board-meta dsh-wp-work-sync-target" title={sync.latestError}>上次同步失败</span>}
-            </td></tr>
-          })}</tbody>
-        </table></div>}
-        </Block>} />}
+        {!current.missing && (CaseView && projectId
+          ? <CaseView key={scopeKey} panel={variant} workspaceId={workspaceId} projectId={projectId}
+              sessionId={activeSessionInWorkspace ? activeSessionId : undefined} page={page}
+              renderAssociation={(label, open, disabled) => associationHost && createPortal(
+                <Button type="button" variant="ghost" size="sm" disabled={busy || disabled} onClick={open}>{label}</Button>,
+                associationHost)}
+              embeddedHeader picker={Select} unlinkRequest={unlink?.key===scopeKey ? unlink.count : 0}
+              onHearing={list=>setHearing(list ? {key:scopeKey,list} : undefined)}
+              onDashboard={handleCaseDashboard}
+              onLinked={(value, identity) => setCaseHeader(previous => {
+                if (!value) return previous?.key === scopeKey ? undefined : previous
+                if (previous?.key === scopeKey && previous.binding === identity?.binding && previous.name === identity?.name && previous.role === identity?.role && previous.stage === identity?.stage) return previous
+                return { key:scopeKey, ...identity }
+              })}
+              navigate={changePage} openFile={openProjectFile} insert={services.insertCaseDraft}>
+              {ordinaryPage}
+            </CaseView>
+          : ordinaryPage)}
       </div>
     </div>
   </>

@@ -51,7 +51,7 @@ describe('project search + upload routes', () => {
   /** A record: rootA is the main root, `shared` an additional dir. */
   async function seedProject(): Promise<void> {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w', dirs: [shared] })
+    await store.anchor('w', rootA, [shared])
   }
 
   it('searches matching file names across the project roots', async () => {

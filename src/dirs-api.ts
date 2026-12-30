@@ -399,14 +399,6 @@ export async function dirsApi(
         }
         return ok({ ok: true, spaces: records })
       }
-      if (method === 'PUT') {
-        const { workspaceId, dirs } = parsePut(body)
-        // First-time addition anchors the workspace (resolving its path from
-        // the registry); a later PUT just replaces the recorded dirs.
-        const anchored = await store.anchor(workspaceId, resolveRegistryPath(registry, workspaceId))
-        const record = await store.setDirs(workspaceId, dirs)
-        return ok({ ok: true, dirs: record.dirs, path: anchored.path })
-      }
       return json(405, { ok: false, error: 'method-not-allowed' })
     }
     if (pathname.split('?')[0] === `${DIRS_API_BASE}/open-directory`) {

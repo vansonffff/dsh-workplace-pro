@@ -77,7 +77,6 @@ test('runtime imports resolve through declared dependencies or host peers', asyn
     'typert.host.js',
     'typert.remote-client.js',
     'lib/index.js',
-    'lib/runner.js',
   ];
   const bare = new Set();
   for (const file of files) {

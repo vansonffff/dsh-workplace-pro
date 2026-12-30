@@ -74,7 +74,7 @@ function makeComposition(options = {}) {
   ctx.provide('profileContext', { home: '/dsh-workspace-profile-test-no-legacy-settings' });
   const settings = new MemorySettingsProvider(ctx, options.document);
   const skills = new SkillRegistry(ctx, {});
-  const systemPrompt = new SystemPrompt(ctx, { personaPrefix: { get: () => "" }, personaSuffix: { get: () => "" } });
+  const systemPrompt = new SystemPrompt(ctx, { toolOrder: { get: () => undefined }, includeRuntimeContext: { get: () => true }, includeHarnessIdentity: { get: () => true }, personaPrefix: { get: () => "" }, personaSuffix: { get: () => "" } });
   const commands = new CommandRuntime(ctx);
   const tools = new ToolRuntime(ctx);
   tools.setRoot(new NativeToolRegistry());
@@ -98,16 +98,17 @@ function makeComposition(options = {}) {
 
   const workspace = {
     id: 'ws-1',
-    path: CWD,
+    defaultEnvironmentId: 'env',
     title: '华北地产重整',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-    sessionIds: [],
+    sessionIds: ['s1'],
   };
   ctx.provide('workspaceRegistry', {
     list: () => [workspace],
     get: (id) => (id === 'ws-1' ? workspace : undefined),
-    resolveByPath: async (path) => (path === CWD ? workspace : undefined),
+    resolveBySession: id => id === 's1' ? workspace : undefined,
+    environments: { mainDirectory: () => CWD },
   });
   ctx.provide('llm', {
     listProviders: () => [{ id: 'kimi-coding', name: 'Kimi' }],
@@ -142,7 +143,7 @@ function makeComposition(options = {}) {
  * host says.
  */
 function makeAgent(ctx, cwd = CWD) {
-  const agent = { session: { id: 's1', header: { cwd } } };
+  const agent = { session: { id: cwd === CWD ? 's1' : 'outside', header: { cwd } } };
   agent.scope = createScope(ctx, agent);
   agent.ctx = agent.scope.ctx;
   return agent;

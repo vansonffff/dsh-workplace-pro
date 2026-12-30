@@ -30,7 +30,7 @@ export interface WorkspaceRegistryFace {
 }
 declare module '@deepseek-ai/cordis' {
     interface Context {
-        workspaceRegistry: WorkspaceRegistryFace;
+        workspaceRegistry: NativeRegistry;
     }
 }
 /** Serialize one mutation over the record set, atomically (SQLite transaction). */
@@ -67,3 +67,27 @@ export declare class DirsStore {
  * @param records - the full record map.
  */
 export declare function persistWorkspaceDirs(records: Record<string, WorkspaceDirs>): void;
+/** The 0.4 host no longer exposes Workspace.path. Keep our projection local. */
+export interface NativeRegistry {
+    list(): readonly {
+        id: string;
+        defaultEnvironmentId: string;
+        sessionIds: readonly string[];
+    }[];
+    environments: {
+        mainDirectory(id: string): string;
+        require(id: string): {
+            resources: readonly {
+                kind: 'dir';
+                path: string;
+            }[];
+        };
+    };
+}
+export declare function projectRegistry(native: NativeRegistry): WorkspaceRegistryFace;
+/** No persistence or grant here. Ambiguous path-only lookups get no extra roots. */
+export declare class EnvironmentDirs extends DirsStore {
+    private readonly native;
+    constructor(native: NativeRegistry);
+    load(): Promise<Record<string, WorkspaceDirs>>;
+}

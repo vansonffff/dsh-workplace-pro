@@ -58,39 +58,13 @@ describe('dirs API', () => {
     expect(list.body).toEqual({ ok: true, spaces: {} })
   })
 
-  it('anchors a record, then sets and lists its dirs', async () => {
+  it('rejects legacy writes including malformed requests without altering old records', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    await store.anchor('w-known', rootA)
-    const dirs = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB] })
-    expect(dirs.status).toBe(200)
-    expect((dirs.body as { dirs: string[] }).dirs).toEqual([rootB])
-
-    const listed = await api('GET', '/workplace-pro/api/project/dirs?workspaceId=w-known')
-    expect(listed.status).toBe(200)
-    expect((listed.body as { dirs: string[] }).dirs).toEqual([rootB])
-  })
-
-  it('persists to the data file', async () => {
-    process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    await store.anchor('w-known', rootA)
-    await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB] })
+    await store.anchor('w-known', rootA, [rootB])
+    for (const body of [{workspaceId:'w-known',dirs:[]}, {workspaceId:'unknown',dirs:[rootA]}, 'bad']) {
+      expect((await api('PUT', '/workplace-pro/api/project/dirs', body)).status).toBe(405)
+    }
     expect(loadWorkspaceDirs()['w-known']?.dirs).toEqual([rootB])
-  })
-
-  it('clears dirs with an empty array without deleting the record', async () => {
-    process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    await store.anchor('w-known', rootA)
-    const cleared = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [] })
-    expect(cleared.status).toBe(200)
-    expect((cleared.body as { dirs: string[] }).dirs).toEqual([])
-    expect(loadWorkspaceDirs()['w-known']?.path).toBe(rootA)
-  })
-
-  it('dedupes duplicate dirs', async () => {
-    process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    await store.anchor('w-known', rootA)
-    const set = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB, rootB] })
-    expect((set.body as { dirs: string[] }).dirs).toEqual([rootB])
   })
 
   it('reads a registry workspace WITHOUT a record as an empty list (200)', async () => {
@@ -100,31 +74,10 @@ describe('dirs API', () => {
     expect(listed.body).toEqual({ ok: true, dirs: [] })
   })
 
-  it('anchors automatically on the first PUT for an unrecorded registry workspace', async () => {
-    process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const put = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-add', dirs: [rootA] })
-    expect(put.status).toBe(200)
-    const record = loadWorkspaceDirs()['w-add']
-    expect(record?.path).toBe(rootB)
-    expect(record?.dirs).toEqual([rootA])
-  })
-
   it('rejects a completely unknown workspace id with 404', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     const get = await api('GET', '/workplace-pro/api/project/dirs?workspaceId=nope')
     expect(get.status).toBe(404)
-    const put = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'nope', dirs: [rootB] })
-    expect(put.status).toBe(404)
-  })
-
-  it('rejects invalid input with 400', async () => {
-    process.env.DSH_CODEX_PROJECT_CONFIG = configPath
-    const badBody = await api('PUT', '/workplace-pro/api/project/dirs', 'nonsense')
-    expect(badBody.status).toBe(400)
-    const missingId = await api('PUT', '/workplace-pro/api/project/dirs', { dirs: [rootB] })
-    expect(missingId.status).toBe(400)
-    const badDirs = await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: 'no' })
-    expect(badDirs.status).toBe(400)
   })
 
   it('returns 405 for unsupported methods and 404 for unknown routes', async () => {
@@ -183,7 +136,7 @@ describe('project folder API (/project and /list)', () => {
   it('resolves the project anchored at the cwd with its shared dirs', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB] })
+    await store.setDirs('w-known', [rootB])
     const res = await api('GET', `/workplace-pro/api/project/project?cwd=${encodeURIComponent(rootA)}`)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({
@@ -195,7 +148,7 @@ describe('project folder API (/project and /list)', () => {
   it('reports a vanished shared dir in missingDirs instead of failing', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB, gone] })
+    await store.setDirs('w-known', [rootB, gone])
     const res = await api('GET', `/workplace-pro/api/project/project?cwd=${encodeURIComponent(rootA)}`)
     expect(res.status).toBe(200)
     const project = (res.body as { project: { dirs: string[]; missingDirs: string[] } }).project
@@ -276,7 +229,7 @@ describe('project folder API (/project and /list)', () => {
   it('allows listing a surviving shared dir (cross-drive-style root)', async () => {
     process.env.DSH_CODEX_PROJECT_CONFIG = configPath
     await store.anchor('w-known', rootA)
-    await api('PUT', '/workplace-pro/api/project/dirs', { workspaceId: 'w-known', dirs: [rootB] })
+    await store.setDirs('w-known', [rootB])
     const res = await api('GET', `/workplace-pro/api/project/list?cwd=${encodeURIComponent(rootA)}&path=${encodeURIComponent(rootB)}`)
     expect(res.status).toBe(200)
   })

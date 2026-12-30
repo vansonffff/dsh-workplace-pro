@@ -51,7 +51,4 @@
           # skill policy, workspace_subagent tool, /agent /perspective commands,
           # and the 配置/技能/子智能体 tabs of the manage dialog.
           profile: true
-          # The multi-root half: /codex-project/api routes, add_dir tool,
-          # /adddir command, sandbox seam, fs write grant, context reminder,
-          # and the 目录 tab of the manage dialog.
           multiProject: true

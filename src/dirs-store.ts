@@ -13,7 +13,7 @@
 
 import { realpathSync } from 'node:fs'
 
-import { loadWorkspaceDirs, writeWorkspaceDirs } from './dirs-config.ts'
+import { loadWorkspaceDirs, writeWorkspaceDirs, projectRootGuard } from './dirs-config.ts'
 import type { WorkspaceDirs } from './dirs-config.ts'
 
 /** A mutation/query failure: invalid request, unknown workspace, or a fenced path. */
@@ -39,7 +39,7 @@ export interface WorkspaceRegistryFace {
 // the same structural-mirror pattern the rest of the plugin uses.
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    workspaceRegistry: WorkspaceRegistryFace
+    workspaceRegistry: NativeRegistry
   }
 }
 
@@ -141,4 +141,44 @@ function trySignificantPath(path: string): string {
  */
 export function persistWorkspaceDirs(records: Record<string, WorkspaceDirs>): void {
   writeWorkspaceDirs(records)
+}
+
+/** The 0.4 host no longer exposes Workspace.path. Keep our projection local. */
+export interface NativeRegistry {
+  list(): readonly {id: string; defaultEnvironmentId: string; sessionIds: readonly string[]}[]
+  environments: {
+    mainDirectory(id: string): string
+    require(id: string): {resources: readonly {kind: 'dir'; path: string}[]}
+  }
+}
+
+export function projectRegistry(native: NativeRegistry): WorkspaceRegistryFace {
+  const allowed = projectRootGuard()
+  return {
+    list: () => native.list().map(row => ({
+      id: row.id,
+      sessionIds: row.sessionIds,
+      path: native.environments.mainDirectory(row.defaultEnvironmentId),
+    })).filter(row => allowed(row.id, row.path)),
+  }
+}
+
+/** No persistence or grant here. Ambiguous path-only lookups get no extra roots. */
+export class EnvironmentDirs extends DirsStore {
+  constructor(private readonly native: NativeRegistry) { super() }
+
+  override async load(): Promise<Record<string, WorkspaceDirs>> {
+    const records: Record<string, WorkspaceDirs> = Object.create(null)
+    const seen = new Map<string, WorkspaceDirs>()
+    for (const row of this.native.list()) {
+      const id = row.defaultEnvironmentId
+      const path = this.native.environments.mainDirectory(id)
+      const duplicate = seen.get(path)
+      if (duplicate) { duplicate.dirs = []; continue }
+      const resources = this.native.environments.require(id).resources
+      records[row.id] = { path, dirs: resources.slice(1).map(dir => dir.path) }
+      seen.set(path, records[row.id]!)
+    }
+    return records
+  }
 }

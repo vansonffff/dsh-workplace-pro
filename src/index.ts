@@ -11,22 +11,11 @@
  *   `workspace_subagent` tool, `/agent` `/perspective` commands, and the
  *   Typert remote the manage dialog reads. Its settings store and remote
  *   service are ALWAYS-ON so the stored configuration survives the switch.
- * - **multiProject** (the former dsh-multi-project): additional writable
- *   directories — `/workplace-pro/api/project` routes, the `add_dir` tool, the
- *   `/adddir` command, the sandbox seam, the fs write grant, the context
- *   reminder, and the read-only `workspaceDirs` service.
- *
- * Registration order preserves the two-row past: the profile half's Agent
- * hooks mount before the multi-root half's, matching the hook order the
- * composition had when these were two plugin rows.
- *
- * Everything outside a recorded workspace (or a record with no dirs) keeps
- * the core sandbox behavior bit-identical (see `src/seam.ts`).
  */
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import type { WorkspaceRegistryFace } from './dirs-store.ts'
+import type { NativeRegistry } from './dirs-store.ts'
 import { mountEnvironmentHttp } from './environment-probe.ts'
 import { mountMultiProjectHost } from './multi-project-host.ts'
 import { mountProfileHost } from './profile/index.js'
@@ -66,8 +55,7 @@ export const Config = Schema.object({
   features: Schema.object({
     /** Workspace Composition: prompt sections, workspace skill listing, subagent tool/commands, dialog tabs 2-4. */
     profile: Schema.boolean().default(true).description('工作区配置：启用 Profile、视角、技能策略与子智能体。停用后保留已保存的配置。').volatile(),
-    /** Multi-root sharing: routes, add_dir, /adddir, seam, fs grant, reminder, 目录 tab. */
-    multiProject: Schema.boolean().default(true).description('多目录：启用附加目录、项目文件夹与多根目录授权。停用后保留目录配置。').volatile(),
+    multiProject: Schema.boolean().default(true).description('项目工作台包含项目文件夹、会话归属、派发与回流。停用后保留项目数据。').volatile(),
     /** Magpie MCP gateway channel for Dida sync (volatile, default on). */
     magpieGateway: Schema.boolean().default(true).description('启用 Magpie MCP 网关通道：未检测到直连滴答 MCP 时通过 Magpie 网关转发。').volatile(),
   }),
@@ -78,7 +66,7 @@ export const Config = Schema.object({
 /** Structural mirror of the workspace registry (see dirs-store.ts). */
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    workspaceRegistry: WorkspaceRegistryFace
+    workspaceRegistry: NativeRegistry
   }
 }
 

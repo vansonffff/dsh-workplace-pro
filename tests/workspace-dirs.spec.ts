@@ -21,7 +21,7 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest'
 
 import { additionalDirsOf, matchingWorkspace } from '../src/dirs-config.ts'
 import { provideWorkspaceDirs, WORKSPACE_DIRS_SERVICE, type WorkspaceDirsFace } from '../src/workspace-dirs.ts'
-import { clearDirs, seedDirs } from './helpers/dirs-test-db.ts'
+import { clearDirs } from './helpers/dirs-test-db.ts'
 
 const base = mkdtempSync(join(tmpdir(), 'dsh-wsdirs-'))
 const workspacePath = join(base, 'ws')
@@ -29,6 +29,17 @@ const dirA = join(base, 'dir-a')
 const dirB = join(base, 'dir-b')
 const vanished = join(base, 'vanished')
 const configPath = join(base, 'dirs.db')
+let resources: string[] | undefined
+function native() {
+  return {
+    list: () => resources ? [{ id: 'w1', defaultEnvironmentId: 'env', sessionIds: [] }] : [],
+    environments: {
+      mainDirectory: () => workspacePath,
+      require: () => ({resources: [workspacePath, ...resources ?? []].map(path => ({kind: 'dir' as const, path}))}),
+    },
+  }
+}
+afterEach(() => { resources = undefined })
 const previousConfig = process.env.DSH_CODEX_PROJECT_CONFIG
 
 mkdirSync(workspacePath, { recursive: true })
@@ -46,6 +57,7 @@ const canonical = (path: string): string => realpathSync.native(path)
 function fakeCtx(): { ctx: never; service: () => WorkspaceDirsFace | undefined; provided: Map<string, unknown> } {
   const provided = new Map<string, unknown>()
   const ctx = {
+    workspaceRegistry: native(),
     provide: (name: string, value: unknown) => {
       provided.set(name, value)
       return () => provided.delete(name)
@@ -82,17 +94,17 @@ describe('workspaceDirs face', () => {
   })
 
   it('answers an anchored workspace with its canonical additional dirs', () => {
-    seedDirs(configPath, { w1: { path: workspacePath, dirs: [dirA, dirB] } })
+    resources = [dirA, dirB]
     expect(face().dirsFor('w1')).toEqual({ dirs: [canonical(dirA), canonical(dirB)], missingDirs: [] })
   })
 
   it('reports a vanished dir instead of dropping it from the answer', () => {
-    seedDirs(configPath, { w1: { path: workspacePath, dirs: [dirA, vanished] } })
+    resources = [dirA, vanished]
     expect(face().dirsFor('w1')).toEqual({ dirs: [canonical(dirA)], missingDirs: [vanished] })
   })
 
   it('separates "declared nothing extra" from "unknown workspace"', () => {
-    seedDirs(configPath, { w1: { path: workspacePath, dirs: [] } })
+    resources = []
     const provided = face()
     expect(provided.dirsFor('w1')).toEqual({ dirs: [], missingDirs: [] })
     expect(provided.dirsFor('w-nobody')).toBeUndefined()
@@ -114,13 +126,13 @@ describe('workspaceDirs face', () => {
     // would create a second answer to "which directory is this workspace", and
     // the registry is the authority for that one. If a future change adds a
     // field here, this test should fail so the duplication is argued for.
-    seedDirs(configPath, { w1: { path: workspacePath, dirs: [dirA] } })
+    resources = [dirA]
     const answer = face().dirsFor('w1')
     expect(Object.keys(answer ?? {}).sort()).toEqual(['dirs', 'missingDirs'])
   })
 
   it('agrees with the fence about the root set, because both derive it once', () => {
-    seedDirs(configPath, { w1: { path: workspacePath, dirs: [dirA, vanished] } })
+    resources = [dirA, vanished]
     const answer = face().dirsFor('w1')
     const match = matchingWorkspace(
       { w1: { path: workspacePath, dirs: [dirA, vanished] } },
@@ -195,9 +207,10 @@ describe('the plugin row publishes the face', () => {
 
 describe('a sibling plugin reaches the face through a real Cordis context', () => {
   it('answers a consumer that injects workspaceDirs', async () => {
-    seedDirs(configPath, { w1: { path: workspacePath, dirs: [dirA, vanished] } })
+    resources = [dirA, vanished]
 
     const root = new Context()
+    root.provide('workspaceRegistry', native())
     await root.plugin({ name: 'provider', apply: (ctx) => { provideWorkspaceDirs(ctx) } })
 
     /** What the consumer saw, filled in by its inject callback. */
@@ -226,6 +239,7 @@ describe('a sibling plugin reaches the face through a real Cordis context', () =
     // without dsh-workplace-pro must keep working — with single-directory
     // Workspaces — rather than refuse to activate the plugin that asks.
     const root = new Context()
+    root.provide('workspaceRegistry', native())
     let ran = false
     await root.plugin({
       name: 'consumer',

@@ -363,7 +363,7 @@ export class ProjectBoardHost {
 
   private workspace(workspaceId: string): Workspace {
     const workspace = this.registry.list().find(row => row.id === workspaceId)
-    if (!workspace) throw new DirsStoreError('not-found', '找不到工作区')
+    if (!workspace) throw new DirsStoreError('not-found', '工作区不可用，请核对是否已变更项目主目录。')
     return workspace
   }
 

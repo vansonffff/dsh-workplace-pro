@@ -218,7 +218,10 @@ describe('宿主 HTTP 认证', () => {
     const rejection = vi.fn((req: IncomingMessage) => req.headers.origin === 'https://outside.example' ? 403 : req.headers.cookie === 'audit-fixture=authenticated' ? undefined : 401)
     const effects: Array<() => void> = []
     const ctx: any = {
-      logger: { warn() {}, info() {}, error() {} }, workspaceRegistry: f.registry, sessions: { list: () => [] },
+      logger: { warn() {}, info() {}, error() {} }, workspaceRegistry: {
+        list: () => [{ id:'workspace', defaultEnvironmentId:'env', sessionIds:[] }],
+        environments: { mainDirectory: () => f.root, require: () => ({ resources: [{kind:'dir', path:f.root}] }) },
+      }, sessions: { list: () => [] },
       connection: withGate ? { requestRejection: rejection } : {}, webServer: { register: (r: any) => { routes.push(r); return () => {} } },
       get: () => undefined, provide() {}, on: () => () => {},
       effect: (fn: () => any) => { const dispose = fn(); if (typeof dispose === 'function') effects.push(dispose); return dispose },

@@ -9,7 +9,7 @@ import type { ProjectBoardHost } from './project-board-host.ts'
 import type { ProjectLeadMode, ProjectOrchestration, ProjectTask } from './project-board-types.ts'
 import { fencedProjectTarget } from './project-fence.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'plugin:dsh-workplace-pro': { kind: 'plugin:dsh-workplace-pro' }
   }

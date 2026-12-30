@@ -36,13 +36,6 @@ describe('createSpacesApi', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/workplace-pro/api/project/dirs?workspaceId=s%2F1')
   })
 
-  it('sets dirs with a JSON body', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(200, { ok: true, dirs: ['D:\\b'] }))
-    expect(await api.setDirs('s1', ['D:\\b'])).toEqual(['D:\\b'])
-    const [, init] = fetchMock.mock.calls[0]!
-    expect(init?.method).toBe('PUT')
-    expect(init?.body).toBe(JSON.stringify({ workspaceId: 's1', dirs: ['D:\\b'] }))
-  })
 
   it('opens a local directory through the plugin route', async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { ok: true }))
@@ -55,7 +48,7 @@ describe('createSpacesApi', () => {
 
   it('surfaces the server error message with the status', async () => {
     fetchMock.mockResolvedValue(jsonResponse(400, { ok: false, error: 'not an existing directory: X' }))
-    await expect(api.setDirs('s1', ['X'])).rejects.toMatchObject({
+    await expect(api.getDirs('s1')).rejects.toMatchObject({
       name: 'SpacesApiError',
       status: 400,
       message: 'not an existing directory: X',

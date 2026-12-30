@@ -1,3 +1,4 @@
+import { type caseViews } from './project-cases.ts';
 import { type ReactNode } from 'react';
 import type { ProjectBoardFolder, ProjectModelRoute, ProjectTask } from '../project-board-types.ts';
 import type { createProjectBoardApi } from './api.ts';
@@ -22,6 +23,8 @@ interface SessionList {
     subscribe(listener: () => void): () => void;
 }
 interface Services {
+    cases?: ReturnType<typeof caseViews>;
+    insertCaseDraft?(sessionId: string, prompt: string): boolean;
     api: ReturnType<typeof createProjectBoardApi>;
     workspaces: ClientWorkspacesService['list'];
     sessions?: SessionList;

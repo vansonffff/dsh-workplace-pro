@@ -107,20 +107,5 @@ export default [
     // clean stays off: the build script removes lib/ wholesale before tsc.
     clean: false,
   },
-  {
-    // The confinement runner: a standalone script the seam spawns as
-    // `[node, lib/runner.js, <bwrap-style args>]`. The windows-acl package
-    // stays external — it is a runtime dependency resolved from the plugin's
-    // install (bundling it would drag in the koffi native loader).
-    entry: { runner: 'src/runner.ts' },
-    outDir: 'lib',
-    format: ['esm'],
-    platform: 'node',
-    target: 'es2024',
-    fixedExtension: false,
-    dts: false,
-    clean: false,
-    deps: HOST_DEPS,
-  },
   clientBundle(),
 ] satisfies UserConfig[]

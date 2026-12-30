@@ -1,8 +1,9 @@
 import { type ReactNode } from 'react';
 import type { ProjectSyncResult, ProjectBoardChange, ProjectLeadMode, ProjectTask, ProjectWorkbench } from '../project-board-types.ts';
 import type { createProjectBoardApi } from './api.ts';
+import type { CaseDashboardData } from './project-cases.ts';
 export declare const projectPages: readonly [readonly ["command", "指挥台"], readonly ["sessions", "会话"], readonly ["files", "文件"], readonly ["schedule-tasks", "日程与任务"]];
-export type ProjectPage = typeof projectPages[number][0];
+export type ProjectPage = typeof projectPages[number][0] | 'workpaper';
 declare const types: {
     event: string;
     deadline: string;
@@ -20,8 +21,9 @@ export type AgendaItem = {
 export declare function today(): string;
 export declare function activityTime(value: string | number): string;
 export declare function taskTitle(task: ProjectTask, sessionName: (id: string) => string): string;
-export declare function Block({ title, button, children }: {
-    title: string;
+export declare function Block({ title, header, button, children }: {
+    title?: string;
+    header?: ReactNode;
     button?: ReactNode;
     children: ReactNode;
 }): import("react").JSX.Element;
@@ -67,6 +69,11 @@ interface PageProps {
     taskList: ReactNode;
     sessionActions: ReactNode;
     leadControl: ReactNode;
+    projectMeta?: ReactNode;
+    splitButton?: ReactNode;
+    newSession?: ReactNode;
+    caseDashboard?: CaseDashboardData;
+    openCasePending?(): void;
 }
 export declare function WorkbenchPages(props: PageProps): import("react").JSX.Element;
 export declare function WorkbenchDateField({ value, label, required, disabled, change, compact }: {
